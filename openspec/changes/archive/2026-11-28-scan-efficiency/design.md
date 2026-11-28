@@ -215,3 +215,8 @@ it finds the known photos unchanged. Rollback is the previous APK; the index is 
   lister on a real folder, besides the pure mapping of mode, time and errno.
 - **`LocalPhotoSource.listImageFiles` is gone**; `FolderListerTest` keeps the old `walkTopDown` listing as the reference
   the JVM lister is compared with.
+- **Device results with 0.15.1** (task 6.2): with the 5,000 synthetic photos on the Frameo the main process used
+  9.1–9.9 s CPU per minute with the display on (before 22–24 s), above the 8 s target of task 6.1; the owner accepted
+  that cost. The `sdcard` daemon stays at about 9.4 s per minute, one stat per file through FUSE. An unchanged night
+  scan costs about 3 s (before about 10 s), 5,000 new photos arrive in steps from 25 s on, and a folder deleted during
+  scans is removed without read errors or skipped entries.

@@ -101,7 +101,7 @@ Each persistent device change only with the owner's consent at that moment.
     the count grows during the scan (› Many new photos at once).
   - **Frameo, the album deleted in the shell during a scan:** no "Error reading" line, no skipped entries, no CPU
     spike after the scan, the log not rotated by it (› Files that vanish during a scan).
-- [ ] 6.2 Run the rows of 6.1 after the release, updating through the updater, with the owner's consent for the
+- [x] 6.2 Run the rows of 6.1 after the release, updating through the updater, with the owner's consent for the
   update, the synthetic photos and their removal. Verify: results entered and the test data removed; findings 103 and
   104 closed or annotated; anything that differs gets a finding in the private findings list.
 
