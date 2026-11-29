@@ -927,6 +927,19 @@ class LibraryApiTest {
         assertEquals("false", fallback())
     }
 
+    /** Spec `admin-access`, "Query parameters of each request" › "Request without a query after one with a query". */
+    @Test
+    fun `A request without a query on a kept-alive connection`() {
+        put("a.jpg")
+        put("b.jpg")
+        frame.scan()
+        assertEquals(200, frame.send("PATCH", "/api/v1/photos/${id("a.jpg")}", """{"hidden":true}""").statusCode())
+        val head = "HTTP/1.1\r\nHost: 127.0.0.1:${frame.http.port()}\r\nAuthorization: Bearer ${frame.token}\r\n\r\n"
+        val (visible, all) = frame.http.rawSequence(listOf("GET /api/v1/photos?visible=true $head", "GET /api/v1/photos $head"))
+        assertEquals(1, ApiJson.decodeFromString(PhotoPageDto.serializer(), visible.body).total)
+        assertEquals(2, ApiJson.decodeFromString(PhotoPageDto.serializer(), all.body).total)
+    }
+
     @Test
     fun `New photo changes the library version`() {
         val before =

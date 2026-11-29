@@ -115,7 +115,9 @@ class NanoHttpServer internal constructor(
             HttpRequest(
                 method = method,
                 path = session.uri,
-                query = HttpRequest.parseQuery(session.queryParameterString),
+                // NanoHTTPD 2.3.1 replaces queryParameterString only for a request line with "?", so on a kept-alive
+                // connection a request without a query would get the previous one. The parameter map is new per request.
+                query = if (session.parameters.isEmpty()) emptyMap() else HttpRequest.parseQuery(session.queryParameterString),
                 headers = session.headers,
                 contentLength = length,
                 body = body,

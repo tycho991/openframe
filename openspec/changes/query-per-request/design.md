@@ -65,3 +65,10 @@ both.
 ## Migration Plan
 
 None. Nothing stored changes. The fix ships with the next release.
+
+## After implementation
+
+No deviation from the decisions. `NanoHttpServer` builds the query as an empty map when `session.parameters` is empty
+and parses `session.queryParameterString` otherwise. Before the fix the new `HttpPipelineTest` gave `[a, a, , b]`
+instead of `[a, , , b]`, and the new `LibraryApiTest` listed 1 photo instead of 2 for the request without a query;
+with the fix both pass, the API test against the contract.
