@@ -913,6 +913,20 @@ class LibraryApiTest {
         assertEquals("true", fallback())
     }
 
+    /** Spec `web-admin`, "Note on instant changes" › "After saving another transition". */
+    @Test
+    fun `State right after saving another transition`() {
+        fun fallback() =
+            Json
+                .parseToJsonElement(frame.get("/api/v1/state").body())
+                .jsonObject["transitionFallback"]!!
+                .jsonPrimitive.content
+        frame.core.transitions.judge(frameMs = 14f, refreshMs = 17.65f)
+        assertEquals("true", fallback())
+        assertEquals(200, frame.send("PATCH", "/api/v1/settings", """{"transitionDurationMs":1200}""").statusCode())
+        assertEquals("false", fallback())
+    }
+
     @Test
     fun `New photo changes the library version`() {
         val before =

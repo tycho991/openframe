@@ -50,13 +50,21 @@ class TransitionGovernor(
     @Synchronized
     fun onSettings(settings: Settings) {
         transition = if (settings.transitionDurationMs <= 0) Transition.NONE else settings.transition
-        val key = "${settings.transition}/${settings.transitionDurationMs}"
+        val key = keyOf(settings)
         if (key != state.key) {
             if (state.cut) log.i(TAG, "Transition setting changed, trying it again")
             update(StoredTransitionGovernor(key = key))
         }
         _judgementDue.value = !state.judged && transition != Transition.NONE
     }
+
+    /**
+     * Whether photos change instantly with [settings]: only if the verdict is about their transition and duration. It
+     * answers for the settings as passed, so a caller with the stored settings gets the right answer even before
+     * [onSettings] has run for them. Has no side effect.
+     */
+    @Synchronized
+    fun cutFor(settings: Settings): Boolean = state.cut && state.key == keyOf(settings)
 
     /**
      * One blended frame took [frameMs] on this device, with a refresh interval of [refreshMs]. `null` if the device
@@ -85,6 +93,8 @@ class TransitionGovernor(
         _cut.value = next.cut
         store.save(next)
     }
+
+    private fun keyOf(settings: Settings) = "${settings.transition}/${settings.transitionDurationMs}"
 
     companion object {
         /** A blended frame may take half of a refresh interval: measured 0.33 on a device that fades well, 0.79 on one that does not. */

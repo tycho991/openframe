@@ -100,4 +100,26 @@ class TransitionGovernorTest {
         g.judge(frameMs = 1f, refreshMs = 17.65f)
         assertTrue(g.cut.value)
     }
+
+    @Test
+    fun `The verdict answers only for the setting it is about`() {
+        val fade1000 = settings.copy(transition = Transition.FADE, transitionDurationMs = 1000)
+        val g = governor(fade1000)
+        g.judge(frameMs = 14f, refreshMs = 17.65f)
+        // The stored settings changed, but onSettings has not run yet.
+        assertFalse(g.cutFor(fade1000.copy(transitionDurationMs = 1200)))
+        assertTrue(g.cutFor(fade1000))
+        assertFalse(g.cutFor(fade1000.copy(transitionDurationMs = 0)))
+    }
+
+    @Test
+    fun `After the new setting arrives the verdict is gone`() {
+        val fade1000 = settings.copy(transition = Transition.FADE, transitionDurationMs = 1000)
+        val fade1200 = fade1000.copy(transitionDurationMs = 1200)
+        val g = governor(fade1000)
+        g.judge(frameMs = 14f, refreshMs = 17.65f)
+        g.onSettings(fade1200)
+        assertFalse(g.cutFor(fade1200))
+        assertFalse(g.cut.value)
+    }
 }

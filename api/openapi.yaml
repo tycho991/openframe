@@ -2058,7 +2058,8 @@ components:
           type: boolean
           description: >-
             The frame changes photos instantly because its display could not keep up with the transition in the
-            settings. Changing the transition or its duration tries it again.
+            settings. Changing the transition or its duration tries it again. It refers to the settings as stored:
+            right after a `PATCH /settings` that changed the transition or its duration it is `false`.
         safeMode:
           type: boolean
           description: >-
