@@ -415,7 +415,7 @@ fun Router.libraryRoutes(
             StateDto(
                 index.library.value.version,
                 settings.version.value,
-                transitions.cut.value,
+                transitions.cutFor(settings.settings.value),
                 safeMode(),
                 platform.appVersion,
                 reportedZoneId(clock::zone),

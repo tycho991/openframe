@@ -6,7 +6,7 @@ the governor test covers it deterministically.
 
 ## 1. Failing test first
 
-- [ ] 1.1 In `TransitionGovernorTest`, write the tests of design decision 2 against today's governor, calling a
+- [x] 1.1 In `TransitionGovernorTest`, write the tests of design decision 2 against today's governor, calling a
   `cutFor(settings)` that 2.1 adds:
   - after `judge(frameMs = 14f, refreshMs = 17.65f)` for fade/1000, without `onSettings`: `cutFor` fade/1200 is
     `false`, `cutFor` fade/1000 is `true`, and `cutFor` with duration 0 is `false`;
@@ -17,14 +17,14 @@ the governor test covers it deterministically.
 
 ## 2. The governor and the state route
 
-- [ ] 2.1 In `core/.../slideshow/TransitionGovernor.kt`, add a private `keyOf(settings)` and use it in `onSettings`
+- [x] 2.1 In `core/.../slideshow/TransitionGovernor.kt`, add a private `keyOf(settings)` and use it in `onSettings`
   (line 53). Add `@Synchronized fun cutFor(settings: Settings): Boolean = state.cut && state.key == keyOf(settings)`
   with KDoc saying that it answers for the stored settings, independent of when `onSettings` ran (design decision 1).
   Verify: the tests of 1.1 and the existing `TransitionGovernorTest` are green.
-- [ ] 2.2 In `core/.../api/LibraryRoutes.kt`, have the `/state` route (line 418) pass
+- [x] 2.2 In `core/.../api/LibraryRoutes.kt`, have the `/state` route (line 418) pass
   `transitions.cutFor(settings.settings.value)` instead of `transitions.cut.value`. Verify: `LibraryApiTest` ›
   "State tells that the frame changes photos instantly" is still green.
-- [ ] 2.3 In `LibraryApiTest`, next to that test, add "State right after saving another transition"
+- [x] 2.3 In `LibraryApiTest`, next to that test, add "State right after saving another transition"
   (`web-admin` › Note on instant changes › After saving another transition). Judge a cut,
   `frame.send("PATCH", "/api/v1/settings", """{"transitionDurationMs":1200}""")` answers 200, then the next `GET
   /api/v1/state` reports `transitionFallback` `false`, with no wait in between. Verify: the test is green and runs
@@ -32,15 +32,15 @@ the governor test covers it deterministically.
 
 ## 3. Contract
 
-- [ ] 3.1 In `api/openapi.yaml`, extend the description of `State.transitionFallback` (line 2057) with the sentence
+- [x] 3.1 In `api/openapi.yaml`, extend the description of `State.transitionFallback` (line 2057) with the sentence
   of design decision 3. Verify: `npm run lint` in `webadmin/` (Redocly) is green, and `npm run gen:api` leaves
   `webadmin/src/lib/api/` unchanged apart from that description, or unchanged entirely.
 
 ## 4. Checks
 
-- [ ] 4.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck` and `npm test`. Verify: all
+- [x] 4.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck` and `npm test`. Verify: all
   green. `npm run e2e` is not needed (no web UI change); CI runs it.
-- [ ] 4.2 `openspec validate transition-fallback-sync` ends with exit 0 and no warnings. Write a short "After
+- [x] 4.2 `openspec validate transition-fallback-sync` ends with exit 0 and no warnings. Write a short "After
   implementation" section in `design.md` with any deviation. Verify: the section is there.
 
 ## Workflow follow-up

@@ -69,3 +69,11 @@ types do not change. `npm run gen:api` may still be run to confirm that.
 ## Migration Plan
 
 None. Nothing stored changes. The fix ships with the next release.
+
+## After implementation
+
+No deviation from the decisions. `TransitionGovernor.cutFor(settings)` and a private `keyOf(settings)` shared with
+`onSettings` were added, and the `/state` route passes the stored settings. With a stub `cutFor` that returned
+`cut.value`, the new governor test failed on the fade/1200 check, as decision 2 expects; with the key check it passes.
+The API test "State right after saving another transition" passes against the contract. `npm run gen:api` left the
+generated types unchanged.
