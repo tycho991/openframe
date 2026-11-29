@@ -241,7 +241,7 @@
     if (!saved) return;
     errors = {};
     base = saved;
-    form = structuredClone(saved);
+    form = structuredClone($state.snapshot(saved));
   }
 
   /** Only the changed fields, `clock` and `displaySchedule` also partially. */

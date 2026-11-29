@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import path from "node:path";
 import { CONTROL } from "./ports";
 
@@ -184,7 +184,7 @@ function albumName(path: string): RegExp {
 /** The fold button of an album heading in the photo overview, named with the path and the count. */
 export const foldButton = (page: Page, path: string) =>
   page.getByRole("button", {
-    name: new RegExp(`^${albumName(path).source}, (1 (Foto|photo)|\\d+ (Fotos|photos))$`),
+    name: new RegExp(`^${albumName(path).source}, (1 (Foto|photo)|[\\d.,]+ (Fotos|photos))$`),
   });
 
 /** The "Show in slideshow" switch on the heading of album [path]. */
@@ -284,3 +284,23 @@ export const installAllowed = (on: boolean) => control(`/update/allowed?on=${on 
 
 /** The frame runs an official build, or one signed with another key; the frame restarts. */
 export const officialBuild = (on: boolean) => control(`/update/official?on=${on ? 1 : 0}`);
+
+/**
+ * Playwright's `test` with a check that fails a test on an uncaught error in the page or on Svelte's
+ * `effect_update_depth_exceeded`, the sign of an effect that invalidates itself (as the drop loop fixed in #141).
+ */
+export const test = base.extend<{ pageErrors: void }>({
+  pageErrors: [
+    async ({ page }, use) => {
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (message) => {
+        if (message.type() === "error" && message.text().includes("effect_update_depth_exceeded"))
+          errors.push(message.text());
+      });
+      await use();
+      expect(errors, "errors in the page").toEqual([]);
+    },
+    { auto: true },
+  ],
+});

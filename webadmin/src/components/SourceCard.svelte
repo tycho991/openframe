@@ -52,7 +52,8 @@
   const dirty = $derived(Object.keys(settingsPatch(base, form)).length > 0);
   const needsFolder = $derived(source.kind === "nextcloud-account" && source.settings.folder === "");
   // Open at first for an account that waits for its folder; after that the user decides.
-  let settingsOpen = $state(untrack(() => needsFolder));
+  // A draft keeps them open, so the typed input is in view when the user comes back.
+  let settingsOpen = $state(untrack(() => needsFolder || drafts.sources.has(source.id)));
   const status = $derived(statusLine(source.status, i18n.lang));
   const statusText = $derived(
     t(status.key, status.reason ? { ...status.params, reason: t(status.reason) } : status.params),

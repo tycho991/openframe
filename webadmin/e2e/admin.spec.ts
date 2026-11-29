@@ -157,7 +157,7 @@ test("Error at the field", async ({ page }) => {
   await interval.fill("1");
   await page.getByLabel("Uhr anzeigen").uncheck();
   await page.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Erlaubt: 5 bis 86400");
+  await expect(page.getByRole("alert")).toHaveText("Erlaubt: 5 bis 86.400");
   await expect(interval).toHaveAttribute("aria-invalid", "true");
   const settings = await apiAsBrowser<{ intervalSeconds: number; clock: { enabled: boolean } }>(
     page,
