@@ -93,7 +93,7 @@ before editing.
 
 Each persistent device change only with the owner's consent at that moment.
 
-- [ ] 6.1 The main session adds rows to the private device checklist, each with its spec reference. Verify: the rows
+- [x] 6.1 The main session adds rows to the private device checklist, each with its spec reference. Verify: the rows
   exist with their references.
   - **Both frames (Android 5.0 and 6.0):** the zone the system reports (read-only, `getprop persist.sys.timezone`)
     and the `timeZone` in `/state`; the reported ID is accepted by current Chrome, Firefox and Safari
