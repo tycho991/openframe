@@ -4,6 +4,7 @@ import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestHttp
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -29,6 +30,10 @@ class HttpPipelineTest {
             get("/api/v1/boom", Access.PUBLIC) { error("broken") }
             get("/api/v1/teapot", Access.PUBLIC) { throw HttpException(429, "locked", "Locked", headers = mapOf("Retry-After" to "60")) }
             get("/api/v1/file", Access.PUBLIC) { HttpResponse.FileBody(200, file, "application/octet-stream") }
+            get("/api/v1/query", Access.PUBLIC) { req ->
+                val keys = req.query.keys.sorted()
+                HttpResponse.json(Echo.serializer(), Echo(keys.joinToString(",")))
+            }
         }
 
     private val file: File = Files.createTempFile("range", ".bin").toFile().apply { writeBytes(ByteArray(100) { it.toByte() }) }
@@ -50,6 +55,21 @@ class HttpPipelineTest {
     fun tearDown() {
         http.close()
         file.delete()
+    }
+
+    /** Spec `admin-access`, requirement "Query parameters of each request". */
+    @Test
+    fun `Each request on a connection has its own query`() {
+        val answers =
+            http.rawSequence(
+                listOf("/api/v1/query?a=1", "/api/v1/query", "/api/v1/query?", "/api/v1/query?b=2").map {
+                    "GET $it HTTP/1.1\r\nHost: x\r\n\r\n"
+                },
+            )
+        assertEquals(
+            listOf("a", "", "", "b"),
+            answers.map { Json.decodeFromString(Echo.serializer(), it.body).text },
+        )
     }
 
     @Test
