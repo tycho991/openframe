@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { apiAsBrowser, avoidMidnight, displayAdmin, pairInUi, powerButton, reset } from "./helpers";
+import {
+  apiAsBrowser,
+  avoidMidnight,
+  displayAdmin,
+  escapeRegExp,
+  frameZoneLabel,
+  pairInUi,
+  powerButton,
+  reset,
+} from "./helpers";
 
 // Spec `web-admin`: Display schedule in the interface, Display state and manual switch.
 
@@ -108,7 +117,10 @@ test("Switch off now", async ({ page }) => {
   await page.getByRole("link", { name: "Einstellungen" }).click();
   await expect(page.getByText(/^Nach Zeitplan an bis /)).toBeVisible();
   await page.getByRole("button", { name: "Display ausschalten" }).click();
-  await expect(page.getByText(/^Von Hand ausgeschaltet bis .+00:00$/)).toBeVisible();
+  // Midnight of the frame's zone (Asia/Tokyo), named, while the browser runs in America/New_York (web-admin › Frame
+  // times in the interface › Next switching time from another zone).
+  const label = escapeRegExp(await frameZoneLabel(page));
+  await expect(page.getByText(new RegExp(`^Von Hand ausgeschaltet bis .+00:00 ${label}$`))).toBeVisible();
   await expect(page.getByRole("button", { name: "Display einschalten" })).toBeEnabled();
   const display = await apiAsBrowser<DisplayState>(page, "/display");
   expect(display).toMatchObject({ on: false, cause: "manual" });

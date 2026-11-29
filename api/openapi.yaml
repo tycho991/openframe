@@ -684,7 +684,7 @@ paths:
     get:
       tags: [state]
       operationId: getState
-      summary: Library and settings version for detecting changes.
+      summary: Library and settings version for detecting changes, and the frame's time zone.
       responses:
         "200":
           description: Current versions.
@@ -2047,7 +2047,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [libraryVersion, settingsVersion, transitionFallback, safeMode, appVersion]
+      required: [libraryVersion, settingsVersion, transitionFallback, safeMode, appVersion, timeZone]
       properties:
         libraryVersion: { type: integer }
         settingsVersion: { type: integer }
@@ -2064,6 +2064,14 @@ components:
         appVersion:
           type: string
           description: The installed version of the app; it changes when the frame updated itself.
+        timeZone:
+          type: string
+          minLength: 1
+          description: >-
+            The device's current time zone, read on each request, as an ID that browsers accept: an IANA ID such as
+            `Europe/Berlin` as it is, a zone with a fixed offset as `UTC` or as an offset such as `+01:00`. A zone the
+            frame cannot read is `UTC`. Capture times without an offset and the display schedule are wall-clock times
+            in this zone.
 
     LogEntry:
       type: object

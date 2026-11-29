@@ -29,8 +29,10 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
+import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * `:core` as a test server for the web UI's Playwright tests, with a fake MediaEngine.
@@ -70,6 +72,9 @@ object TestServerMain {
     /** Builds Android's installer at the start and at a reset; a test may put in a slower one before [start]. */
     internal var installerFactory: () -> FakeAppInstaller = { FakeAppInstaller() }
 
+    /** The test server's time zone: no summer time, so its name is the same all year, and not CI's UTC. */
+    private val DEFAULT_ZONE: ZoneId = ZoneId.of("Asia/Tokyo")
+
     /** How long `/update/answer` waits for the installation dialog, which opens only once its session is committed. */
     private const val DIALOG_WAIT_MS = 5_000L
 
@@ -88,9 +93,17 @@ object TestServerMain {
     private var port = 0
     private lateinit var dist: File
 
-    /** System time plus an offset that `/advance` moves, e.g. to let a pairing link expire. */
+    /**
+     * System time plus an offset that `/advance` moves, e.g. to let a pairing link expire. Its zone is [DEFAULT_ZONE],
+     * not the machine's, and `/zone` changes it: the browser of the e2e tests runs in another zone, so the tests see
+     * which times the web UI shows in the frame's zone.
+     */
     private object TestServerClock : Clock {
         @Volatile var offset: Duration = Duration.ZERO
+
+        @Volatile var zone: ZoneId = DEFAULT_ZONE
+
+        override fun zone(): ZoneId = zone
 
         override fun now(): Instant = Instant.now() + offset
 
@@ -253,6 +266,7 @@ object TestServerMain {
     private fun reset() {
         runBlocking { core.stop() }
         TestServerClock.offset = Duration.ZERO
+        TestServerClock.zone = DEFAULT_ZONE
         releases = FakeReleaseSource()
         installer = installerFactory()
         platform = platformOfVersionTxt()
@@ -294,6 +308,21 @@ object TestServerMain {
                                 core.pairing.display.value.url
                                     ?.substringAfter("#pair=") ?: "",
                             )
+                        }
+
+                        // The frame's time zone: `/zone` answers its ID, `/zone?id=Europe/Berlin` sets it.
+                        "/zone" -> {
+                            val id = q["id"]
+                            if (id == null) {
+                                ok(TestServerClock.zone.id)
+                            } else {
+                                try {
+                                    TestServerClock.zone = ZoneId.of(id)
+                                    ok(id)
+                                } catch (_: DateTimeException) {
+                                    newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "unknown zone")
+                                }
+                            }
                         }
 
                         // Moves the frame's clock forward, e.g. `/advance?seconds=301`.

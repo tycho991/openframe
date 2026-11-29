@@ -2,6 +2,7 @@
   import { ApiError, type DisplayState, type Settings, type UpdateState } from "../lib/api/client";
   import { i18n, t, tOr, type Key } from "../lib/i18n/i18n.svelte";
   import { errorText } from "../lib/i18n/errors";
+  import { formatFrameTime } from "../lib/frameTime";
   import { api, refreshState, session } from "../lib/session.svelte";
   import { untrack } from "svelte";
   import { markUnsaved, pollUpdate } from "../lib/update";
@@ -119,7 +120,8 @@
     // A cause from a newer frame shows as itself.
     const state = key ? t(key) : display.cause;
     if (!display.nextChange) return state;
-    const time = new Date(display.nextChange).toLocaleString(i18n.lang, {
+    // In the frame's zone, like the schedule's times.
+    const time = formatFrameTime(display.nextChange, session.timeZone, i18n.lang, {
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",

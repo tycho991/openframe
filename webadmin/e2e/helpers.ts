@@ -27,25 +27,52 @@ export const frameSecret = () => control("/qr");
 /** Moves the frame's clock forward, e.g. to let a pairing link expire. */
 export const advanceFrameClock = (seconds: number) => control(`/advance?seconds=${seconds}`);
 
+/** The frame's time zone: `Asia/Tokyo`, while the browser runs in `America/New_York`, unless a test changes it. */
+export const frameZone = () => control("/zone");
+
+/** Sets the frame's time zone, e.g. `UTC`; `reset()` sets it back. */
+export const setFrameZone = (id: string) => control(`/zone?id=${encodeURIComponent(id)}`);
+
 /**
- * The seconds from [now] to 00:05 of the next day from 23:50 on, otherwise 0. In local time, which the test server on
- * the same machine shares (UTC in CI).
+ * The short name the page's browser gives [zone] now, in German ("GMT+9" for the frame's Tokyo): what the web UI puts
+ * after a frame time when the browser is in another zone. Read in the page, so each browser's own naming counts.
  */
-export function secondsToSkipMidnight(now: Date): number {
-  if (now.getHours() < 23 || now.getMinutes() < 50) return 0;
-  const after = new Date(now);
-  after.setDate(after.getDate() + 1);
-  after.setHours(0, 5, 0, 0);
-  return Math.ceil((after.getTime() - now.getTime()) / 1000);
+export async function zoneLabel(page: Page, zone: string): Promise<string> {
+  return page.evaluate(
+    (timeZone) =>
+      new Intl.DateTimeFormat("de-DE", { timeZone, timeZoneName: "short" })
+        .formatToParts(new Date())
+        .find((part) => part.type === "timeZoneName")?.value ?? "",
+    zone,
+  );
+}
+
+/** The short name of the frame's zone in the page, see [zoneLabel]. */
+export const frameZoneLabel = async (page: Page) => zoneLabel(page, await frameZone());
+
+/** The seconds from [now] to 00:05 of the next day from 23:50 on in [zone], the frame's time zone, otherwise 0. */
+export function secondsToSkipMidnight(now: Date, zone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+  const [hour, minute, second] = [part("hour"), part("minute"), part("second")];
+  if (hour < 23 || minute < 50) return 0;
+  const intoDay = hour * 3600 + minute * 60 + second + now.getMilliseconds() / 1000;
+  return Math.ceil(24 * 3600 + 5 * 60 - intoDay);
 }
 
 /**
- * Moves the frame's clock past midnight shortly before it, for a test that needs the schedule's day to last until
- * the test ends. Comes first in the test, so that pairing and display already run on the moved clock; `reset()` moves
- * it back.
+ * Moves the frame's clock past midnight in the frame's zone shortly before it, for a test that needs the schedule's
+ * day to last until the test ends. Comes first in the test, so that pairing and display already run on the moved
+ * clock; `reset()` moves it back.
  */
 export async function avoidMidnight(): Promise<void> {
-  const seconds = secondsToSkipMidnight(new Date());
+  const seconds = secondsToSkipMidnight(new Date(), await frameZone());
   if (seconds > 0) await advanceFrameClock(seconds);
 }
 

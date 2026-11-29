@@ -3,6 +3,7 @@
   import { displayPath } from "../lib/albums";
   import { ApiError, type Crop, type Photo, type Settings } from "../lib/api/client";
   import { commentLength, commentPatch, coordinates, MAX_COMMENT_LENGTH } from "../lib/comments";
+  import { formatFrameTime } from "../lib/frameTime";
   import { errorText } from "../lib/i18n/errors";
   import { i18n, t, tOr } from "../lib/i18n/i18n.svelte";
   import { markUnsaved } from "../lib/update";
@@ -102,8 +103,9 @@
     return () => panel?.removeEventListener("keydown", onKey);
   });
 
+  // In the frame's zone: it placed the camera's wall time there.
   const taken = $derived(
-    new Date(photo.takenAt).toLocaleString(i18n.lang, { dateStyle: "long", timeStyle: "short" }),
+    formatFrameTime(photo.takenAt, session.timeZone, i18n.lang, { dateStyle: "long", timeStyle: "short" }),
   );
   const megabytes = $derived((photo.fileSize / 1024 / 1024).toFixed(1));
   /** The frame's screen in its orientation: the photo is shown as the frame shows it, borders included. */

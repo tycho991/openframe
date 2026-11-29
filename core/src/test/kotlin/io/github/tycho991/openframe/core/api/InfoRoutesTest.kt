@@ -64,6 +64,7 @@ class InfoRoutesTest {
             val info = ApiJson.decodeFromString(InfoDto.serializer(), res.body())
             assertEquals(InfoDto(id.id, "PFF_1024", "0.1.0-test", "6.0.1", SizeDto(1024, 600)), info)
             assertFalse(res.body().contains("intervalSeconds"))
+            assertFalse(res.body().contains("timeZone"), "the zone tells roughly where a frame is; only paired clients get it")
         }
     }
 

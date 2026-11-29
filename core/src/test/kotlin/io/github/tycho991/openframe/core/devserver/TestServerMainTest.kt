@@ -163,4 +163,52 @@ class TestServerMainTest {
             TestServerMain.stop(control)
         }
     }
+
+    @Test
+    fun `The frame's zone is Tokyo, set through the control port and restored by a reset`() {
+        val free = { ServerSocket(0).use { it.localPort } }
+        val port = free()
+        val controlPort = free()
+        val control = TestServerMain.start(port, controlPort, File(dir, "dist").apply { mkdirs() }, File(dir, "servers"))
+        val client = HttpClient.newHttpClient()
+
+        fun control(path: String): HttpResponse<String> =
+            client.send(
+                HttpRequest
+                    .newBuilder(URI("http://127.0.0.1:$controlPort$path"))
+                    .header(CONTROL_HEADER, "1")
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+
+        try {
+            val http = TestHttp("http://127.0.0.1:$port")
+
+            fun stateZone(): String {
+                val code = control("/code").body()
+                val paired = http.request("POST", "/api/v1/pairing", """{"code":"$code","deviceName":"Test"}""")
+                val token =
+                    Json
+                        .parseToJsonElement(paired.body())
+                        .jsonObject["token"]!!
+                        .jsonPrimitive.content
+                val state = http.get("/api/v1/state", mapOf("Authorization" to "Bearer $token")).body()
+                return Json
+                    .parseToJsonElement(state)
+                    .jsonObject["timeZone"]!!
+                    .jsonPrimitive.content
+            }
+            assertEquals("Asia/Tokyo", control("/zone").body())
+            assertEquals("Asia/Tokyo", stateZone())
+            assertEquals(200, control("/zone?id=Europe/Berlin").statusCode())
+            assertEquals("Europe/Berlin", control("/zone").body())
+            assertEquals("Europe/Berlin", stateZone())
+            assertEquals(400, control("/zone?id=Mars/Olympus").statusCode())
+            assertEquals("Europe/Berlin", control("/zone").body(), "an invalid ID changes nothing")
+            assertEquals(200, control("/reset").statusCode())
+            assertEquals("Asia/Tokyo", control("/zone").body())
+        } finally {
+            TestServerMain.stop(control)
+        }
+    }
 }

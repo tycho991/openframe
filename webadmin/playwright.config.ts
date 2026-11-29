@@ -16,6 +16,8 @@ export default defineConfig({
     baseURL: FRAME_ORIGIN,
     trace: "retain-on-failure",
     locale: "de-DE",
+    // Another zone than the test server's frame (Asia/Tokyo), so every test sees which times are the frame's.
+    timezoneId: "America/New_York",
   },
   webServer: {
     command: `cd .. && ./gradlew -q :core:runTestServer --args='${FRAME_PORT} ${CONTROL_PORT} webadmin/dist'`,

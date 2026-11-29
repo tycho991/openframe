@@ -4,7 +4,9 @@ import io.github.tycho991.openframe.core.http.ApiJson
 import io.github.tycho991.openframe.core.library.Crop
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.RenderCache
+import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.testing.Fixtures
+import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestFrame
 import io.github.tycho991.openframe.core.testing.waitFor
 import kotlinx.serialization.json.Json
@@ -21,6 +23,8 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.time.ZoneId
+import java.time.zone.ZoneRulesException
 import javax.imageio.ImageIO
 
 /** Spec `photo-library` through the API, every response checked against the contract. */
@@ -927,5 +931,51 @@ class LibraryApiTest {
             frame.core.visiblePhotos.value
                 .map { it.path },
         )
+    }
+
+    private fun stateZone(frame: TestFrame) =
+        Json
+            .parseToJsonElement(frame.get("/api/v1/state").body())
+            .jsonObject["timeZone"]!!
+            .jsonPrimitive.content
+
+    @Test
+    fun `State tells the frame's time zone and a change of it without a restart`() {
+        val clock = TestClock(zoneId = ZoneId.of("Europe/Berlin"))
+        TestFrame(File(dir, "zone"), clock = clock).use { zoned ->
+            assertEquals("Europe/Berlin", stateZone(zoned))
+            clock.zoneId = ZoneId.of("America/New_York")
+            assertEquals("America/New_York", stateZone(zoned))
+        }
+    }
+
+    @Test
+    fun `State reports UTC when the frame cannot read its time zone`() {
+        val clock = UnreadableZoneClock(TestClock(zoneId = ZoneId.of("Europe/Berlin")))
+        TestFrame(File(dir, "zone"), clock = clock).use { zoned ->
+            clock.unreadable = true
+            try {
+                val res = zoned.get("/api/v1/state")
+                assertEquals(200, res.statusCode())
+                assertEquals(
+                    "UTC",
+                    Json
+                        .parseToJsonElement(res.body())
+                        .jsonObject["timeZone"]!!
+                        .jsonPrimitive.content,
+                )
+            } finally {
+                clock.unreadable = false
+            }
+        }
+    }
+
+    /** A clock whose zone the time zone data does not know while [unreadable] is set. */
+    private class UnreadableZoneClock(
+        private val base: TestClock,
+    ) : Clock by base {
+        @Volatile var unreadable = false
+
+        override fun zone(): ZoneId = if (unreadable) throw ZoneRulesException("Unknown time-zone ID: Mars/Olympus") else base.zone()
     }
 }
