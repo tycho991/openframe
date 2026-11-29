@@ -40,13 +40,23 @@ export type UpdateError = S["UpdateError"];
 export type InstallRefusal = S["InstallRefusal"];
 export type PhotoSort = "date_desc" | "date_asc" | "name_asc" | "name_desc";
 
-/** Error response of the API with code and optional errors per field. */
+/** How long an upload may go without progress before the file is sent, before it counts as a network error. */
+export const UPLOAD_STALL_MS = 60_000;
+
+/** How long the frame may take to answer a fully sent file, for example a large HEIC on a slower frame. */
+export const UPLOAD_ANSWER_MS = 5 * 60_000;
+
+/**
+ * Error response of the API with code and optional errors per field. A frame that cannot be reached, or whose answer
+ * cannot be read, is status 0 with the code `network`. [retryAfter] holds the whole seconds of `Retry-After`, if any.
+ */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
     readonly fields: Record<string, string> = {},
+    readonly retryAfter: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -95,20 +105,34 @@ export function createApi(options: ApiOptions) {
     const token = options.tokens.get();
     if (auth && token) headers["Authorization"] = `Bearer ${token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const res = await doFetch(base + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    });
-    if (res.status === 204) return undefined as T;
-    const text = await res.text();
-    const json: unknown = text ? JSON.parse(text) : undefined;
-    if (!res.ok) throw toError(res.status, json, auth);
+    let res: Response;
+    let json: unknown;
+    try {
+      res = await doFetch(base + path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+      if (res.status === 204) return undefined as T;
+      const text = await res.text();
+      json = text ? JSON.parse(text) : undefined;
+    } catch (e) {
+      // Network gone, refused, aborted, a body that broke off, or a page that is not the frame's JSON (a proxy's
+      // login page): the frame was not reached, whatever the browser's own text says.
+      throw unreachable(e);
+    }
+    if (!res.ok) throw toError(res.status, json, auth, res.headers);
     return json as T;
   }
 
-  function toError(status: number, json: unknown, auth: boolean): ApiError {
+  function unreachable(cause: unknown): ApiError {
+    const e = new ApiError(0, "network", "The frame cannot be reached");
+    e.cause = cause;
+    return e;
+  }
+
+  function toError(status: number, json: unknown, auth: boolean, headers?: Headers): ApiError {
     const error = (json as { error?: { code?: string; message?: string; fields?: Record<string, string> } })
       ?.error;
     if (status === 401 && auth) {
@@ -120,6 +144,7 @@ export function createApi(options: ApiOptions) {
       error?.code ?? "http_" + status,
       error?.message ?? `HTTP ${status}`,
       error?.fields ?? {},
+      retryAfterSeconds(headers?.get("Retry-After") ?? null),
     );
   }
 
@@ -150,7 +175,8 @@ export function createApi(options: ApiOptions) {
       return res;
     },
     showCodeOnFrame: () => call<void>("POST", "/pairing/code", undefined, false),
-    clients: () => call<S["ClientList"]>("GET", "/clients").then((r) => r.clients),
+    clients: (signal?: AbortSignal) =>
+      call<S["ClientList"]>("GET", "/clients", undefined, true, signal).then((r) => r.clients),
     deleteClient: (id: string) => call<void>("DELETE", `/clients/${encodeURIComponent(id)}`),
     renameClient: (id: string, name: string) =>
       call<Client>("PATCH", `/clients/${encodeURIComponent(id)}`, { name }),
@@ -174,9 +200,10 @@ export function createApi(options: ApiOptions) {
     albums: () => call<AlbumList>("GET", "/albums"),
     /** Switches an album with its whole branch; answers with the whole list, since sub-albums change too. */
     setAlbumHidden: (name: string, hidden: boolean) => call<AlbumList>("PATCH", "/albums", { name, hidden }),
-    state: () => call<State>("GET", "/state"),
+    state: (signal?: AbortSignal) => call<State>("GET", "/state", undefined, true, signal),
     exitSafeMode: () => call<Record<string, never>>("POST", "/safe-mode/exit"),
-    sources: () => call<S["SourceList"]>("GET", "/sources").then((r) => r.sources),
+    sources: (signal?: AbortSignal) =>
+      call<S["SourceList"]>("GET", "/sources", undefined, true, signal).then((r) => r.sources),
     addShare: (share: Omit<ShareRequest, "kind">) =>
       call<Source>("POST", "/sources", { kind: "nextcloud-share", ...share } satisfies ShareRequest),
     patchSource: (id: string, patch: SourceSettingsPatch) =>
@@ -189,7 +216,7 @@ export function createApi(options: ApiOptions) {
       call<SourceLogin>("POST", "/sources/login", { confirmSourceId: sourceId }),
     pollSourceLogin: (flowId: string) =>
       call<SourceLoginState>("GET", `/sources/login/${encodeURIComponent(flowId)}`),
-    display: () => call<DisplayState>("GET", "/display"),
+    display: (signal?: AbortSignal) => call<DisplayState>("GET", "/display", undefined, true, signal),
     /** Switches the display now, until the schedule's next switching time. 409 while not available. */
     setDisplay: (on: boolean) => call<DisplayState>("PUT", "/display", { on }),
     /**
@@ -204,18 +231,67 @@ export function createApi(options: ApiOptions) {
     /** Opens the installation dialog on the frame. 409 with a code of `InstallRefusal` when refused. */
     installUpdate: () => call<UpdateState>("POST", "/update/install"),
 
-    /** Uploads a file, with progress from 0 to 1. Through XHR, because fetch knows no upload progress. */
-    upload(file: File, album: string | null, onProgress: (fraction: number) => void): Promise<UploadResult> {
+    /**
+     * Uploads a file, with progress from 0 to 1. Through XHR, because fetch knows no upload progress (spec web-admin,
+     * "Cancel and retry uploads"; design decision 10 of webadmin-robustness):
+     * - before the file is fully sent, [signal] cancels it (`upload_cancelled`), and a connection error or 60 s without
+     *   progress is `network`; the file can be sent again;
+     * - once it is fully sent, the frame stores it even if its answer is lost, so [signal] no longer aborts it, and an
+     *   error or no answer within 5 minutes is `upload_unclear`: sending it again could store it twice.
+     */
+    upload(
+      file: File,
+      album: string | null,
+      onProgress: (fraction: number) => void,
+      signal?: AbortSignal,
+      /** The file is fully sent: from now on the frame may store it whatever happens to its answer. */
+      onSent?: () => void,
+    ): Promise<UploadResult> {
       return new Promise((resolve, reject) => {
         const form = new FormData();
         if (album) form.append("album", album);
         form.append("file", file, file.name);
         const xhr = new XMLHttpRequest();
+        let sent = false;
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (outcome: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          outcome();
+        };
+        const fail = (code: "network" | "upload_cancelled" | "upload_unclear", message: string) =>
+          finish(() => reject(new ApiError(0, code, message)));
+        // Before the file is sent, every progress event starts the stall timer again.
+        const watch = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            xhr.abort();
+            fail("network", "No upload progress for 60 s");
+          }, UPLOAD_STALL_MS);
+        };
+        const onAbort = () => {
+          if (sent) return;
+          xhr.abort();
+          fail("upload_cancelled", "Upload cancelled");
+        };
         xhr.open("POST", base + "/photos");
         const token = options.tokens.get();
         if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
         xhr.upload.onprogress = (e) => {
+          if (!sent) watch();
           if (e.lengthComputable) onProgress(e.loaded / e.total);
+        };
+        xhr.upload.onload = () => {
+          sent = true;
+          onSent?.();
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            xhr.abort();
+            fail("upload_unclear", "Sent, but the frame did not answer");
+          }, UPLOAD_ANSWER_MS);
         };
         xhr.onload = () => {
           let json: unknown;
@@ -226,16 +302,35 @@ export function createApi(options: ApiOptions) {
           }
           if (xhr.status === 201) {
             onProgress(1);
-            resolve(json as UploadResult);
+            finish(() => resolve(json as UploadResult));
           } else {
-            reject(toError(xhr.status, json, true));
+            finish(() => reject(toError(xhr.status, json, true)));
           }
         };
-        xhr.onerror = () => reject(new ApiError(0, "network", "Network error"));
+        xhr.onerror = () =>
+          sent
+            ? fail("upload_unclear", "Sent, but the frame did not answer")
+            : fail("network", "Network error");
+        if (signal?.aborted) {
+          fail("upload_cancelled", "Upload cancelled");
+          return;
+        }
+        signal?.addEventListener("abort", onAbort);
+        watch();
         xhr.send(form);
       });
     },
   };
+}
+
+/** Whether [e] says that the frame could not be reached or its answer not read. */
+export function isUnreachable(e: unknown): boolean {
+  return e instanceof ApiError && e.code === "network";
+}
+
+/** The whole seconds of a `Retry-After` header; the frame never sends the date form. */
+function retryAfterSeconds(value: string | null): number | null {
+  return value !== null && /^\d+$/.test(value.trim()) ? Number(value.trim()) : null;
 }
 
 /** Token in `localStorage`, per browser. Falls back to memory if access fails. */

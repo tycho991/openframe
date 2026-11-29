@@ -45,6 +45,10 @@ tasks.test {
     val presentationCases = rootProject.layout.projectDirectory.file("api/fixtures/presentation-cases.json")
     inputs.file(presentationCases).withPropertyName("presentationCases")
     systemProperty("openframe.presentationCases", presentationCases.asFile.absolutePath)
+    // The limits that the web UI's copy in `webadmin/src/lib/limits.ts` is checked against.
+    val limits = rootProject.layout.projectDirectory.file("api/fixtures/limits.json")
+    inputs.file(limits).withPropertyName("limits")
+    systemProperty("openframe.limits", limits.asFile.absolutePath)
     // The pinned certificate of the release workflow, which `OfficialCertificate` must equal.
     val releaseWorkflow = rootProject.layout.projectDirectory.file(".github/workflows/release-please.yml")
     inputs.file(releaseWorkflow).withPropertyName("releaseWorkflow")

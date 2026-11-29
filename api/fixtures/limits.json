@@ -1,0 +1,20 @@
+{
+  "settings.name": { "maxLength": 64 },
+  "settings.intervalSeconds": { "min": 5, "max": 86400 },
+  "settings.transitionDurationMs": { "min": 0, "max": 5000 },
+  "settings.clock.sizePercent": { "min": 50, "max": 300 },
+  "settings.cacheBudgetMb": { "min": 100, "max": 10000 },
+  "settings.displaySchedule.wakeMinutes": { "min": 1, "max": 120 },
+  "settings.displaySchedule.dimLevel": { "min": 1, "max": 100 },
+  "settings.brightness.level": { "min": 1, "max": 100 },
+  "source.name": { "maxLength": 64 },
+  "source.folder": { "maxLength": 1024 },
+  "source.intervalMinutes": { "min": 5, "max": 1440 },
+  "source.originalsBudgetMb": { "min": 100, "max": 50000 },
+  "sources.count": { "max": 8 },
+  "photo.comment": { "maxLength": 500 },
+  "album.level": { "maxLength": 64 },
+  "album.path": { "maxLength": 255 },
+  "device.name": { "maxLength": 64 },
+  "pairing.code": { "length": 6 }
+}

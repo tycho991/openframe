@@ -27,6 +27,9 @@
   import { OpenAlbums } from "../lib/openAlbums";
   import { PhotoPages, PhotoRequestQueue } from "../lib/photos";
   import { api, refreshState, session } from "../lib/session.svelte";
+  import { drafts } from "../lib/drafts.svelte";
+  import { poll, Sequence } from "../lib/poll";
+  import { ViewErrors } from "../lib/viewErrors.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import Icon from "./Icon.svelte";
   import PhotoDetail from "./PhotoDetail.svelte";
@@ -44,25 +47,24 @@
   let trash = $state.raw<{ items: TrashEntry[]; totalBytes: number }>({ items: [], totalBytes: 0 });
   /** The paired devices, for the deleting device of a trash entry. */
   let clients = $state.raw<Client[]>([]);
-  let error = $state<string | null>(null);
   /**
-   * What the error came from: `null` for an action of the user, which only the next action clears; otherwise the
-   * background work (a grid's pages, the library, the settings) whose next success clears it. Background work never
-   * clears or replaces an error it did not cause.
+   * The error line: an action of the user shows its failure until the next action; background work (a grid's pages,
+   * the library, the settings) shows its failure only over no action error, clears only its own once it succeeds, and
+   * is loaded again when the frame answers again (spec web-admin, "Recovery after an outage").
    */
-  let errorSource: object | null = null;
+  const errors = new ViewErrors();
   const LIBRARY = {};
   const SETTINGS = {};
+  /** A switch or a restore makes a load of the album list or the trash that started before it outdated. */
+  const albumLoads = new Sequence();
+  const trashLoads = new Sequence();
 
   function showError(text: string, source: object | null): void {
-    if (source !== null && error !== null && errorSource === null) return;
-    error = text;
-    errorSource = source;
+    errors.show(text, source);
   }
 
   function clearError(): void {
-    error = null;
-    errorSource = null;
+    errors.clear();
   }
 
   // Open headings, remembered per browser (design decision 7 of album-groups-in-photos).
@@ -225,8 +227,26 @@
     const el = list;
     if (!el) return;
     observer.observe(el);
+    // Content above the list that opens, closes or wraps (skipped files, the trash, an error, a banner) changes the
+    // height of the page without resizing the list (spec web-admin, "Grids follow the layout").
+    // Measured in the next frame: a measurement that changes the grids changes the page's height again, which in
+    // the same frame would be a ResizeObserver loop.
+    const page = el.closest("main");
+    let frame = 0;
+    const pageObserver = new ResizeObserver(() => {
+      if (frame === 0)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measureGrids();
+        });
+    });
+    if (page) pageObserver.observe(page);
     untrack(measureGrids);
-    return () => observer.unobserve(el);
+    return () => {
+      observer.unobserve(el);
+      cancelAnimationFrame(frame);
+      pageObserver.disconnect();
+    };
   });
 
   // Content outside the overview (banners, an error) moves the list without resizing it: its top is read once per
@@ -304,26 +324,18 @@
   }
   let confirm = $state<{ message: string; action: () => Promise<void> } | null>(null);
   let uploadFiles = $state<File[] | null>(null);
+  /** Gets the focus back when the upload dialog closes after a drop, which no control opened. */
+  let uploadButton = $state<HTMLButtonElement>();
   let dragging = $state(false);
 
   /** An action of the user: clears the error, and shows its own if it fails. */
   async function guard(fn: () => Promise<unknown>) {
-    try {
-      clearError();
-      await fn();
-    } catch (e) {
-      showError(errorText(e), null);
-    }
+    await errors.guard(fn);
   }
 
   /** Background work for [source]: shows its failure, and clears only the error it caused once it succeeds. */
   async function background(source: object, fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      if (error !== null && errorSource === source) clearError();
-    } catch (e) {
-      showError(errorText(e), source);
-    }
+    await errors.background(source, fn);
   }
 
   /** The open photo as the reloaded pages have it. */
@@ -341,8 +353,17 @@
   }
 
   async function loadTrash(): Promise<void> {
-    trash = await api.trash();
-    if (trash.items.length > 0) clients = await api.clients();
+    const ticket = trashLoads.begin();
+    const next = await api.trash();
+    if (!trashLoads.current(ticket)) return;
+    trash = next;
+    if (next.items.length > 0) clients = await api.clients();
+  }
+
+  async function loadAlbums(): Promise<void> {
+    const ticket = albumLoads.begin();
+    const next = await api.albums();
+    if (albumLoads.current(ticket)) albumList = next;
   }
 
   /**
@@ -352,9 +373,10 @@
   async function restoreTrash(ids: string[]): Promise<void> {
     clearError();
     const outcome = await restoreInChunks(ids, api.restoreTrash);
+    trashLoads.bump();
     await guard(async () => {
       await loadTrash();
-      await refreshState();
+      refreshState();
     });
     const message = restoreMessage(outcome);
     if (message) showError(message, null);
@@ -362,7 +384,7 @@
 
   /** The album list, then the pages of every open album. */
   async function reloadLibrary(): Promise<void> {
-    albumList = await api.albums();
+    await loadAlbums();
     // The grids follow the new list before their pages are reloaded.
     await tick();
     await reloadGrids();
@@ -372,15 +394,23 @@
   let seenVersion = -1;
   $effect(() => {
     const v = session.libraryVersion;
+    // -1 until the first poll of the versions, which comes at once: loading then would be the same requests twice.
+    if (v === -1) return;
     const changed = seenVersion !== -1 && v !== seenVersion;
     seenVersion = v;
     void background(LIBRARY, async () => {
       if (changed) await reloadLibrary();
-      else albumList = await api.albums();
+      else await loadAlbums();
       skipped = await api.skippedFiles();
       // With the library version, so that the signed thumbnail URLs stay fresh.
       await loadTrash();
     });
+  });
+
+  // The frame answers again: what failed to load is loaded now, also when the library did not change.
+  $effect(() => {
+    void session.stateTick;
+    untrack(() => void errors.retryFailed());
   });
 
   // The part of a photo the frame shows depends on the settings too (fill mode, orientation).
@@ -398,13 +428,16 @@
     });
   });
 
-  // Renew signed URLs before they expire, per grid through the queue.
-  $effect(() => {
-    const timer = setInterval(() => {
-      for (const pages of pagesByPath.values()) void background(pages, () => pages.refreshStale());
-    }, 60_000);
-    return () => clearInterval(timer);
+  // Renew signed URLs before they expire, per grid through the queue, while the tab is visible.
+  const renewal = poll({
+    load: () =>
+      Promise.all([...pagesByPath.values()].map((pages) => background(pages, () => pages.refreshStale()))),
+    apply: () => {},
+    intervalMs: 60_000,
+    // Each page has the queue's own deadline; this only keeps two renewals from overlapping.
+    timeoutMs: 5 * 60_000,
   });
+  $effect(() => () => renewal.stop());
 
   function toggleOpen(path: string) {
     openAlbums.toggle(path);
@@ -425,10 +458,13 @@
     if (visibility !== "all") pinned = new Set([...pinned, album.name]);
     try {
       // Switching resets the sub-albums, so the whole list comes back.
-      albumList = await api.setAlbumHidden(album.name, !album.hidden);
+      const next = await api.setAlbumHidden(album.name, !album.hidden);
+      // A load of the list that started before the switch must not show the old state again.
+      albumLoads.bump();
+      albumList = next;
       clearError();
       // The new library version reloads the open grids now instead of at the next regular check.
-      void refreshState();
+      refreshState();
     } catch (e) {
       showError(errorText(e), null);
       // Nothing changed on the frame, so the switch must show the album's state again.
@@ -466,7 +502,9 @@
           : tn("photos.confirmDeleteOne", "photos.confirmDeleteMany", ids.length),
       action: async () => {
         const result = await api.batch("delete", ids);
-        detail = null;
+        // Only a deleted open photo closes the detail; another one opened meanwhile stays.
+        if (detail && ids.includes(detail.id)) detail = null;
+        for (const id of ids) drafts.comments.delete(id);
         endSelection();
         await reloadLibrary();
         await loadTrash();
@@ -479,7 +517,8 @@
   /** A photo changed on the frame: every grid that holds it shows the new state. */
   function replace(photo: Photo) {
     for (const pages of pagesByPath.values()) pages.replace(photo);
-    detail = photo;
+    // A late answer never opens, switches or closes the detail (spec web-admin, "Late answers").
+    if (detail?.id === photo.id) detail = photo;
   }
 
   async function toggleHidden(photo: Photo) {
@@ -659,13 +698,15 @@
     {:else}
       <button type="button" onclick={() => (selecting = true)}>{t("photos.select")}</button>
     {/if}
-    <button type="button" class="primary" onclick={() => (uploadFiles = [])}>{t("upload.button")}</button>
+    <button type="button" class="primary" bind:this={uploadButton} onclick={() => (uploadFiles = [])}
+      >{t("upload.button")}</button
+    >
   </div>
 
   <SkippedFiles files={skipped} />
   <TrashPanel items={trash.items} totalBytes={trash.totalBytes} {clients} onrestore={restoreTrash} />
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if errors.text}<p class="error" role="alert">{errors.text}</p>{/if}
 
   {#if empty}
     <p class="empty">{t("photos.empty")}</p>
@@ -722,6 +763,7 @@
   <UploadPanel
     albums={albumList?.albums ?? []}
     initialFiles={uploadFiles}
+    returnFocus={uploadButton}
     onclose={() => (uploadFiles = null)}
     onuploaded={(albums) => void uploaded(albums)}
   />

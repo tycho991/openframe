@@ -294,7 +294,7 @@ class PairingManager(
             if (secret != null) expire()
             secret = newSecret()
             failures = 0
-            code = if (codeAllowed) (0 until 6).map { random.nextInt(10) }.joinToString("") else null
+            code = if (codeAllowed) (0 until CODE_LENGTH).map { random.nextInt(10) }.joinToString("") else null
             expiresAt = now + VALIDITY.toMillis()
         }
         val url = if (needed) secret?.let { s -> adminUrl()?.let { "$it#pair=$s" } } else null
@@ -363,6 +363,9 @@ class PairingManager(
         val LOCK: Duration = Duration.ofSeconds(60)
         val MAX_LOCK: Duration = Duration.ofHours(1)
         val BUDGET_WINDOW: Duration = Duration.ofHours(24)
+
+        /** Digits of the code shown on the frame. */
+        const val CODE_LENGTH = 6
         const val MAX_FAILURES = 5
         const val DAILY_BUDGET = 20
         const val SECRET_BYTES = 16

@@ -625,6 +625,9 @@ class PhotoLibrary(
 
         const val MAX_ALBUM_PATH = 255
 
+        /** UTF-16 units of one album level; a longer level is cut. */
+        const val MAX_ALBUM_LEVEL = 64
+
         /**
          * Album path below the photo folder, `null` for no album. Each level is sanitized on its own,
          * so empty levels, `.` and `..` disappear; more than [MAX_ALBUM_PATH] characters is 400.
@@ -633,7 +636,7 @@ class PhotoLibrary(
             val path =
                 raw
                     .split('/')
-                    .map { takeUnits(cleanLevel(it), 64).trimEnd() }
+                    .map { takeUnits(cleanLevel(it), MAX_ALBUM_LEVEL).trimEnd() }
                     .filter { it.isNotEmpty() }
                     .joinToString("/")
             if (path.length > MAX_ALBUM_PATH) {

@@ -480,3 +480,38 @@ independent. Each group lands its own tests.
 Web UI only, apart from one contract keyword and two named constants in `:core`. The frames take the release through
 the updater. Rollback is the previous release. Drafts live in memory, so nothing is stored that a rollback would need
 to read.
+
+## After implementation
+
+- **`Poll.reschedule()`** (decision 1): the update section's interval follows the phase, and after "Check now" the
+  waiting attempt must come at the new interval, not at the old one. A fourth method schedules the waiting attempt
+  again; it sends nothing itself. Every poll now asks at once when it starts, so the update section needs no separate
+  first load.
+- **`isUnreachable(e)`** in `lib/api/client.ts`: since `call()` turns every rejected fetch into `ApiError(0,
+  "network")`, the checks that used "not an `ApiError`" for an unreachable frame (the update section's restart,
+  `redeemPairingLink`) test the code instead.
+- **The device poll reports through `ViewErrors`** (decision 4): its success clears the list's load error, its
+  failure shows one while no action error is on screen; it needs no `retryFailed()`, as planned.
+- **Section editor keys as a pure function:** `sectionKey()` in `lib/presentation.ts`, with `ZOOM_STEP` moved there;
+  `lib/sectionKeys.test.ts` checks the moves and the stop at about 2.08 instead of a `SectionEditor.test.ts`, since
+  Vitest runs in Node and the component tests only render on the server. The e2e test drives the real viewport.
+- **The upload queue as a class:** `lib/uploads.svelte.ts` holds the items and their states, two workers, cancel and
+  retry; `uploads.test.ts` drives it with a fake `api.upload` instead of a component test, for the same reason.
+  `api.upload` got a fifth parameter `onSent`, so that an item shows `sent` once its body is through.
+- **Names in `:core`:** `PhotoLibrary.MAX_ALBUM_LEVEL`, `DEVICE_NAME_MAX_LENGTH` in `PairingRoutes.kt` and
+  `PairingManager.CODE_LENGTH`. `LimitsFixtureTest` also checks that the fixture names every limit and the pairing
+  code against the contract's pattern.
+- **More fields with the frame's limit:** a source's name and folder and the name of a new share (`maxlength` from
+  `lib/limits.ts`); they had none before.
+- **A source card with a draft opens its settings**, so the typed input is in view when the user comes back.
+- **Tests that pass on `main` too:** "Action error stays", "Opening the overview loads … once each", "Device renamed
+  during a poll", "Album switched during a load", "Other field changed on the frame", "Invitation redeemed",
+  "Filter changed with a selection", "Long frame name" and "Panel above the overview closes without scrolling". They
+  stay as guards; the other 21 new e2e tests fail on `main`.
+- **The upload cancel e2e** throttles the upload through the Chrome DevTools Protocol and runs in Chromium only, as
+  planned; with 400 kB/s and ten files of about 600 kB the third file is on its way when Cancel is chosen.
+- **The page is observed in the next frame** (decision 11): a measurement that changes the grids changes the page's
+  height again, which in the same frame is a ResizeObserver loop. A second observer for `main` measures in
+  `requestAnimationFrame`. The page-error check of the e2e tests passes over the browser's notice "ResizeObserver loop
+  completed with undelivered notifications", which WebKit sometimes reports for the grids' own observer (as on
+  `main`); it is a notice, not an error of the page.

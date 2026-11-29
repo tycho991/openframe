@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { Client, Invite } from "../lib/api/client";
   import { i18n, t } from "../lib/i18n/i18n.svelte";
-  import { errorText } from "../lib/i18n/errors";
-  import { originText } from "../lib/devices";
+  import { acceptedInvite, originText } from "../lib/devices";
   import { inviteDeadline } from "../lib/pairingLink";
-  import { api, session, tokens } from "../lib/session.svelte";
+  import { poll } from "../lib/poll";
+  import { api, session, tokens, unpaired } from "../lib/session.svelte";
+  import { ViewErrors } from "../lib/viewErrors.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import InvitePanel from "./InvitePanel.svelte";
   import RenameForm from "./RenameForm.svelte";
@@ -13,53 +14,51 @@
   const RELOAD_MS = 5_000;
 
   let clients = $state<Client[] | null>(null);
-  let error = $state<string | null>(null);
+  const view = new ViewErrors();
   let confirm = $state<Client | null>(null);
   let renaming = $state<string | null>(null);
 
   let invite = $state<Invite | null>(null);
   let deadline = $state(0);
   let now = $state(Date.now());
-  // Devices that were paired before the invitation, to recognize the invited one.
-  let knownIds = new Set<string>();
+  /** The devices paired right after the invitation was created; `null` until that list has loaded. */
+  let snapshot = $state.raw<Set<string> | null>(null);
 
-  const accepted = $derived(invite && clients ? (clients.find((c) => !knownIds.has(c.id)) ?? null) : null);
+  /** This device, from the loaded list; "Invite device" waits for it (spec web-admin, "Accepted invitation"). */
+  const ownId = $derived(clients?.find((c) => c.current)?.id ?? null);
+  const accepted = $derived(invite ? acceptedInvite(clients, ownId, snapshot) : null);
 
-  function message(e: unknown) {
-    return errorText(e);
-  }
-
-  async function load() {
-    try {
-      clients = await api.clients();
-    } catch (e) {
-      error = message(e);
-    }
-  }
+  // A failed load waits for the next poll; its error goes once a load succeeds, an action's error stays.
+  const devicesPoll = poll({
+    load: (signal) => api.clients(signal),
+    apply: (list) => {
+      clients = list;
+      void view.background("clients", async () => {});
+    },
+    onError: (e) => void view.background("clients", () => Promise.reject(e)),
+    intervalMs: RELOAD_MS,
+  });
 
   $effect(() => {
-    void load();
-    const reload = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, RELOAD_MS);
     // Counts down the invitation's remaining time.
     const clock = setInterval(() => (now = Date.now()), 1000);
     return () => {
-      clearInterval(reload);
+      devicesPoll.stop();
       clearInterval(clock);
     };
   });
 
   async function createInvite() {
-    error = null;
-    try {
-      knownIds = new Set((clients ?? []).map((c) => c.id));
+    await view.guard(async () => {
+      snapshot = null;
       invite = await api.createInvite();
       now = Date.now();
       deadline = inviteDeadline(invite.expiresAt, now);
-    } catch (e) {
-      error = message(e);
-    }
+      // Who was paired once the invitation exists: only a device added after this counts as accepted. If this load
+      // fails, nothing counts, and the QR code stays until it expires or is closed.
+      const list = await api.clients();
+      snapshot = new Set(list.map((c) => c.id));
+    });
   }
 
   function date(iso: string) {
@@ -68,6 +67,8 @@
 
   async function rename(client: Client, name: string) {
     const renamed = await api.renameClient(client.id, name);
+    // A poll that started before the rename must not bring the old name back.
+    devicesPoll.invalidate();
     clients = (clients ?? []).map((c) => (c.id === renamed.id ? renamed : c));
     if (session.pairedAs?.id === renamed.id) session.pairedAs = renamed;
     renaming = null;
@@ -75,27 +76,27 @@
 
   async function remove(client: Client) {
     confirm = null;
-    try {
+    await view.guard(async () => {
       await api.deleteClient(client.id);
       if (client.current) {
         tokens.set(null);
-        session.paired = false;
+        unpaired();
         return;
       }
-      await load();
-    } catch (e) {
-      error = message(e);
-    }
+      devicesPoll.invalidate();
+      clients = (clients ?? []).filter((c) => c.id !== client.id);
+      devicesPoll.refresh();
+    });
   }
 </script>
 
 <div class="title">
   <h1>{t("devices.title")}</h1>
-  {#if !invite}
+  {#if !invite && ownId !== null}
     <button type="button" class="primary" onclick={createInvite}>{t("devices.invite")}</button>
   {/if}
 </div>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if view.text}<p class="error" role="alert">{view.text}</p>{/if}
 
 {#if invite}
   <InvitePanel

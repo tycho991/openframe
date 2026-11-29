@@ -11,6 +11,8 @@
     sourceRanges,
     statusLine,
   } from "../lib/sources";
+  import { drafts } from "../lib/drafts.svelte";
+  import { LIMITS } from "../lib/limits";
   import { api } from "../lib/session.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
@@ -27,9 +29,12 @@
     "nextcloud-share": "sources.kind.nextcloud-share",
   } as const satisfies Record<SourceKind, string>;
 
-  // The form and the settings it started from; a change that is not saved yet is not overwritten by the next poll.
-  let base = $state<SourceSettings>(current());
-  let form = $state<SourceSettings>(current());
+  // The form and the settings it started from; a change that is not saved yet is a draft, which the next poll does not
+  // overwrite and which stays when the user leaves the section (spec web-admin, "Drafts until reload").
+  // svelte-ignore state_referenced_locally
+  const draft = drafts.sources.get(source.id);
+  let base = $state<SourceSettings>(draft?.base ?? current());
+  let form = $state<SourceSettings>(draft ? structuredClone(draft.form) : current());
   let errors = $state<Record<string, string>>({});
   let error = $state<string | null>(null);
   let saving = $state(false);
@@ -47,7 +52,8 @@
   const dirty = $derived(Object.keys(settingsPatch(base, form)).length > 0);
   const needsFolder = $derived(source.kind === "nextcloud-account" && source.settings.folder === "");
   // Open at first for an account that waits for its folder; after that the user decides.
-  let settingsOpen = $state(untrack(() => needsFolder));
+  // A draft keeps them open, so the typed input is in view when the user comes back.
+  let settingsOpen = $state(untrack(() => needsFolder || drafts.sources.has(source.id)));
   const status = $derived(statusLine(source.status, i18n.lang));
   const statusText = $derived(
     t(status.key, status.reason ? { ...status.params, reason: t(status.reason) } : status.params),
@@ -67,6 +73,18 @@
       form = structuredClone(next);
     });
   });
+
+  $effect(() => {
+    drafts.putSource(source.id, base, form);
+  });
+
+  /** Drops the draft and shows the source's settings as the frame has them (spec web-admin, "Discard a draft"). */
+  function discard() {
+    errors = {};
+    widen = null;
+    base = current();
+    form = current();
+  }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -161,6 +179,7 @@
     confirmRemove = false;
     try {
       await api.removeSource(source.id);
+      drafts.sources.delete(source.id);
       onchanged();
     } catch (e) {
       error = errorText(e);
@@ -221,7 +240,13 @@
     <form onsubmit={save} novalidate>
       <div class="field">
         <label for="{prefix}-label">{t("sources.name")}</label>
-        <input id="{prefix}-label" type="text" bind:value={form.name} aria-invalid={!!errors["name"]} />
+        <input
+          id="{prefix}-label"
+          type="text"
+          maxlength={LIMITS.sourceName}
+          bind:value={form.name}
+          aria-invalid={!!errors["name"]}
+        />
         {#if fieldError("name")}<span class="error" role="alert">{fieldError("name")}</span>{/if}
       </div>
       <label class="check">
@@ -236,6 +261,7 @@
           id="{prefix}-folder"
           type="text"
           placeholder={t("sources.folderPlaceholder")}
+          maxlength={LIMITS.sourceFolder}
           bind:value={form.folder}
           aria-invalid={!!errors["folder"]}
         />
@@ -283,6 +309,9 @@
       </div>
       <div class="actions">
         {#if saved}<span role="status" class="saved">{t("common.saved")}</span>{/if}
+        {#if dirty}
+          <button type="button" onclick={discard} disabled={saving}>{t("common.discard")}</button>
+        {/if}
         <button type="submit" class="primary" disabled={!dirty || saving}>{t("sources.save")}</button>
       </div>
     </form>

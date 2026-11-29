@@ -6,7 +6,7 @@
   import { formatFrameTime } from "../lib/frameTime";
   import { errorText } from "../lib/i18n/errors";
   import { i18n, t, tOr } from "../lib/i18n/i18n.svelte";
-  import { markUnsaved } from "../lib/update";
+  import { drafts } from "../lib/drafts.svelte";
   import { screenFor, shownArea } from "../lib/presentation";
   import { session } from "../lib/session.svelte";
   import { viewport } from "../lib/viewport.svelte";
@@ -33,45 +33,68 @@
   let dialog = $state<HTMLDialogElement>();
   let panel = $state<HTMLElement>();
   let editing = $state(false);
+  /** "Choose section", which gets the focus back when the editor closes. */
+  let chooseButton = $state<HTMLButtonElement>();
 
   // Spec web-admin, "Detail views by width" (design-system, design.md, decision 8): a modal dialog below 1200 px, as
   // a full-screen layer or a sheet; from 1200 px a panel next to the grid, which stays usable. The photo is state of
   // PhotosView, so a change of width class only switches the form; what is typed here stays in this component.
   const asPanel = $derived(viewport.widthClass === "expanded");
 
-  /** The text in the comment field; it starts from the photo's comment and is kept while the list reloads. */
+  /** The text in the comment field; it starts from the photo's draft or comment and is kept while the list reloads. */
   let comment = $state("");
+  /** The comment the field started from; the draft holds what differs from it (spec web-admin, "Drafts until reload"). */
+  let commentBase = $state("");
   let commentError = $state<string | null>(null);
   let commentStatus = $state<"idle" | "saving" | "saved">("idle");
-  // Another photo opened: its comment. The same photo refreshed by the list or by a save keeps what is being typed,
-  // so the effect depends on the ID alone, which a new object of the same photo does not change.
+  // Another photo opened: its draft or its comment. The same photo refreshed by the list or by a save keeps what is
+  // being typed, so the effect depends on the ID alone, which a new object of the same photo does not change.
   const photoId = $derived(photo.id);
   $effect(() => {
     void photoId;
     untrack(() => {
-      comment = photo.comment ?? "";
+      const draft = drafts.comments.get(photo.id);
+      commentBase = draft?.base ?? photo.comment ?? "";
+      comment = draft?.text ?? photo.comment ?? "";
       commentError = null;
       commentStatus = "idle";
     });
   });
   const commentUsed = $derived(commentLength(comment));
-  const commentChanged = $derived(comment !== (photo.comment ?? ""));
+  const commentChanged = $derived(comment !== commentBase);
 
-  // A reload after a frame update would lose the comment being typed.
+  // What is typed and not saved is this photo's draft: it stays when the detail closes or another photo opens.
   $effect(() => {
-    markUnsaved("comment", commentChanged);
-    return () => markUnsaved("comment", false);
+    const id = photoId;
+    const text = comment;
+    const base = commentBase;
+    untrack(() => drafts.putComment(id, base, text));
   });
+
+  /** Drops the comment's draft and shows the photo's comment (spec web-admin, "Discard a draft"). */
+  function discardComment() {
+    commentError = null;
+    commentStatus = "idle";
+    commentBase = photo.comment ?? "";
+    comment = commentBase;
+  }
 
   async function saveComment(event: SubmitEvent) {
     event.preventDefault();
     commentStatus = "saving";
     commentError = null;
     const sent = comment;
+    const sentFor = photo.id;
     try {
       const updated = await onsavecomment(photo, commentPatch(sent));
+      if (photo.id !== sentFor) {
+        // Another photo is open now: the saved one's draft goes if it still holds what was sent.
+        if (drafts.comments.get(sentFor)?.text === sent) drafts.comments.delete(sentFor);
+        return;
+      }
       // The frame's form of it (trimmed, line breaks as spaces), unless the user went on typing meanwhile.
-      if (comment === sent) comment = updated.comment ?? "";
+      commentBase = updated.comment ?? "";
+      if (comment === sent) comment = commentBase;
       commentStatus = "saved";
     } catch (e) {
       commentStatus = "idle";
@@ -107,7 +130,12 @@
   const taken = $derived(
     formatFrameTime(photo.takenAt, session.timeZone, i18n.lang, { dateStyle: "long", timeStyle: "short" }),
   );
-  const megabytes = $derived((photo.fileSize / 1024 / 1024).toFixed(1));
+  const megabytes = $derived(
+    (photo.fileSize / 1024 / 1024).toLocaleString(i18n.lang, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+  );
   /** The frame's screen in its orientation: the photo is shown as the frame shows it, borders included. */
   const screen = $derived(
     session.info && settings ? screenFor(session.info.screen, settings.orientation) : null,
@@ -184,6 +212,11 @@
             >{t("photos.commentCount", { count: commentUsed, max: MAX_COMMENT_LENGTH })}</span
           >
           {#if commentStatus === "saved"}<span role="status" class="saved">{t("common.saved")}</span>{/if}
+          {#if commentChanged}
+            <button type="button" onclick={discardComment} disabled={commentStatus === "saving"}
+              >{t("common.discard")}</button
+            >
+          {/if}
           <button type="submit" disabled={!commentChanged || commentStatus === "saving"}
             >{t("photos.commentSave")}</button
           >
@@ -195,8 +228,11 @@
         {#if photo.quarantined}
           <button type="button" onclick={() => onretry(photo)}>{t("photos.retry")}</button>
         {:else}
-          <button type="button" disabled={!screen || !settings} onclick={() => (editing = true)}
-            >{t("section.choose")}</button
+          <button
+            type="button"
+            bind:this={chooseButton}
+            disabled={!screen || !settings}
+            onclick={() => (editing = true)}>{t("section.choose")}</button
           >
         {/if}
         <button type="button" onclick={() => ontogglehidden(photo)}
@@ -232,6 +268,7 @@
     {photo}
     {screen}
     fillMode={settings.fillMode}
+    returnFocus={chooseButton}
     oncancel={() => (editing = false)}
     onsave={async (crop) => {
       await onsavecrop(photo, crop);

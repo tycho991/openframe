@@ -7,10 +7,12 @@
     enlargedPercent,
     enlargement,
     presentationOf,
+    sectionKey,
     sharpZoom,
     shownArea,
     zoomRange,
     zoomStep,
+    ZOOM_STEP,
     type Size,
   } from "../lib/presentation";
   import Icon from "./Icon.svelte";
@@ -23,9 +25,11 @@
     /** Stores the section (`null`: automatic). Throws to keep the editor open with the error. */
     onsave: (crop: Crop | null) => Promise<void>;
     oncancel: () => void;
+    /** Gets the focus when the editor closes and the control that opened it is gone (spec "Keyboard operation"). */
+    returnFocus?: HTMLElement;
   }
 
-  let { photo, screen, fillMode, onsave, oncancel }: Props = $props();
+  let { photo, screen, fillMode, onsave, oncancel, returnFocus }: Props = $props();
   let dialog: HTMLDialogElement;
   let viewport: HTMLDivElement;
   let viewportWidth = $state(0);
@@ -48,7 +52,6 @@
   const viewportHeight = $derived((viewportWidth * screen.height) / screen.width);
   const left = $derived(((1 - area.width) / 2) * viewportWidth - shown.x * photo.width * scale);
   const top = $derived(((1 - area.height) / 2) * viewportHeight - shown.y * photo.height * scale);
-  const ZOOM_STEP = 1.25;
   const atMin = $derived(shown.zoom <= range.min + 1e-6);
   const atMax = $derived(shown.zoom >= range.max - 1e-6);
   /** The zoom at which one original pixel covers one screen pixel; the buttons stop there once (design decision 4). */
@@ -58,9 +61,24 @@
   /** The share of the screen's resolution while the part is enlarged, else `null`. */
   const percent = $derived(enlargedPercent(upscale));
 
+  // Back to the control that opened the editor once it closes, saved or cancelled.
   $effect(() => {
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body ? active : null;
     dialog.showModal();
+    return () => {
+      const target = opener?.isConnected ? opener : returnFocus;
+      target?.focus();
+    };
   });
+
+  /** The arrow keys move the part, `+` and `-` zoom like the buttons; other keys keep their meaning. */
+  function onkeydown(e: KeyboardEvent) {
+    const action = sectionKey(e.key, e.shiftKey, viewportWidth);
+    if (!action || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    change(action.dx, action.dy, action.factor, action.stopAtSharp);
+  }
 
   $effect(() => {
     const observer = new ResizeObserver(() => (viewportWidth = viewport.clientWidth));
@@ -155,13 +173,20 @@
 <dialog bind:this={dialog} {oncancel} aria-label={t("section.title")}>
   <h2>{t("section.title")}</h2>
   <p class="muted hint">{t("section.hint")}</p>
+  <p class="muted hint" id="section-keys">{t("section.keysHint")}</p>
+  <!-- An application region on purpose: it takes the arrow and zoom keys, which a screen reader passes through
+       there (design decision 8 of webadmin-robustness). -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="viewport"
     bind:this={viewport}
     style:aspect-ratio="{screen.width} / {screen.height}"
     style:max-width="calc(60dvh * {screen.width} / {screen.height})"
     role="application"
+    tabindex="0"
     aria-label={t("section.viewport")}
+    aria-describedby="section-keys"
+    {onkeydown}
     data-zoom={shown.zoom}
     data-x={shown.x}
     data-y={shown.y}

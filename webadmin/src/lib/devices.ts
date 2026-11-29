@@ -21,3 +21,17 @@ export function originText(client: Client, clients: readonly Client[]): string {
       return t("devices.origin.unknown");
   }
 }
+
+/**
+ * The device that accepted this device's invitation (spec web-admin, "Accepted invitation"): the first in [clients]
+ * that [ownId] invited and that was not in [snapshot], the list loaded right after the invitation was created. A
+ * pairing by code or by the frame's QR code has no inviter and never counts; without a snapshot nothing does.
+ */
+export function acceptedInvite(
+  clients: readonly Client[] | null,
+  ownId: string | null,
+  snapshot: ReadonlySet<string> | null,
+): Client | null {
+  if (!clients || ownId === null || snapshot === null) return null;
+  return clients.find((c) => c.invitedBy === ownId && !snapshot.has(c.id)) ?? null;
+}

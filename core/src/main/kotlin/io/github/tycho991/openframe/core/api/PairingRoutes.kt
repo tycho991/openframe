@@ -65,6 +65,9 @@ private fun StoredClient.toDto(currentId: String?) =
 /** A pairing body without a token is small (spec `admin-access`, Size of request bodies without token). */
 private const val MAX_PAIRING_BODY = 4L * 1024
 
+/** The longest name of a paired device, after control characters and outer whitespace are gone. */
+const val DEVICE_NAME_MAX_LENGTH = 64
+
 private val CODE = Regex("[0-9]{6}")
 private val SECRET = Regex("[A-Za-z0-9_-]{22}")
 
@@ -103,7 +106,7 @@ fun Router.pairingRoutes(
         val name =
             body.deviceName
                 ?.let(::singleLine)
-                ?.take(64)
+                ?.take(DEVICE_NAME_MAX_LENGTH)
                 ?.ifBlank { null } ?: DeviceName.fromUserAgent(req.header("user-agent"))
         val (token, client) = if (code != null) pairing.pair(code, name) else pairing.pairWithSecret(secret!!, name)
         HttpResponse.json(PairingResponseDto.serializer(), PairingResponseDto(token, client.toDto(client.id)), 201)
@@ -129,8 +132,11 @@ fun Router.pairingRoutes(
     }
     patch("/api/v1/clients/{clientId}") { req ->
         val name = singleLine(req.bodyAs(ClientUpdateDto.serializer()).name)
-        if (name.isEmpty() || name.length > 64) {
-            throw HttpException.badRequest("The name has 1 to 64 characters", mapOf("name" to "1 to 64 characters"))
+        if (name.isEmpty() || name.length > DEVICE_NAME_MAX_LENGTH) {
+            throw HttpException.badRequest(
+                "The name has 1 to $DEVICE_NAME_MAX_LENGTH characters",
+                mapOf("name" to "1 to $DEVICE_NAME_MAX_LENGTH characters"),
+            )
         }
         val client = clients.rename(req.pathParam("clientId"), name) ?: throw HttpException.notFound("No such device")
         log?.i(TAG, "Device ${req.clientId} renamed ${client.id} to ${client.name}")

@@ -36,7 +36,7 @@ test("Large library: only visible thumbnails", async ({ page }) => {
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await pairInUi(page);
-  await expect(page.locator(".count")).toHaveText("10000 Fotos");
+  await expect(page.locator(".count")).toHaveText("10.000 Fotos");
   await openAlbum(page, "viele");
   // Depending on the browser, lazy loading starts only after the layout.
   await expect.poll(() => thumbs.size).toBeGreaterThan(0);
@@ -609,6 +609,22 @@ test("Notice above the overview closes, then the user scrolls", async ({ page })
   await expect(notice).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 1500));
   await expect.poll(() => rowsOnScreen(page, "viele")).toBe("ok");
+});
+
+test("Panel above the overview closes without scrolling", async ({ page }) => {
+  await many(300);
+  await usb("broken.jpg", "kaputt.jpg");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await pairInUi(page);
+  await openAlbum(page, "viele");
+  await expect(albumTiles(page, "viele").first()).toBeVisible();
+  await scrollGridTo(page, "viele", 300);
+  await expect.poll(() => rowsOnScreen(page, "viele")).toBe("ok");
+  const skipped = page.getByRole("button", { name: "Anzeigen" });
+  await skipped.click();
+  await page.getByRole("button", { name: "Verbergen" }).click();
+  // No scrolling: the list moved up by the height of the closed list, and the rows now on screen show tiles.
+  await expect.poll(() => rowsOnScreen(page, "viele"), { timeout: 1_000 }).toBe("ok");
 });
 
 test("An error appears above the overview, then the user scrolls", async ({ page }) => {

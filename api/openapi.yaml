@@ -1821,7 +1821,10 @@ components:
           $ref: "#/components/schemas/Presentation"
           description: Depends on the settings and the screen as well; a client reloads photos when the settings version changes.
         urls: { $ref: "#/components/schemas/ImageUrls" }
-        comment: { type: [string, "null"], description: "The photo's comment, `null` without one." }
+        comment:
+          type: [string, "null"]
+          maxLength: 500
+          description: The photo's comment, `null` without one; at most 500 characters, counted as Unicode code points.
         location:
           description: Where the photo was taken, from its EXIF data; `null` without a valid position.
           oneOf:

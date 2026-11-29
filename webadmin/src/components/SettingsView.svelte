@@ -1,37 +1,46 @@
 <script lang="ts">
-  import { ApiError, type DisplayState, type Settings, type UpdateState } from "../lib/api/client";
+  import { LIMITS } from "../lib/limits";
+  import {
+    ApiError,
+    isUnreachable,
+    type DisplayState,
+    type Settings,
+    type UpdateState,
+  } from "../lib/api/client";
   import { i18n, t, tOr, type Key } from "../lib/i18n/i18n.svelte";
+  import { drafts } from "../lib/drafts.svelte";
   import { errorText } from "../lib/i18n/errors";
   import { formatFrameTime } from "../lib/frameTime";
+  import { poll, Sequence } from "../lib/poll";
   import { api, refreshState, session } from "../lib/session.svelte";
   import { untrack } from "svelte";
-  import { markUnsaved, pollUpdate } from "../lib/update";
+  import { updatePollMs } from "../lib/update";
+  import { ViewErrors } from "../lib/viewErrors.svelte";
 
+  /** The settings as the frame has them, from the latest load or save. */
   let saved = $state<Settings | null>(null);
-  let form = $state<Settings | null>(null);
+  /**
+   * What the form started from: the frame's settings when the user began to edit them. Saving sends only what differs
+   * from it, so fields changed elsewhere meanwhile keep the frame's value (spec web-admin, "Drafts until reload").
+   */
+  let base = $state<Settings | null>(drafts.settings?.base ?? null);
+  let form = $state<Settings | null>(drafts.settings ? structuredClone(drafts.settings.form) : null);
   let errors = $state<Record<string, string>>({});
   let status = $state<"idle" | "saving" | "saved">("idle");
-  let error = $state<string | null>(null);
+  const view = new ViewErrors();
   let display = $state<DisplayState | null>(null);
   let switching = $state(false);
+  /** A save makes a load that started before it outdated (design decision 5 of webadmin-robustness). */
+  const loads = new Sequence();
 
-  const dirty = $derived(form !== null && saved !== null && JSON.stringify(form) !== JSON.stringify(saved));
+  const dirty = $derived(form !== null && base !== null && JSON.stringify(form) !== JSON.stringify(base));
 
-  // A reload after a frame update would lose changes that are not saved.
+  // Unsaved input is a draft: it stays when the user leaves the section, and a reload after a frame update asks first.
   $effect(() => {
-    markUnsaved("settings", dirty);
-    return () => markUnsaved("settings", false);
+    if (form && base) drafts.putSettings(base, form);
   });
 
-  const ranges: Record<string, [number, number]> = {
-    intervalSeconds: [5, 86400],
-    transitionDurationMs: [0, 5000],
-    "clock.sizePercent": [50, 300],
-    cacheBudgetMb: [100, 10000],
-    "displaySchedule.wakeMinutes": [1, 120],
-    "displaySchedule.dimLevel": [1, 100],
-    "brightness.level": [1, 100],
-  };
+  const ranges = LIMITS.settingsRanges;
 
   /** The four corners, for the clock and for the caption. */
   const corners = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
@@ -48,32 +57,30 @@
   /** How often the display state is read while the settings are open, so that changes on the frame show up. */
   const DISPLAY_POLL_MS = 30_000;
 
-  async function loadDisplay() {
-    try {
-      display = await api.display();
-    } catch {
-      // Frame briefly unreachable: the next poll tries again.
-    }
-  }
-
-  $effect(() => {
-    void loadDisplay();
-    const timer = setInterval(() => void loadDisplay(), DISPLAY_POLL_MS);
-    return () => clearInterval(timer);
+  // A failed poll only waits for the next one.
+  const displayPoll = poll({
+    load: (signal) => api.display(signal),
+    apply: (next) => (display = next),
+    intervalMs: DISPLAY_POLL_MS,
   });
+  $effect(() => () => displayPoll.stop());
 
   async function switchDisplay() {
     if (!display) return;
     switching = true;
-    error = null;
-    try {
-      display = await api.setDisplay(!display.on);
-    } catch (e) {
-      error = errorText(e);
-      void loadDisplay();
-    } finally {
-      switching = false;
-    }
+    const on = !display.on;
+    await view.guard(async () => {
+      try {
+        const next = await api.setDisplay(on);
+        // A poll that started before the switch must not show the old state again.
+        displayPoll.invalidate();
+        display = next;
+      } catch (e) {
+        displayPoll.refresh();
+        throw e;
+      }
+    });
+    switching = false;
   }
 
   // The brightness (spec web-admin, "Brightness in the settings", "Display state and manual switch").
@@ -86,18 +93,20 @@
   /** Sets the brightness when the slider is let go, so that a drag is one request. */
   async function setBrightness(level: number) {
     settingBrightness = true;
-    error = null;
-    try {
-      display = await api.setBrightness(level);
-      // Outside a dim period the frame stores the level as its fixed brightness.
-      void refreshState();
-    } catch (e) {
-      error = errorText(e);
-      void loadDisplay();
-    } finally {
-      dragged = null;
-      settingBrightness = false;
-    }
+    await view.guard(async () => {
+      try {
+        const next = await api.setBrightness(level);
+        displayPoll.invalidate();
+        display = next;
+        // Outside a dim period the frame stores the level as its fixed brightness.
+        refreshState();
+      } catch (e) {
+        displayPoll.refresh();
+        throw e;
+      }
+    });
+    dragged = null;
+    settingBrightness = false;
   }
 
   /** The dim fields carry the brightness notice while the frame may not change its brightness. */
@@ -137,33 +146,38 @@
   /** The frame stopped answering while its installation dialog was open: it restarts with the new version. */
   let restarting = $state(false);
 
-  async function loadUpdate(signal?: AbortSignal) {
-    try {
-      const next = await api.update(signal);
-      if (next.phase !== "installing") installRequested = false;
-      update = next;
-      restarting = false;
-    } catch (e) {
-      if (update?.phase === "installing" && !(e instanceof ApiError)) restarting = true;
-    }
+  function applyUpdate(next: UpdateState) {
+    if (next.phase !== "installing") installRequested = false;
+    update = next;
+    restarting = false;
   }
 
-  /** The polling starts again at the new interval when the phase changes, e.g. after "Check now". */
+  // Every attempt schedules the next one, also a failed one (design decision 9 of core-cleanup), at the interval of
+  // the phase then.
+  const updatePoll = poll({
+    load: (signal) => api.update(signal),
+    apply: applyUpdate,
+    onError: (e) => {
+      if (update?.phase === "installing" && isUnreachable(e)) restarting = true;
+    },
+    intervalMs: () => updatePollMs(update?.phase),
+  });
+  $effect(() => () => updatePoll.stop());
+
+  /** The polling continues at the new interval when the phase changes, e.g. after "Check now". */
   const updatePhase = $derived(update?.phase);
   $effect(() => {
     void updatePhase;
-    // Every attempt schedules the next one, also a failed one (design decision 9 of core-cleanup).
-    return untrack(() => pollUpdate(loadUpdate, () => update?.phase));
-  });
-  $effect(() => {
-    void loadUpdate();
+    untrack(() => updatePoll.reschedule());
   });
 
   async function checkUpdate() {
     updateBusy = true;
     updateError = null;
     try {
-      update = await api.checkUpdate();
+      const next = await api.checkUpdate();
+      updatePoll.invalidate();
+      update = next;
     } catch (e) {
       updateError = errorText(e);
     } finally {
@@ -175,11 +189,13 @@
     updateBusy = true;
     updateError = null;
     try {
-      update = await api.installUpdate();
+      const next = await api.installUpdate();
+      updatePoll.invalidate();
+      update = next;
       installRequested = true;
     } catch (e) {
       updateError = errorText(e);
-      void loadUpdate();
+      updatePoll.refresh();
     } finally {
       updateBusy = false;
     }
@@ -196,21 +212,37 @@
     return tOr(`update.phase.${update.phase}`, update.phase, { version: update.latest?.version ?? "" });
   });
 
+  /** The frame's settings; a draft keeps its input and only learns the frame's values for "Discard changes". */
   async function load() {
-    try {
-      const s = await api.settings();
-      saved = s;
+    const ticket = loads.begin();
+    const s = await api.settings();
+    if (!loads.current(ticket)) return;
+    saved = s;
+    if (drafts.settings === null) {
+      base = s;
       form = structuredClone(s);
-    } catch (e) {
-      error = errorText(e);
     }
   }
 
-  // Changed elsewhere and nothing pending here: reload.
+  // Changed elsewhere: load again; typed input stays (spec web-admin, "Edit settings").
   $effect(() => {
     void session.settingsVersion;
-    if (!dirty) void load();
+    untrack(() => void view.background("settings", load));
   });
+
+  // The frame answers again: what failed to load is loaded now (spec web-admin, "Recovery after an outage").
+  $effect(() => {
+    void session.stateTick;
+    untrack(() => void view.retryFailed());
+  });
+
+  /** Drops the draft and shows the frame's settings (spec web-admin, "Discard a draft"). */
+  function discard() {
+    if (!saved) return;
+    errors = {};
+    base = saved;
+    form = structuredClone($state.snapshot(saved));
+  }
 
   /** Only the changed fields, `clock` and `displaySchedule` also partially. */
   function patch(from: object, to: object): Record<string, unknown> {
@@ -236,16 +268,20 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!form || !saved) return;
+    if (!form || !base) return;
     status = "saving";
     errors = {};
-    error = null;
+    view.clear();
     try {
-      const s = await api.patchSettings(patch(saved, form));
+      const s = await api.patchSettings(patch(base, form));
+      loads.bump();
       saved = s;
+      base = s;
       form = structuredClone(s);
-      void refreshState();
-      void loadDisplay();
+      // The header shows the new name at once (spec web-admin, "Edit settings" › Rename the frame).
+      if (session.info) session.info = { ...session.info, name: s.name };
+      refreshState();
+      displayPoll.refresh();
       status = "saved";
       setTimeout(() => {
         if (status === "saved") status = "idle";
@@ -253,7 +289,7 @@
     } catch (e) {
       status = "idle";
       if (e instanceof ApiError && Object.keys(e.fields).length > 0) errors = e.fields;
-      else error = errorText(e);
+      else view.show(errorText(e));
     }
   }
 
@@ -274,7 +310,7 @@
 </script>
 
 <h1>{t("nav.settings")}</h1>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if view.text}<p class="error" role="alert">{view.text}</p>{/if}
 
 {#if form}
   <form onsubmit={submit} novalidate>
@@ -585,7 +621,13 @@
       <legend>{t("settings.section.frame")}</legend>
       <div class="field">
         <label for="s-name">{t("settings.name")}</label>
-        <input id="s-name" type="text" maxlength="64" bind:value={form.name} aria-invalid={!!errors.name} />
+        <input
+          id="s-name"
+          type="text"
+          maxlength={LIMITS.settingsName}
+          bind:value={form.name}
+          aria-invalid={!!errors.name}
+        />
         {#if fieldError("name")}<span class="error" role="alert">{fieldError("name")}</span>{/if}
       </div>
       <div class="field">
@@ -690,12 +732,15 @@
 
     <div class="actions">
       {#if status === "saved"}<span role="status" class="saved">{t("common.saved")}</span>{/if}
+      {#if dirty}
+        <button type="button" onclick={discard} disabled={status === "saving"}>{t("common.discard")}</button>
+      {/if}
       <button type="submit" class="primary" disabled={!dirty || status === "saving"}
         >{t("common.save")}</button
       >
     </div>
   </form>
-{:else if !error}
+{:else if !view.text}
   <p class="muted">{t("common.loading")}</p>
 {/if}
 

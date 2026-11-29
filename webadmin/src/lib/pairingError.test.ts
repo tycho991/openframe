@@ -6,12 +6,21 @@ import { i18n } from "./i18n/i18n.svelte";
 import { pairingErrorText } from "./pairingError";
 
 describe("pairing dialog errors", () => {
-  it("counts down the lockout with the seconds from the server", () => {
+  it("shows the lockout from Retry-After as minutes and seconds, whatever the message says", () => {
     i18n.lang = "en";
-    const text = pairingErrorText(
-      new ApiError(429, "locked", "Too many failed attempts. Try again in 120 s."),
+    const text = pairingErrorText(new ApiError(429, "locked", "Try again in 5 s", {}, 1200));
+    expect(text).toBe(en["pair.locked"].replace("{time}", "20:00"));
+    i18n.lang = "de";
+    expect(pairingErrorText(new ApiError(429, "locked", "Try again in 5 s", {}, 1200))).toBe(
+      de["pair.locked"].replace("{time}", "20:00"),
     );
-    expect(text).toBe(en["pair.locked"].replace("{seconds}", "120"));
+  });
+
+  it("falls back to a minute without Retry-After", () => {
+    i18n.lang = "en";
+    expect(pairingErrorText(new ApiError(429, "locked", "Try again in 120 s"))).toBe(
+      en["pair.locked"].replace("{time}", "1:00"),
+    );
   });
 
   it("names the pause after the daily budget without a countdown", () => {
