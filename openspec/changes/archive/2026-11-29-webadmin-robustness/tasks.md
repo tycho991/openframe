@@ -243,9 +243,11 @@ Each persistent device change only with the owner's consent at that moment.
     restarts while the settings are open, › Photo overview after a restart).
   - **Both frames:** a source draft and an update through the updater: the notice to reload appears, and the draft
     stays until the reload (› Drafts until reload › Source draft and a frame update).
-- [ ] 13.2 Run the rows of 13.1 after the release, updating through the updater, with the owner's consent for the
+- [x] 13.2 Run the rows of 13.1 after the release, updating through the updater, with the owner's consent for the
   update and the test photos, and remove the test photos afterwards. Verify: results entered; anything that differs
   gets a finding in the private findings list.
+  Done with 0.16.0 for three of the four rows; the row "source draft and a frame update" needs a frame that already
+  runs 0.16.0 and a later release, and stays open in the private checklist until then.
 
 ## Workflow follow-up
 
