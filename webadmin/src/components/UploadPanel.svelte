@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIMITS } from "../lib/limits";
   import { untrack } from "svelte";
   import { albumOptions } from "../lib/albums";
   import { ApiError, type Album } from "../lib/api/client";
@@ -157,7 +158,7 @@
     {/if}
     <div class="field">
       <label for="upload-new-album">{t("upload.newAlbumName")}</label>
-      <input id="upload-new-album" type="text" maxlength="64" bind:value={newAlbum} disabled={running} />
+      <input id="upload-new-album" type="text" maxlength={LIMITS.albumLevel} bind:value={newAlbum} disabled={running} />
     </div>
   {/if}
 

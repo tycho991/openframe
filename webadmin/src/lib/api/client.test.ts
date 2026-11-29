@@ -173,3 +173,55 @@ describe("API client", () => {
     );
   });
 });
+
+// Spec web-admin: "Unreachable frame in the interface language".
+describe("call() when the frame cannot be reached or read", () => {
+  const api = (fetch: typeof globalThis.fetch) =>
+    createApi({ tokens: memoryTokens("abc"), onUnauthorized: () => {}, fetch });
+
+  it("a fetch that rejects is the error network, not the browser's text", async () => {
+    const failing = api(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const e: unknown = await failing.settings().catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e).toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("an HTML page instead of JSON is the error network, also with 200", async () => {
+    const proxy = api(async () => new Response("<html>Login</html>", { status: 200 }));
+    await expect(proxy.settings()).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("a body that breaks off is the error network", async () => {
+    const broken = api(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError("network error"));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    await expect(broken.settings()).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
+  it("takes the waiting time from Retry-After", async () => {
+    const locked = (headers: Record<string, string>) =>
+      api(
+        async () =>
+          new Response(JSON.stringify({ error: { code: "locked", message: "Try again in 5 s" } }), {
+            status: 429,
+            headers: { "Content-Type": "application/json", ...headers },
+          }),
+      );
+    await expect(locked({ "Retry-After": "1200" }).pair("123456")).rejects.toMatchObject({
+      code: "locked",
+      retryAfter: 1200,
+    });
+    await expect(locked({}).pair("123456")).rejects.toMatchObject({ code: "locked", retryAfter: null });
+  });
+});
+

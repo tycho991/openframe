@@ -1,7 +1,8 @@
 import type { Location } from "./api/client";
+import { LIMITS } from "./limits";
 
 /** The longest comment the frame stores, in characters (spec `photo-library`, "Comment too long"). */
-export const MAX_COMMENT_LENGTH = 500;
+export const MAX_COMMENT_LENGTH = LIMITS.comment;
 
 /** Runs of control characters (line breaks included) and Unicode line and paragraph separators. */
 const BREAKS = /[\p{Cc}\u2028\u2029]+/gu;

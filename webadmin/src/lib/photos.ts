@@ -200,6 +200,8 @@ export class PhotoPages implements RequestOwner {
   private listeners = new Set<() => void>();
   private loadingMore: Promise<void> | null = null;
   private refreshing: Promise<void> | null = null;
+  /** The reload that runs, and whether another one became due meanwhile (design decision 6 of webadmin-robustness). */
+  private reloadRun: { gen: number; again: boolean; done: Promise<void> } | null = null;
   private generation = 0;
   private pending = 0;
   private closed = false;
@@ -224,8 +226,20 @@ export class PhotoPages implements RequestOwner {
     this.place = options.position ?? (() => 0);
   }
 
+  /**
+   * The photos of the loaded pages, each once: a photo that moved to a later page between two page loads would come
+   * twice otherwise (spec web-admin, "Photo pages stay complete").
+   */
   get items(): Photo[] {
-    return this.pages.flatMap((p) => p.items);
+    const seen = new Set<string>();
+    const out: Photo[] = [];
+    for (const page of this.pages)
+      for (const photo of page.items)
+        if (!seen.has(photo.id)) {
+          seen.add(photo.id);
+          out.push(photo);
+        }
+    return out;
   }
 
   get hasMore(): boolean {
@@ -275,17 +289,40 @@ export class PhotoPages implements RequestOwner {
 
   /**
    * Reload all pages loaded so far, for example when the library version has changed. One page after another,
-   * since each needs the cursor of the one before; the old pages stay until the new ones are complete.
+   * since each needs the cursor of the one before; the old pages stay until the new ones are complete. A reload that
+   * becomes due while one runs does not discard it: the running one completes and one more follows, however many
+   * were asked for meanwhile, so that a library that changes every few seconds still gets its pages shown.
    */
-  async reload(): Promise<void> {
-    const count = this.pages.length;
-    this.restart();
-    const gen = this.generation;
-    if (count === 0) {
-      // Not loaded yet: a first page on its way was for the old library, so the grid asks again.
-      this.emit();
-      return;
+  reload(): Promise<void> {
+    const running = this.reloadRun;
+    if (running && running.gen === this.generation) {
+      running.again = true;
+      return running.done;
     }
+    if (this.pages.length === 0) {
+      // Not loaded yet: a first page on its way was for the old library, so the grid asks again.
+      this.restart();
+      this.emit();
+      return Promise.resolve();
+    }
+    this.restart();
+    const run = { gen: this.generation, again: false, done: Promise.resolve() };
+    this.reloadRun = run;
+    run.done = (async () => {
+      try {
+        do {
+          run.again = false;
+          await this.reloadPages(run.gen);
+        } while (run.again && this.current(run.gen));
+      } finally {
+        if (this.reloadRun === run) this.reloadRun = null;
+      }
+    })();
+    return run.done;
+  }
+
+  private async reloadPages(gen: number): Promise<void> {
+    const count = this.pages.length;
     await this.track(gen, async () => {
       const fresh: Page[] = [];
       let cursor: string | null = null;
@@ -365,7 +402,13 @@ export class PhotoPages implements RequestOwner {
     if (!page || page.retried) return;
     // Marked at once, so that the other tiles of the page that fail meanwhile do not ask again.
     page.retried = true;
-    const fresh = await this.fetchPage(page.cursor, gen);
+    let fresh: Page | null = null;
+    try {
+      fresh = await this.fetchPage(page.cursor, gen);
+    } finally {
+      // The renewal failed or was dropped: a later image error on the page may ask again.
+      if (!fresh && this.pages.includes(page)) page.retried = false;
+    }
     const i = this.pages.indexOf(page);
     if (!fresh || i < 0) return;
     fresh.retried = true;
@@ -396,6 +439,7 @@ export class PhotoPages implements RequestOwner {
     this.pending = 0;
     this.loadingMore = null;
     this.refreshing = null;
+    this.reloadRun = null;
     this.stalled = false;
   }
 

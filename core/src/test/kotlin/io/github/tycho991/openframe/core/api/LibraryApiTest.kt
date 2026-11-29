@@ -503,6 +503,19 @@ class LibraryApiTest {
         assertEquals(setOf("comment"), errorFields(patch(id("a.jpg"), """{"comment":5}""")))
     }
 
+    /** The contract's `maxLength: 500` counts code points, as the frame does: 500 emoji pass the response check. */
+    @Test
+    fun `A comment of 500 emoji is stored and passes the contract, 501 are refused`() {
+        put("a.jpg")
+        frame.scan()
+        val emoji = "🎂".repeat(500)
+        val res = patch(id("a.jpg"), """{"comment":"$emoji"}""")
+        assertEquals(200, res.statusCode())
+        assertEquals(emoji, photoOf(res).comment)
+        assertEquals(emoji, page().items.single().comment)
+        assertEquals(400, patch(id("a.jpg"), """{"comment":"$emoji🎂"}""").statusCode())
+    }
+
     /** Spec `photo-library`: Comment of a photo, through the API. */
     @Test
     fun `Set, normalize and remove a comment`() {

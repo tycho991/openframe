@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIMITS } from "../lib/limits";
   import { t } from "../lib/i18n/i18n.svelte";
   import { pairingErrorText } from "../lib/pairingError";
   import { api, session } from "../lib/session.svelte";
@@ -60,7 +61,7 @@
         type="text"
         inputmode="numeric"
         autocomplete="one-time-code"
-        maxlength="6"
+        maxlength={LIMITS.pairingCode}
         class="code"
         bind:value={code}
         oninput={() => (code = code.replace(/\D/g, "").slice(0, 6))}
@@ -72,7 +73,7 @@
       <input
         id="pair-name"
         type="text"
-        maxlength="64"
+        maxlength={LIMITS.deviceName}
         placeholder={t("pair.deviceNamePlaceholder")}
         bind:value={deviceName}
       />

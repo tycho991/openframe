@@ -107,7 +107,9 @@
   const taken = $derived(
     formatFrameTime(photo.takenAt, session.timeZone, i18n.lang, { dateStyle: "long", timeStyle: "short" }),
   );
-  const megabytes = $derived((photo.fileSize / 1024 / 1024).toFixed(1));
+  const megabytes = $derived(
+    (photo.fileSize / 1024 / 1024).toLocaleString(i18n.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+  );
   /** The frame's screen in its orientation: the photo is shown as the frame shows it, borders included. */
   const screen = $derived(
     session.info && settings ? screenFor(session.info.screen, settings.orientation) : null,

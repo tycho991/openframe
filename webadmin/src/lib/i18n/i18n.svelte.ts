@@ -41,10 +41,30 @@ class I18n {
 
 export const i18n = new I18n();
 
-/** The text of [key]; an unknown key gives the key itself, `undefined` an empty text, so a view never breaks. */
+const numberFormats = new Map<Lang, Intl.NumberFormat>();
+
+/** [params] with every number written in the interface language ("86.400" in German); strings stay as they are. */
+function localized(params: Record<string, string | number> | undefined): Record<string, string> | undefined {
+  if (!params) return undefined;
+  let numbers = numberFormats.get(i18n.lang);
+  if (!numbers) {
+    numbers = new Intl.NumberFormat(i18n.lang);
+    numberFormats.set(i18n.lang, numbers);
+  }
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(params))
+    out[name] = typeof value === "number" ? numbers.format(value) : value;
+  return out;
+}
+
+/**
+ * The text of [key]; an unknown key gives the key itself, `undefined` an empty text, so a view never breaks. Number
+ * params are written with the separators of the interface language (spec web-admin, "Language"); a number that must
+ * stay raw is passed as a string.
+ */
 export function t(key: Key | undefined, params?: Record<string, string | number>): string {
   if (key === undefined) return "";
-  return format(catalogs[i18n.lang][key] ?? key, params);
+  return format(catalogs[i18n.lang][key] ?? key, localized(params));
 }
 
 /** Whether the catalogs have a text for [key]. */

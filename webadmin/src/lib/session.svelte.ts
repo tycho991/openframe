@@ -1,4 +1,6 @@
-import { ApiError, createApi, localTokenStore, type Client, type Info } from "./api/client";
+import { ApiError, createApi, localTokenStore, type Client, type Info, type State } from "./api/client";
+import { drafts } from "./drafts.svelte";
+import { poll, type Poll } from "./poll";
 import { hasUnsavedInput, reloadAction } from "./update";
 
 export const tokens = localTokenStore();
@@ -25,15 +27,24 @@ class Session {
   timeZone = $state<string | null>(null);
   /** The frame updated itself to this version and the interface did not reload: a notice offers it. */
   reloadVersion = $state<string | null>(null);
+  /**
+   * Goes up with every successful state answer: the frame answers. Views load again what failed to load before
+   * (spec web-admin, "Recovery after an outage").
+   */
+  stateTick = $state(0);
 }
 
 export const session = new Session();
 
+/** The pairing is gone (a 401, or this device unpaired itself): back to the pairing dialog, and the drafts go too. */
+export function unpaired(): void {
+  session.paired = false;
+  drafts.clear();
+}
+
 export const api = createApi({
   tokens,
-  onUnauthorized: () => {
-    session.paired = false;
-  },
+  onUnauthorized: unpaired,
 });
 
 /**
@@ -57,7 +68,7 @@ export async function redeemPairingLink(secret: string): Promise<void> {
     session.pairedAs = res.client;
     session.paired = true;
   } catch (e) {
-    session.linkError = !(e instanceof ApiError)
+    session.linkError = !(e instanceof ApiError) || e.code === "network"
       ? "network"
       : e.code === "expired_code"
         ? "expired"
@@ -99,40 +110,39 @@ function checkVersion(reported: string): void {
   }
 }
 
-/** Reads the versions and the transition fallback from the frame now. */
-export async function refreshState(): Promise<void> {
-  try {
-    const s = await api.state();
-    session.libraryVersion = s.libraryVersion;
-    session.settingsVersion = s.settingsVersion;
-    session.transitionFallback = s.transitionFallback;
-    session.safeMode = s.safeMode;
-    session.appVersion = s.appVersion;
-    session.timeZone = s.timeZone;
-    checkVersion(s.appVersion);
-  } catch {
-    // Frame briefly unreachable: try again next time.
-  }
+function applyState(s: State): void {
+  session.libraryVersion = s.libraryVersion;
+  session.settingsVersion = s.settingsVersion;
+  session.transitionFallback = s.transitionFallback;
+  session.safeMode = s.safeMode;
+  session.appVersion = s.appVersion;
+  session.timeZone = s.timeZone;
+  session.stateTick++;
+  checkVersion(s.appVersion);
+}
+
+let statePoll: Poll | null = null;
+
+/** Reads the versions and the transition fallback from the frame now, for example after an action changed them. */
+export function refreshState(): void {
+  statePoll?.refresh();
 }
 
 /**
- * Polls the versions every 10 seconds while the tab is visible, and
- * immediately when it becomes visible again. Changes over USB or from a
- * second browser thus appear without reloading.
+ * Polls the versions every 10 seconds while the tab is visible and paired, and immediately when it becomes visible
+ * again. Changes over USB or from a second browser thus appear without reloading. A failed request only waits for
+ * the next one.
  */
 export function startStatePolling(): () => void {
-  let stopped = false;
-  const poll = async () => {
-    if (stopped || !session.paired || document.visibilityState !== "visible") return;
-    await refreshState();
-  };
-  const timer = setInterval(poll, STATE_POLL_MS);
-  const onVisible = () => void poll();
-  document.addEventListener("visibilitychange", onVisible);
-  void poll();
+  const own = poll({
+    load: (signal) => api.state(signal),
+    apply: applyState,
+    intervalMs: STATE_POLL_MS,
+    enabled: () => session.paired,
+  });
+  statePoll = own;
   return () => {
-    stopped = true;
-    clearInterval(timer);
-    document.removeEventListener("visibilitychange", onVisible);
+    own.stop();
+    if (statePoll === own) statePoll = null;
   };
 }

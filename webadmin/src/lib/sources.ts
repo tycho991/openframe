@@ -1,4 +1,5 @@
 import type { SourceErrorCode, SourceLoginState, SourceSettings, SourceStatus } from "./api/client";
+import { LIMITS } from "./limits";
 import type de from "./i18n/de.json";
 import { sourceErrorKeys } from "./i18n/errorCodes";
 
@@ -118,13 +119,10 @@ export function statusLine(status: SourceStatus, lang: string): StatusLine {
 }
 
 /** The ranges the API accepts, for the message at a field. */
-export const sourceRanges: Record<string, [number, number]> = {
-  intervalMinutes: [5, 1440],
-  originalsBudgetMb: [100, 50000],
-};
+export const sourceRanges = LIMITS.sourceRanges;
 
 /** The frame holds at most this many sources. */
-export const MAX_SOURCES = 8;
+export const MAX_SOURCES = LIMITS.maxSources;
 
 /** How a login flow ended: approved (with the source it is for), expired, or failed with an error. */
 export type LoginOutcome =

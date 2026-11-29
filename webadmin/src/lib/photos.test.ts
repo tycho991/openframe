@@ -299,6 +299,117 @@ describe("PhotoPages while pages change", () => {
   });
 });
 
+// Spec web-admin: "Photo pages stay complete".
+describe("PhotoPages stays complete", () => {
+  beforeEach(() => vi.useFakeTimers({ now: new Date("2026-05-01T10:15:00Z") }));
+  afterEach(() => vi.useRealTimers());
+
+  /** A fake API over a list that the test can change; answers wait until the test sends them, oldest first. */
+  function listApi(initial: string[]) {
+    let all = initial;
+    const held: { query: PhotoQuery; answer: () => void }[] = [];
+    const photos = vi.fn(
+      (q: PhotoQuery = {}): Promise<PhotoPage> =>
+        new Promise((resolve) => held.push({ query: q, answer: () => resolve(pageOf(all, q, Date.now())) })),
+    );
+    return {
+      photos,
+      held,
+      set: (list: string[]) => (all = list),
+      async answerAll() {
+        while (held.length > 0) {
+          held.shift()!.answer();
+          await settle();
+        }
+      },
+    };
+  }
+
+  async function threePages(api: ReturnType<typeof listApi>) {
+    const pages = new PhotoPages(api, {});
+    for (let i = 0; i < 3; i++) {
+      void pages.loadMore();
+      await settle();
+      await api.answerAll();
+    }
+    expect(pages.items).toHaveLength(460);
+    return pages;
+  }
+
+  it("Library changes every few seconds: reloads during a reload give one follow-up, and the first one is applied", async () => {
+    const old = ids("old", 600);
+    const api = listApi(old);
+    const pages = await threePages(api);
+    api.photos.mockClear();
+    const changed = [...ids("new", 3), ...old];
+    api.set(changed);
+    const first = pages.reload();
+    await settle();
+    expect(api.held).toHaveLength(1);
+    void pages.reload();
+    void pages.reload();
+    await settle();
+    // The running reload goes on: its first page is still the only request.
+    expect(api.held).toHaveLength(1);
+    api.held.shift()!.answer();
+    await settle();
+    api.held.shift()!.answer();
+    await settle();
+    api.held.shift()!.answer();
+    await settle();
+    // The first reload's pages are applied before the follow-up's arrive.
+    expect(pages.items.slice(0, 3).map((p) => p.id)).toEqual(changed.slice(0, 3));
+    // One follow-up reload, not two; the promise ends with it.
+    await api.answerAll();
+    await first;
+    expect(api.photos).toHaveBeenCalledTimes(6);
+    expect(pages.items).toHaveLength(460);
+    expect(pages.loading).toBe(false);
+  });
+
+  it("Photo moves between pages: the grid shows it once", async () => {
+    const old = ids("a", 300);
+    const api = listApi(old);
+    const pages = new PhotoPages(api, {});
+    void pages.loadMore();
+    await settle();
+    await api.answerAll();
+    // The photo at 10 moves behind the end of the first page before the second page is loaded.
+    const moved = old[10]!;
+    const rest = old.filter((id) => id !== moved);
+    api.set([...rest.slice(0, 60), moved, ...rest.slice(60)]);
+    void pages.loadMore();
+    await settle();
+    await api.answerAll();
+    const shown = pages.items.map((p) => p.id);
+    expect(shown.filter((id) => id === moved)).toHaveLength(1);
+    expect(new Set(shown).size).toBe(shown.length);
+  });
+
+  it("Renewal failed: a later image error on that page asks again", async () => {
+    const api = fakeApi(Date.now);
+    const pages = new PhotoPages(api, {});
+    await pages.loadMore();
+    await pages.loadMore();
+    api.photos.mockClear();
+    api.photos.mockRejectedValueOnce(new Error("offline"));
+    const id = pages.items[100]!.id;
+    await pages.onImageError(id).catch(() => {});
+    await pages.onImageError(pages.items[120]!.id);
+    expect(api.photos).toHaveBeenCalledTimes(2);
+  });
+
+  it("image errors of one page at the same time cost one request", async () => {
+    const api = fakeApi(Date.now);
+    const pages = new PhotoPages(api, {});
+    await pages.loadMore();
+    await pages.loadMore();
+    api.photos.mockClear();
+    await Promise.all([pages.onImageError(pages.items[100]!.id), pages.onImageError(pages.items[120]!.id)]);
+    expect(api.photos).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("PhotoRequestQueue", () => {
   /** A grid with its own pages in the shared queue, on screen or not. */
   function grid(api: ReturnType<typeof heldApi>, queue: PhotoRequestQueue, album: string, place: number) {

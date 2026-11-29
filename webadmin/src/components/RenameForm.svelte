@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIMITS } from "../lib/limits";
   import { t } from "../lib/i18n/i18n.svelte";
   import { errorText } from "../lib/i18n/errors";
 
@@ -15,7 +16,7 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   const id = `rename-${Math.random().toString(36).slice(2)}`;
-  const valid = $derived(value.trim().length >= 1 && value.trim().length <= 64);
+  const valid = $derived(value.trim().length >= 1 && value.trim().length <= LIMITS.deviceName);
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -36,7 +37,7 @@
   <div class="field">
     <label for={id}>{t("devices.newName")}</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input {id} type="text" maxlength="64" bind:value autofocus />
+    <input {id} type="text" maxlength={LIMITS.deviceName} bind:value autofocus />
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="actions">
