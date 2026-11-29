@@ -245,3 +245,14 @@ today. Rollback is the previous APK.
 - **Hint at the schedule fields:** when the browser's zone differs, the settings could say once, near the display
   schedule and the dim times, that these times are in the frame's zone (with its name). That needs one new string in
   `en.json` and `de.json`. Left out to keep the change small; the owner may want it added.
+
+## After implementation
+
+- **e2e helpers** (decision 6): besides `frameZoneLabel(page)` there are `frameZone()` and `setFrameZone(id)` for the
+  control path `/zone`, and `zoneLabel(page, zone)` for the name of any zone in the page, which the capture-time test
+  needs for `UTC` after changing the frame's zone.
+- **The new e2e tests are in `e2e/timezone.spec.ts`**, not spread over `detail.spec.ts` and `pairing.spec.ts`: the
+  capture time in the frame's zone and after `/zone?id=UTC`, the browser in `Asia/Tokyo` without a name, and the
+  pairing time in the browser's zone. Switching `PhotoDetail.svelte` back to `toLocaleString` makes the first one fail
+  ("14. Juli 2024 um 08:30" instead of "… 21:30 GMT+9").
+- **The open question stays open:** no hint at the schedule fields, no new strings.

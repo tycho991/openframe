@@ -21,6 +21,8 @@ class Session {
   pairedAs = $state<Client | null>(null);
   /** The version the frame runs, from the state. */
   appVersion = $state<string | null>(null);
+  /** The frame's time zone, from the state: capture and switching times are shown in it. */
+  timeZone = $state<string | null>(null);
   /** The frame updated itself to this version and the interface did not reload: a notice offers it. */
   reloadVersion = $state<string | null>(null);
 }
@@ -106,6 +108,7 @@ export async function refreshState(): Promise<void> {
     session.transitionFallback = s.transitionFallback;
     session.safeMode = s.safeMode;
     session.appVersion = s.appVersion;
+    session.timeZone = s.timeZone;
     checkVersion(s.appVersion);
   } catch {
     // Frame briefly unreachable: try again next time.

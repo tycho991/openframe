@@ -777,7 +777,7 @@ class FrameCore(
         router.pairingRoutes(pairing, clients, log, ::adminUrl)
         router.settingsRoutes(settings)
         val photos = PhotoDtos(library, settings, signer, places, platform)
-        router.libraryRoutes(library, settings, photos, transitions, platform, health::safe) { if (!health.safe) scanForClient() }
+        router.libraryRoutes(library, settings, photos, transitions, platform, clock, health::safe) { if (!health.safe) scanForClient() }
         router.trashRoutes(library, photos, clock, health::safe)
         router.sourcesRoutes(sources, nextcloud, health::safe)
         router.healthRoutes(::leaveSafeMode)

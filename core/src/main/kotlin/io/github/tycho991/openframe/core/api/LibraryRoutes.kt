@@ -14,6 +14,7 @@ import io.github.tycho991.openframe.core.library.Library
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.PhotoLibrary
 import io.github.tycho991.openframe.core.library.RenderSize
+import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.platform.PlatformInfo
 import io.github.tycho991.openframe.core.settings.SettingsRepository
 import io.github.tycho991.openframe.core.slideshow.TransitionGovernor
@@ -186,6 +187,8 @@ data class StateDto(
     val safeMode: Boolean,
     /** The installed version, so that the web UI sees on every page that the frame updated itself. */
     val appVersion: String,
+    /** The device's time zone as [reportedZoneId] gives it, read on each request. */
+    val timeZone: String,
 )
 
 /** Position in a sorted list: key of the last entry of the previous page. */
@@ -229,6 +232,8 @@ fun Router.libraryRoutes(
     photos: PhotoDtos,
     transitions: TransitionGovernor,
     platform: PlatformInfo,
+    /** Its zone is the frame's time zone in the state. */
+    clock: Clock,
     /** Safe mode: images and uploads answer 503 `safe_mode`, so that nothing decodes. */
     safeMode: () -> Boolean = { false },
     /**
@@ -407,7 +412,14 @@ fun Router.libraryRoutes(
     get("/api/v1/state") {
         HttpResponse.json(
             StateDto.serializer(),
-            StateDto(index.library.value.version, settings.version.value, transitions.cut.value, safeMode(), platform.appVersion),
+            StateDto(
+                index.library.value.version,
+                settings.version.value,
+                transitions.cut.value,
+                safeMode(),
+                platform.appVersion,
+                reportedZoneId(clock::zone),
+            ),
         )
     }
 }
