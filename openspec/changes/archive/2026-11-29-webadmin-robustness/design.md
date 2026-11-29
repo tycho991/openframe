@@ -515,3 +515,9 @@ to read.
   `requestAnimationFrame`. The page-error check of the e2e tests passes over the browser's notice "ResizeObserver loop
   completed with undelivered notifications", which WebKit sometimes reports for the grids' own observer (as on
   `main`); it is a notice, not an error of the page.
+- **Device rows with 0.16.0:** on the slower frame, cancelling during the third of ten large uploads kept the two
+  uploaded photos and offered a retry for the rest, which stored each photo once. A large HEIC is refused there as
+  the photo-library spec requires before Android 9, so a 61-MB JPEG stood in: it finished after 55 s without either
+  timeout. After an app restart on both frames the settings and the photo overview showed their content without an
+  error as soon as the frame answered again. The row "source draft and a frame update" waits for the release after
+  0.16.0, because the update to 0.16.0 still served the earlier web UI.
