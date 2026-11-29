@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/tycho991/openframe/compare/v0.15.1...v0.16.0) (2026-11-29)
+
+
+### Features
+
+* times of the frame shown in the frame's time zone ([#147](https://github.com/tycho991/openframe/issues/147)) ([aa793fe](https://github.com/tycho991/openframe/commit/aa793fe7ce82b068ece4ea29440ceac2cf335e37))
+* web UI recovers after outages, keeps drafts, cancels uploads ([#149](https://github.com/tycho991/openframe/issues/149)) ([09a0945](https://github.com/tycho991/openframe/commit/09a094541c97b3cb88c7fc559c69ad626a0b17cd))
+
 ## [0.15.1](https://github.com/tycho991/openframe/compare/v0.15.0...v0.15.1) (2026-11-28)
 
 
