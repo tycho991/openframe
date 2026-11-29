@@ -229,12 +229,23 @@
     observer.observe(el);
     // Content above the list that opens, closes or wraps (skipped files, the trash, an error, a banner) changes the
     // height of the page without resizing the list (spec web-admin, "Grids follow the layout").
+    // Measured in the next frame: a measurement that changes the grids changes the page's height again, which in
+    // the same frame would be a ResizeObserver loop.
     const page = el.closest("main");
-    if (page) observer.observe(page);
+    let frame = 0;
+    const pageObserver = new ResizeObserver(() => {
+      if (frame === 0)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measureGrids();
+        });
+    });
+    if (page) pageObserver.observe(page);
     untrack(measureGrids);
     return () => {
       observer.unobserve(el);
-      if (page) observer.unobserve(page);
+      cancelAnimationFrame(frame);
+      pageObserver.disconnect();
     };
   });
 

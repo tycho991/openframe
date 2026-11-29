@@ -293,7 +293,11 @@ export const test = base.extend<{ pageErrors: void }>({
   pageErrors: [
     async ({ page }, use) => {
       const errors: string[] = [];
-      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("pageerror", (e) => {
+        // A browser notice, not an error of the page: the grids measure again when they resize, and the notifications
+        // that did not fit into the frame arrive in the next one.
+        if (!e.message.startsWith("ResizeObserver loop")) errors.push(e.message);
+      });
       page.on("console", (message) => {
         if (message.type() === "error" && message.text().includes("effect_update_depth_exceeded"))
           errors.push(message.text());
