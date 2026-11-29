@@ -3,6 +3,9 @@
   import { errorMessage, errorText } from "../lib/i18n/errors";
   import { t } from "../lib/i18n/i18n.svelte";
   import { isPlainHttp, isShareLink, isWebAddress, MAX_SOURCES, pollLogin } from "../lib/sources";
+  import { drafts } from "../lib/drafts.svelte";
+  import { LIMITS } from "../lib/limits";
+  import { poll } from "../lib/poll";
   import { api } from "../lib/session.svelte";
   import SourceCard from "./SourceCard.svelte";
 
@@ -29,21 +32,26 @@
 
   const full = $derived((sources?.length ?? 0) >= MAX_SOURCES);
 
-  async function load() {
-    try {
-      sources = await api.sources();
-      error = null;
-    } catch (e) {
-      error = errorText(e);
-    }
+  function applySources(list: Source[]) {
+    sources = list;
+    error = null;
+    // A draft of a source that is gone goes with it.
+    for (const id of [...drafts.sources.keys()])
+      if (!list.some((s) => s.id === id)) drafts.sources.delete(id);
   }
 
-  // The status of a running sync and a change on another device show up without a reload.
-  $effect(() => {
-    void load();
-    const id = setInterval(() => void load(), 3000);
-    return () => clearInterval(id);
+  // The status of a running sync and a change on another device show up without a reload, while the tab is visible.
+  const sourcesPoll = poll({
+    load: (signal) => api.sources(signal),
+    apply: applySources,
+    onError: (e) => (error = errorText(e)),
+    intervalMs: 3000,
   });
+  $effect(() => () => sourcesPoll.stop());
+
+  function load() {
+    sourcesPoll.refresh();
+  }
 
   // While the user approves in the other tab, ask the frame every two seconds: one question at a time, and an answer
   // that comes after the flow was cancelled or ended is dropped.
@@ -204,6 +212,7 @@
             <input
               id="share-name"
               type="text"
+              maxlength={LIMITS.sourceName}
               bind:value={name}
               disabled={adding}
               aria-invalid={!!nameError}

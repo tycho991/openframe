@@ -117,3 +117,37 @@ export function zoomStep(
   const crossesDown = current > sharp + 1e-6 && next < sharp;
   return crossesUp || crossesDown ? sharp : next;
 }
+
+/** The factor of one press of a zoom button or key in the section editor. */
+export const ZOOM_STEP = 1.25;
+
+/**
+ * What a key does in the focused viewport of the section editor (spec web-admin, "Choose a section" › Move with the
+ * keyboard): an arrow moves the part like a drag in that direction by 2 % of the viewport's width, 10 % with Shift;
+ * `+` (also `=`) and `-` zoom like the buttons and stop at the sharp zoom. `null` for any other key.
+ */
+export function sectionKey(
+  key: string,
+  shift: boolean,
+  viewportWidth: number,
+): { dx: number; dy: number; factor: number; stopAtSharp: boolean } | null {
+  const step = viewportWidth * (shift ? 0.1 : 0.02);
+  const move = (dx: number, dy: number) => ({ dx, dy, factor: 1, stopAtSharp: false });
+  switch (key) {
+    case "ArrowLeft":
+      return move(-step, 0);
+    case "ArrowRight":
+      return move(step, 0);
+    case "ArrowUp":
+      return move(0, -step);
+    case "ArrowDown":
+      return move(0, step);
+    case "+":
+    case "=":
+      return { dx: 0, dy: 0, factor: ZOOM_STEP, stopAtSharp: true };
+    case "-":
+      return { dx: 0, dy: 0, factor: 1 / ZOOM_STEP, stopAtSharp: true };
+    default:
+      return null;
+  }
+}

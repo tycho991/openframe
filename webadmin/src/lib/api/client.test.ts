@@ -224,4 +224,3 @@ describe("call() when the frame cannot be reached or read", () => {
     await expect(locked({}).pair("123456")).rejects.toMatchObject({ code: "locked", retryAfter: null });
   });
 });
-

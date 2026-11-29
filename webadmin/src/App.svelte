@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import AppearanceMenu from "./components/AppearanceMenu.svelte";
   import DevicesView from "./components/DevicesView.svelte";
   import Icon from "./components/Icon.svelte";
@@ -39,11 +40,33 @@
     document.documentElement.lang = i18n.lang;
   });
 
+  // The frame's info, for its name in the header: at start, when the settings change (a name saved on another device),
+  // and once more when the frame answers again after a failed load (spec web-admin, "Edit settings").
+  let infoFailed = false;
+  async function loadInfo() {
+    try {
+      session.info = await api.info();
+      infoFailed = false;
+    } catch {
+      infoFailed = true;
+    }
+  }
+  void loadInfo();
+
+  let seenSettings = -1;
   $effect(() => {
-    api
-      .info()
-      .then((info) => (session.info = info))
-      .catch(() => {});
+    const v = session.settingsVersion;
+    if (v === -1) return;
+    const changed = seenSettings !== -1 && v !== seenSettings;
+    seenSettings = v;
+    if (changed) untrack(() => void loadInfo());
+  });
+
+  $effect(() => {
+    void session.stateTick;
+    untrack(() => {
+      if (infoFailed) void loadInfo();
+    });
   });
 
   $effect(() => {

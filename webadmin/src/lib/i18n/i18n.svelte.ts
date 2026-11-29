@@ -41,16 +41,12 @@ class I18n {
 
 export const i18n = new I18n();
 
-const numberFormats = new Map<Lang, Intl.NumberFormat>();
+const numberFormats: Partial<Record<Lang, Intl.NumberFormat>> = {};
 
 /** [params] with every number written in the interface language ("86.400" in German); strings stay as they are. */
 function localized(params: Record<string, string | number> | undefined): Record<string, string> | undefined {
   if (!params) return undefined;
-  let numbers = numberFormats.get(i18n.lang);
-  if (!numbers) {
-    numbers = new Intl.NumberFormat(i18n.lang);
-    numberFormats.set(i18n.lang, numbers);
-  }
+  const numbers = (numberFormats[i18n.lang] ??= new Intl.NumberFormat(i18n.lang));
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(params))
     out[name] = typeof value === "number" ? numbers.format(value) : value;

@@ -1,6 +1,12 @@
 <script lang="ts">
   import { LIMITS } from "../lib/limits";
-  import { ApiError, isUnreachable, type DisplayState, type Settings, type UpdateState } from "../lib/api/client";
+  import {
+    ApiError,
+    isUnreachable,
+    type DisplayState,
+    type Settings,
+    type UpdateState,
+  } from "../lib/api/client";
   import { i18n, t, tOr, type Key } from "../lib/i18n/i18n.svelte";
   import { drafts } from "../lib/drafts.svelte";
   import { errorText } from "../lib/i18n/errors";
@@ -615,7 +621,13 @@
       <legend>{t("settings.section.frame")}</legend>
       <div class="field">
         <label for="s-name">{t("settings.name")}</label>
-        <input id="s-name" type="text" maxlength={LIMITS.settingsName} bind:value={form.name} aria-invalid={!!errors.name} />
+        <input
+          id="s-name"
+          type="text"
+          maxlength={LIMITS.settingsName}
+          bind:value={form.name}
+          aria-invalid={!!errors.name}
+        />
         {#if fieldError("name")}<span class="error" role="alert">{fieldError("name")}</span>{/if}
       </div>
       <div class="field">

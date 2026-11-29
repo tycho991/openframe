@@ -39,7 +39,8 @@ export function poll<T>(options: PollOptions<T>): Poll {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: AbortController | null = null;
 
-  const interval = () => (typeof options.intervalMs === "function" ? options.intervalMs() : options.intervalMs);
+  const interval = () =>
+    typeof options.intervalMs === "function" ? options.intervalMs() : options.intervalMs;
   const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
 
   function schedule(): void {

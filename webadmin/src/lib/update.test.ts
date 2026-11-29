@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApi, type TokenStore, type UpdateState } from "./api/client";
+import { createApi, type TokenStore } from "./api/client";
 import de from "./i18n/de.json";
 import en from "./i18n/en.json";
 import { errorMessage } from "./i18n/errors";
@@ -110,9 +110,7 @@ describe("Reload after a frame update", () => {
     const base = { name: "Share", folder: "", interval: 60 } as never;
     drafts.putSource("s1", base, { ...(base as object), interval: 30 } as never);
     expect(hasUnsavedInput()).toBe(true);
-    expect(
-      reloadAction("0.3.0", "0.4.0", { ...options, unsaved: hasUnsavedInput() }),
-    ).toBe("notice");
+    expect(reloadAction("0.3.0", "0.4.0", { ...options, unsaved: hasUnsavedInput() })).toBe("notice");
     drafts.clear();
     expect(hasUnsavedInput()).toBe(false);
   });
@@ -123,5 +121,4 @@ describe("Reload after a frame update", () => {
     expect(updatePollMs("ready")).toBe(30_000);
     expect(updatePollMs(undefined)).toBe(30_000);
   });
-
 });

@@ -1,64 +1,24 @@
 <script lang="ts">
-  import { LIMITS } from "../lib/limits";
   import { untrack } from "svelte";
   import { albumOptions } from "../lib/albums";
   import { ApiError, type Album } from "../lib/api/client";
   import { t } from "../lib/i18n/i18n.svelte";
   import { errorMessage } from "../lib/i18n/errors";
+  import { LIMITS } from "../lib/limits";
   import { api } from "../lib/session.svelte";
+  import { Uploads } from "../lib/uploads.svelte";
 
   interface Props {
     albums: Album[];
     initialFiles?: File[];
+    /** Gets the focus when the dialog closes and no control opened it, as after a drop (spec "Keyboard operation"). */
+    returnFocus?: HTMLElement;
     onclose: () => void;
     /** After the uploads, with the albums the photos went to as the frame answered (`null`: no album). */
     onuploaded: (albums: (string | null)[]) => void;
   }
 
-  let { albums, initialFiles = [], onclose, onuploaded }: Props = $props();
-
-  interface Item {
-    file: File;
-    progress: number;
-    status: "waiting" | "uploading" | "done" | "error";
-    error?: string;
-  }
-
-  let items = $state<Item[]>([]);
-  let albumChoice = $state("");
-  let newAlbum = $state("");
-  let newAlbumParent = $state("");
-  let running = $state(false);
-  let dialog: HTMLDialogElement;
-  let input: HTMLInputElement;
-  let dragging = $state(false);
-
-  const NEW = "__new__";
-  const choices = $derived(albumOptions(albums));
-  const newAlbumPath = $derived(
-    newAlbum.trim() ? (newAlbumParent ? `${newAlbumParent}/${newAlbum.trim()}` : newAlbum.trim()) : null,
-  );
-  const album = $derived(albumChoice === NEW ? newAlbumPath : albumChoice || null);
-  const finished = $derived(
-    items.length > 0 && items.every((i) => i.status === "done" || i.status === "error"),
-  );
-  const okCount = $derived(items.filter((i) => i.status === "done").length);
-  const failedCount = $derived(items.filter((i) => i.status === "error").length);
-
-  $effect(() => {
-    dialog.showModal();
-  });
-
-  // Depends on initialFiles only: add() reads and writes items, and tracking that would run this effect again for
-  // every file it adds, thousands of times for one drop.
-  $effect(() => {
-    const files = initialFiles;
-    if (files.length > 0) untrack(() => add(files));
-  });
-
-  function add(files: Iterable<File>) {
-    for (const file of files) items.push({ file, progress: 0, status: "waiting" });
-  }
+  let { albums, initialFiles = [], returnFocus, onclose, onuploaded }: Props = $props();
 
   function describe(e: unknown): string {
     if (e instanceof ApiError) {
@@ -71,41 +31,79 @@
     return t("upload.failed", { message: errorMessage(e) });
   }
 
-  async function start() {
-    running = true;
-    const queue = items.filter((i) => i.status === "waiting");
-    // From the answers, not the typed path: the frame cleans every level of the name (design decision 8 of
-    // album-groups-in-photos).
-    const targets: (string | null)[] = [];
-    // Two at a time: faster than one by one, without overloading the frame.
-    const worker = async () => {
-      for (let item = queue.shift(); item; item = queue.shift()) {
-        item.status = "uploading";
-        try {
-          const result = await api.upload(item.file, album, (p) => (item.progress = p));
-          for (const photo of result.photos) if (!targets.includes(photo.album)) targets.push(photo.album);
-          item.status = "done";
-        } catch (e) {
-          item.status = "error";
-          item.error = describe(e);
-        }
-      }
+  const uploads = new Uploads(api.upload, {
+    describe,
+    get cancelled() {
+      return t("upload.cancelled");
+    },
+    get unclear() {
+      return t("upload.unclear");
+    },
+  });
+
+  let albumChoice = $state("");
+  let newAlbum = $state("");
+  let newAlbumParent = $state("");
+  let dialog: HTMLDialogElement;
+  let input: HTMLInputElement;
+  let dragging = $state(false);
+
+  const NEW = "__new__";
+  const choices = $derived(albumOptions(albums));
+  const newAlbumPath = $derived(
+    newAlbum.trim() ? (newAlbumParent ? `${newAlbumParent}/${newAlbum.trim()}` : newAlbum.trim()) : null,
+  );
+  const album = $derived(albumChoice === NEW ? newAlbumPath : albumChoice || null);
+  /** "New album" without a name would upload to the top level: Start waits for the name. */
+  const nameMissing = $derived(albumChoice === NEW && newAlbum.trim() === "");
+  const running = $derived(uploads.running);
+
+  // Back to the control that opened the dialog once it closes; after a drop, which no control opened, to Upload.
+  $effect(() => {
+    const active = document.activeElement;
+    const opener =
+      active instanceof HTMLElement && active !== document.body && active.matches("button, a, input, select")
+        ? active
+        : null;
+    dialog.showModal();
+    return () => {
+      const target = opener?.isConnected ? opener : returnFocus;
+      target?.focus();
     };
-    await Promise.all([worker(), worker()]);
-    running = false;
+  });
+
+  // Depends on initialFiles only: add() reads and writes items, and tracking that would run this effect again for
+  // every file it adds, thousands of times for one drop.
+  $effect(() => {
+    const files = initialFiles;
+    if (files.length > 0) untrack(() => uploads.add(files));
+  });
+
+  async function start() {
+    if (nameMissing) return;
+    const targets = await uploads.start(album);
     onuploaded(targets);
+  }
+
+  /** Cancel and Escape: while files are sent they stop; otherwise the dialog closes. */
+  function cancelOrClose() {
+    if (running) uploads.cancel();
+    else onclose();
   }
 
   function onDrop(event: DragEvent) {
     event.preventDefault();
     dragging = false;
-    if (event.dataTransfer?.files) add(event.dataTransfer.files);
+    if (event.dataTransfer?.files) uploads.add(event.dataTransfer.files);
   }
 </script>
 
 <dialog
   bind:this={dialog}
-  oncancel={(e) => (running ? e.preventDefault() : onclose())}
+  oncancel={(e) => {
+    e.preventDefault();
+    cancelOrClose();
+  }}
   aria-labelledby="upload-title"
 >
   <h2 id="upload-title">{t("upload.title")}</h2>
@@ -132,7 +130,7 @@
       class="sr-only"
       data-testid="upload-input"
       onchange={() => {
-        if (input.files) add(input.files);
+        if (input.files) uploads.add(input.files);
         input.value = "";
       }}
     />
@@ -158,17 +156,31 @@
     {/if}
     <div class="field">
       <label for="upload-new-album">{t("upload.newAlbumName")}</label>
-      <input id="upload-new-album" type="text" maxlength={LIMITS.albumLevel} bind:value={newAlbum} disabled={running} />
+      <input
+        id="upload-new-album"
+        type="text"
+        maxlength={LIMITS.albumLevel}
+        bind:value={newAlbum}
+        disabled={running}
+        aria-describedby={nameMissing ? "upload-new-album-hint" : undefined}
+        aria-invalid={nameMissing && uploads.items.length > 0}
+      />
+      {#if nameMissing}<span class="hint" id="upload-new-album-hint">{t("upload.nameRequired")}</span>{/if}
     </div>
   {/if}
 
-  {#if items.length > 0}
+  {#if uploads.items.length > 0}
     <ul class="files">
-      {#each items as item, i (i)}
+      {#each uploads.items as item, i (i)}
         <li class={item.status}>
           <span class="name">{item.file.name}</span>
-          {#if item.status === "error"}
+          {#if item.error}
             <span class="error" role="alert">{item.error}</span>
+            {#if item.retryable}
+              <button type="button" class="retry" disabled={running} onclick={() => uploads.retry(item)}
+                >{t("upload.retry")}</button
+              >
+            {/if}
           {:else}
             <progress max="1" value={item.progress} aria-label={item.file.name}></progress>
           {/if}
@@ -177,17 +189,19 @@
     </ul>
   {/if}
 
-  {#if finished}<p role="status">{t("upload.summary", { ok: okCount, failed: failedCount })}</p>{/if}
+  {#if uploads.finished}<p role="status">
+      {t("upload.summary", { ok: uploads.okCount, failed: uploads.failedCount })}
+    </p>{/if}
 
   <div class="actions">
-    <button type="button" onclick={onclose} disabled={running}
-      >{finished ? t("upload.done") : t("common.cancel")}</button
+    <button type="button" onclick={cancelOrClose}
+      >{uploads.finished && !uploads.waiting ? t("upload.done") : t("common.cancel")}</button
     >
     <button
       type="button"
       class="primary"
       onclick={start}
-      disabled={running || !items.some((i) => i.status === "waiting")}>{t("upload.start")}</button
+      disabled={running || nameMissing || !uploads.waiting}>{t("upload.start")}</button
     >
   </div>
 </dialog>

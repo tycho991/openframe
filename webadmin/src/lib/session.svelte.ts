@@ -68,11 +68,12 @@ export async function redeemPairingLink(secret: string): Promise<void> {
     session.pairedAs = res.client;
     session.paired = true;
   } catch (e) {
-    session.linkError = !(e instanceof ApiError) || e.code === "network"
-      ? "network"
-      : e.code === "expired_code"
-        ? "expired"
-        : "invalid";
+    session.linkError =
+      !(e instanceof ApiError) || e.code === "network"
+        ? "network"
+        : e.code === "expired_code"
+          ? "expired"
+          : "invalid";
   } finally {
     session.linkPending = false;
   }

@@ -10,6 +10,8 @@ export class ViewErrors {
   text = $state<string | null>(null);
   /** `null` for an action of the user; otherwise the load the error came from. */
   private source: unknown = null;
+  /** The loads that failed; not shown, so a plain map, not reactive state. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
   private readonly failed = new Map<unknown, () => Promise<unknown>>();
 
   /** Shows [text]; for a load ([source] not `null`) only if no action error is on screen. */

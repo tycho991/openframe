@@ -40,6 +40,12 @@ export type UpdateError = S["UpdateError"];
 export type InstallRefusal = S["InstallRefusal"];
 export type PhotoSort = "date_desc" | "date_asc" | "name_asc" | "name_desc";
 
+/** How long an upload may go without progress before the file is sent, before it counts as a network error. */
+export const UPLOAD_STALL_MS = 60_000;
+
+/** How long the frame may take to answer a fully sent file, for example a large HEIC on a slower frame. */
+export const UPLOAD_ANSWER_MS = 5 * 60_000;
+
 /**
  * Error response of the API with code and optional errors per field. A frame that cannot be reached, or whose answer
  * cannot be read, is status 0 with the code `network`. [retryAfter] holds the whole seconds of `Retry-After`, if any.
@@ -225,18 +231,67 @@ export function createApi(options: ApiOptions) {
     /** Opens the installation dialog on the frame. 409 with a code of `InstallRefusal` when refused. */
     installUpdate: () => call<UpdateState>("POST", "/update/install"),
 
-    /** Uploads a file, with progress from 0 to 1. Through XHR, because fetch knows no upload progress. */
-    upload(file: File, album: string | null, onProgress: (fraction: number) => void): Promise<UploadResult> {
+    /**
+     * Uploads a file, with progress from 0 to 1. Through XHR, because fetch knows no upload progress (spec web-admin,
+     * "Cancel and retry uploads"; design decision 10 of webadmin-robustness):
+     * - before the file is fully sent, [signal] cancels it (`upload_cancelled`), and a connection error or 60 s without
+     *   progress is `network`; the file can be sent again;
+     * - once it is fully sent, the frame stores it even if its answer is lost, so [signal] no longer aborts it, and an
+     *   error or no answer within 5 minutes is `upload_unclear`: sending it again could store it twice.
+     */
+    upload(
+      file: File,
+      album: string | null,
+      onProgress: (fraction: number) => void,
+      signal?: AbortSignal,
+      /** The file is fully sent: from now on the frame may store it whatever happens to its answer. */
+      onSent?: () => void,
+    ): Promise<UploadResult> {
       return new Promise((resolve, reject) => {
         const form = new FormData();
         if (album) form.append("album", album);
         form.append("file", file, file.name);
         const xhr = new XMLHttpRequest();
+        let sent = false;
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (outcome: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          outcome();
+        };
+        const fail = (code: "network" | "upload_cancelled" | "upload_unclear", message: string) =>
+          finish(() => reject(new ApiError(0, code, message)));
+        // Before the file is sent, every progress event starts the stall timer again.
+        const watch = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            xhr.abort();
+            fail("network", "No upload progress for 60 s");
+          }, UPLOAD_STALL_MS);
+        };
+        const onAbort = () => {
+          if (sent) return;
+          xhr.abort();
+          fail("upload_cancelled", "Upload cancelled");
+        };
         xhr.open("POST", base + "/photos");
         const token = options.tokens.get();
         if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
         xhr.upload.onprogress = (e) => {
+          if (!sent) watch();
           if (e.lengthComputable) onProgress(e.loaded / e.total);
+        };
+        xhr.upload.onload = () => {
+          sent = true;
+          onSent?.();
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            xhr.abort();
+            fail("upload_unclear", "Sent, but the frame did not answer");
+          }, UPLOAD_ANSWER_MS);
         };
         xhr.onload = () => {
           let json: unknown;
@@ -247,12 +302,21 @@ export function createApi(options: ApiOptions) {
           }
           if (xhr.status === 201) {
             onProgress(1);
-            resolve(json as UploadResult);
+            finish(() => resolve(json as UploadResult));
           } else {
-            reject(toError(xhr.status, json, true));
+            finish(() => reject(toError(xhr.status, json, true)));
           }
         };
-        xhr.onerror = () => reject(new ApiError(0, "network", "Network error"));
+        xhr.onerror = () =>
+          sent
+            ? fail("upload_unclear", "Sent, but the frame did not answer")
+            : fail("network", "Network error");
+        if (signal?.aborted) {
+          fail("upload_cancelled", "Upload cancelled");
+          return;
+        }
+        signal?.addEventListener("abort", onAbort);
+        watch();
         xhr.send(form);
       });
     },

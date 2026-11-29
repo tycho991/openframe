@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Client } from "./api/client";
-import { originText } from "./devices";
+import { acceptedInvite, originText } from "./devices";
 import { i18n } from "./i18n/i18n.svelte";
 
 function client(id: string, name: string, extra: Partial<Client> = {}): Client {
@@ -49,5 +49,29 @@ describe("Origin of a paired device", () => {
     expect(originText(tablet, all)).toBe("Eingeladen von „Anna's phone“");
     expect(originText(orphan, all)).toBe("Eingeladen von einem entfernten Gerät");
     expect(originText(old, all)).toBe("Herkunft unbekannt");
+  });
+});
+
+// Spec web-admin: "Accepted invitation".
+describe("acceptedInvite", () => {
+  const device = (id: string, invitedBy: string | null, pairedVia: Client["pairedVia"] = "invite") =>
+    ({ id, name: id, invitedBy, pairedVia }) as Client;
+  const own = device("me", null, "code");
+
+  it("counts only a device this device invited that was not in the snapshot", () => {
+    const byCode = device("code", null, "code");
+    const before = device("old", "me");
+    const invited = device("new", "me");
+    const otherInviter = device("other", "someone");
+    const snapshot = new Set(["me", "old"]);
+    expect(acceptedInvite([own, byCode, before, otherInviter], "me", snapshot)).toBeNull();
+    expect(acceptedInvite([own, byCode, before, otherInviter, invited], "me", snapshot)).toBe(invited);
+  });
+
+  it("counts nothing without a snapshot or before the own device is known", () => {
+    const invited = device("new", "me");
+    expect(acceptedInvite([own, invited], "me", null)).toBeNull();
+    expect(acceptedInvite([own, invited], null, new Set(["me"]))).toBeNull();
+    expect(acceptedInvite(null, "me", new Set(["me"]))).toBeNull();
   });
 });
