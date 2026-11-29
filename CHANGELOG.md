@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/tycho991/openframe/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* each request on a kept-alive connection gets only its own query ([#156](https://github.com/tycho991/openframe/issues/156)) ([4c5a5f4](https://github.com/tycho991/openframe/commit/4c5a5f4a91223b8c1e8ecb28eb4c791a53237dc0))
+* state reports the transition fallback for the stored settings ([#153](https://github.com/tycho991/openframe/issues/153)) ([b2f72be](https://github.com/tycho991/openframe/commit/b2f72befba700d33c0f818cd13e8444721768865))
+
 ## [0.16.0](https://github.com/tycho991/openframe/compare/v0.15.1...v0.16.0) (2026-11-29)
 
 
