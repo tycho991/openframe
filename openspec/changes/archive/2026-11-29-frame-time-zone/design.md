@@ -256,3 +256,7 @@ today. Rollback is the previous APK.
   pairing time in the browser's zone. Switching `PhotoDetail.svelte` back to `toLocaleString` makes the first one fail
   ("14. Juli 2024 um 08:30" instead of "… 21:30 GMT+9").
 - **The open question stays open:** no hint at the schedule fields, no new strings.
+- **Device rows with 0.16.0:** both frames (Android 5.0 and 6.0) report the IANA ID of their zone, the same as
+  `persist.sys.timezone`, and Chromium, Firefox and WebKit accept it. From a browser in `America/New_York` the
+  capture time and the display's next switching time carry the frame zone's name; from a browser in the frame's zone
+  they carry none.

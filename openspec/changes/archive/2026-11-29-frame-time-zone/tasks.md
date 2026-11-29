@@ -104,7 +104,7 @@ Each persistent device change only with the owner's consent at that moment.
     time from another zone, › Next switching time from another zone).
   - **Both frames, from a browser in the frame's zone:** the same times without a zone name (› Browser in the frame's
     zone).
-- [ ] 6.2 Run the rows of 6.1 after the release, updating through the updater with the owner's consent. Verify:
+- [x] 6.2 Run the rows of 6.1 after the release, updating through the updater with the owner's consent. Verify:
   results entered; a frame that reports `UTC` although a zone is set, or an ID a browser rejects, gets a finding in the
   private findings list.
 
