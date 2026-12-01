@@ -506,7 +506,7 @@ Merging the release pull request, which only the owner decides, starts the relea
 1. release-please creates the tag `vX.Y.Z` and a draft release.
 2. `checks` runs the full CI (`ci.yml`) on the tag's commit.
 3. `build` builds the unsigned release APK with a read-only token, without secrets and without caches, checks
-   package, version, version code and that it is not debuggable, and keeps it as an artifact for one day.
+   package, version, version code and that it is not debuggable, and keeps it as an artifact for seven days.
 4. `sign` runs in the environment `release` and waits for the owner's approval ("Review deployments" in the run).
    It checks out no project code, signs with the key from the environment secret `FRAME_KEYSTORE_BASE64`, stops
    unless the certificate's SHA-256 is the pinned
@@ -519,7 +519,7 @@ Until the release is published, a frame asking for the latest release gets the p
 Runbook:
 
 - A flaky test in the gate: "Re-run failed jobs" in the run. Every new sign job needs a new approval.
-- The approval came more than a day later and the sign job finds no artifact: re-run the `build` job, which re-runs
+- The approval came more than seven days later and the sign job finds no artifact: re-run the `build` job, which re-runs
   `sign` after it. "Re-run all jobs" would not help, because release-please would find no pending release and skip
   everything.
 - Approve one release at a time, so that two sign jobs never decide at the same moment which one is the latest.
