@@ -63,7 +63,7 @@ The display schedule SHALL include a dim mode, `fixed` (default) or `sun`. In mo
 - **THEN** the weekday dim time is still 20:30
 
 ### Requirement: Place of the frame
-The display schedule SHALL include an optional place of the frame (default none): a name of 1 to 200 characters, the region and country names or `null`, the country code or `null`, a latitude of −90 to 90 and a longitude of −180 to 180 degrees. Invalid values SHALL be rejected as in `frame-settings` › Validation, naming the place field.
+The display schedule SHALL include an optional place of the frame (default none): a name of 1 to 200 characters, the region and country names of at most 200 characters each or `null`, the two-letter country code or `null`, a latitude of −90 to 90 and a longitude of −180 to 180 degrees. Invalid values SHALL be rejected as in `frame-settings` › Validation, naming the place field.
 
 #### Scenario: Place chosen
 - **WHEN** a client sets the place to Kassel, Hesse, Germany at 51.3127, 9.4797
@@ -160,7 +160,7 @@ During a fade the frame SHALL change the brightness at least every 5 seconds whe
 - **THEN** within a minute the display is at the value the fade calls for at that moment, and the fade goes on from there
 
 ### Requirement: Sun times in the display state
-In dim mode `sun`, `GET /display` SHALL report the times of today's sunrise and sunset at the frame's place, or `null` for each that does not occur that day. In mode `fixed` it SHALL report no sun times.
+In dim mode `sun`, `GET /display` SHALL report the times of sunrise and sunset at the frame's place on the current day in the frame's time zone, or `null` for each that does not occur that day. In mode `fixed` it SHALL report no sun times.
 
 #### Scenario: Sun times in December
 - **WHEN** a client reads the display state on 21 December with the dim mode `sun` and a place at 51° N, 10° E

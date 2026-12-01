@@ -142,6 +142,11 @@ DisplayScheduleSettings(..., dimMode = DimMode.FIXED, place: FramePlace? = null)
 - The names are stored in the language in which the place was chosen. A later change of the frame's language does not
   rename them, which is acceptable for a label.
 - The log says "Dim mode sun" or "fixed" without the place or coordinates.
+- The place's limits are constants of `FramePlace` and appear in the contract (`maxLength: 200` on name, region and
+  country, `minLength: 1` on the name, `minimum`/`maximum` on latitude and longitude, a two-letter country code). They
+  also go into `api/fixtures/limits.json` as `settings.displaySchedule.place.name`, `.region`, `.country`, `.latitude`
+  and `.longitude`, compared by `LimitsFixtureTest` with the constants and the contract (spec `web-admin` › Limits
+  shared with the frame).
 
 ### 8. Web UI
 
@@ -149,9 +154,13 @@ DisplayScheduleSettings(..., dimMode = DimMode.FIXED, place: FramePlace? = null)
   two dim time fields as today. "By the sun" shows a `PlaceSearch` combobox and, below it, today's sunrise and sunset
   from `GET /display` (`brightness.sun`) once saved, plus the GeoNames attribution component used in the caption
   settings. The dim level is shown in both modes as "Night brightness" or "Dim level".
-- `PlaceSearch`: ARIA combobox with listbox, a 250 ms pause before searching, at least 2 characters, an
-  `AbortController` per request so a late answer cannot overwrite a newer one, arrow keys and Enter, results as
+- `PlaceSearch`: ARIA combobox with listbox, a 250 ms pause before searching, at least the frame's shortest query
+  (`places.query` of `place-search`, exported by `lib/limits.ts`, never a literal), an `AbortController` per request
+  so a late answer cannot overwrite a newer one (spec `web-admin` › Late answers), arrow keys and Enter, results as
   "name, region, country", and an empty state.
+- Sunrise and sunset are formatted with `lib/frameTime.ts` in the frame's time zone from the state, followed by the
+  zone's name when the browser is elsewhere, as the next switching time is (spec `web-admin` › Frame times in the
+  interface). "Today" is the frame's day in that zone, which is the day `:core` computes the crossings for.
 - Save stays disabled with a field error while "By the sun" has no place, mirroring the 400 of the frame.
 
 ## Risks / Trade-offs

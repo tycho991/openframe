@@ -8,7 +8,8 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
   required in responses; the settings patch schema takes both as optional, `place` as a whole object or `null`.
   `BrightnessState`: `sun` with `sunrise` and `sunset` (`date-time` or `null`), itself `null` in mode `fixed`, required.
   Descriptions name the 30-minute fade, the elevation limits and the hold until sunrise (design decisions 2, 3, 7).
-  Verify: `npm run lint` in `webadmin/` (Redocly) is green.
+  The place's fields carry `minLength`, `maxLength`, `minimum` and `maximum` (design decision 7). Verify: `npm run
+  lint` in `webadmin/` (Redocly) is green.
 - [ ] 1.2 `npm run gen:api` in `webadmin/`. Verify: `npm run typecheck` is green.
 
 ## 2. Solar position
@@ -26,6 +27,9 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
   `display-schedule` › Dim mode (› Defaults, › Dim times kept), › Place of the frame (› Place chosen, › Invalid
   latitude), › Mode sun needs a place (all three); settings JSON written before the change loads as `fixed` without
   a place.
+- [ ] 3.2 The place's limits as `FramePlace` constants and as `settings.displaySchedule.place.*` entries in
+  `api/fixtures/limits.json` (design decision 7). Verify: `LimitsFixtureTest` compares them with the constants and the
+  contract and is green.
 
 ## 4. Brightness policy
 
@@ -54,9 +58,12 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 ## 6. Web UI
 
 - [ ] 6.1 `PlaceSearch` component (decision 8) and the schedule section of `SettingsView`: dim mode, dim time fields only
-  for "At a fixed time", place, today's sun times, attribution, save disabled without a place in mode "By the sun";
-  texts in `en.json` and `de.json`. Verify: `npm test` unit tests for debounce, abort of a stale request and keyboard
-  selection; `npm run lint` and `npm run typecheck` are green.
+  for "At a fixed time", place, today's sun times formatted with `lib/frameTime.ts` in the frame's zone, attribution,
+  save disabled without a place in mode "By the sun"; the shortest query from `lib/limits.ts`, which exports
+  `places.query` and the place's limits; texts in `en.json` and `de.json`. Verify: `npm test` unit tests for debounce,
+  abort of a stale request, keyboard selection, and sun times of a frame in `Asia/Tokyo` seen from `America/New_York`
+  (`web-admin` › Frame times in the interface › Sun times from another zone); `limits.test.ts` compares the new
+  constants with the fixture; `npm run lint` and `npm run typecheck` are green.
 - [ ] 6.2 e2e (own `OPENFRAME_E2E_PORT`): choose "By the sun", search "kass", pick the place, save; reload shows the
   place and the sun times; "neustadt" lists regions; a name without a match shows the empty state; mode "By the sun"
   without a place cannot be saved; the attribution is next to the place. Verify: `npm run e2e` is green and covers

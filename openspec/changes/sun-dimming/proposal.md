@@ -60,7 +60,9 @@ None.
   fade start), `Settings`/`SettingsPatch` (dim mode, place, validation).
 - `api/openapi.yaml`: `DisplaySchedule.dimMode`, `DisplaySchedule.place`, `BrightnessState.sun`, the patch schema;
   then `npm run gen:api`.
-- `webadmin/`: the schedule section of `SettingsView`, a place search component, `en.json`/`de.json`.
+- `webadmin/`: the schedule section of `SettingsView`, a place search component, `en.json`/`de.json`; the sun times in
+  the frame's time zone like the other frame times.
+- `api/fixtures/limits.json`: the place's limits, next to those of `place-search`.
 - README: dimming, privacy (the place is stored on the frame only), Home Assistant notes.
 - `ha-openframe`: unaffected. A select for the dim mode follows as its own change in that repository after the
   release.
