@@ -110,7 +110,7 @@ jobs:
         with:
           name: release-apk-unsigned
           path: android/build/outputs/apk/release/android-release-unsigned.apk
-          retention-days: 1
+          retention-days: 7
           overwrite: true
           if-no-files-found: error
 
