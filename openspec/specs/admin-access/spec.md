@@ -318,6 +318,17 @@ A JSON body nested deeper than 64 levels, or one that is not valid JSON, SHALL g
 - **WHEN** a client sends a body that is not valid JSON
 - **THEN** the message names the position of the error and does not contain the body
 
+### Requirement: Query parameters of each request
+The frame SHALL handle every request with only the query parameters of its own request line. A request without a query string SHALL be handled as having no query parameters, also when it follows another request on the same kept-alive connection.
+
+#### Scenario: Request without a query after one with a query
+- **WHEN** a client sends `GET /api/v1/photos?visible=true` and then `GET /api/v1/photos` on the same kept-alive connection
+- **THEN** the second answer lists the same photos as `GET /api/v1/photos` on a new connection
+
+#### Scenario: Request with another query
+- **WHEN** a client sends a request with one query string and then a request with another on the same connection
+- **THEN** the second request is handled with only its own query parameters
+
 ### Requirement: Connections only on local addresses
 The frame SHALL answer only connections that arrive on loopback or on an address of the device's Wi-Fi, Ethernet, hotspot, tethering or VPN connection, IPv4 or IPv6. It SHALL close a connection that arrives on a mobile data address without an answer. An address that appears after a network change SHALL be accepted without a restart of the app.
 
