@@ -211,22 +211,27 @@
       type="button"
       aria-label={t("section.zoomOut")}
       disabled={atMin}
-      onclick={() => change(0, 0, 1 / ZOOM_STEP, true)}><Icon name="remove" /></button
+      onclick={() => change(0, 0, 1 / ZOOM_STEP, true)}
     >
+      <Icon name="remove" />
+    </button>
     <button
       type="button"
       aria-label={t("section.zoomIn")}
       disabled={atMax}
-      onclick={() => change(0, 0, ZOOM_STEP, true)}><Icon name="add" /></button
+      onclick={() => change(0, 0, ZOOM_STEP, true)}
     >
-    <button type="button" aria-pressed={crop === null} onclick={() => (crop = null)}
-      >{t("section.automatic")}</button
-    >
+      <Icon name="add" />
+    </button>
+    <button type="button" aria-pressed={crop === null} onclick={() => (crop = null)}>
+      {t("section.automatic")}
+    </button>
   </div>
   <!-- Always in the page, so a screen reader announces the warning when it appears. -->
   <p class="enlarged" role="status" data-enlargement={upscale}>
-    {#if percent !== null}<Icon name="warning" size={20} /><span>{t("section.enlarged", { percent })}</span
-      >{/if}
+    {#if percent !== null}<Icon name="warning" size={20} /><span>
+        {t("section.enlarged", { percent })}
+      </span>{/if}
   </p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="actions">

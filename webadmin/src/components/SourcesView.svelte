@@ -160,16 +160,20 @@
           id="tab-share"
           aria-selected={tab === "share"}
           aria-controls="panel-share"
-          onclick={() => (tab = "share")}>{t("sources.tab.share")}</button
+          onclick={() => (tab = "share")}
         >
+          {t("sources.tab.share")}
+        </button>
         <button
           type="button"
           role="tab"
           id="tab-account"
           aria-selected={tab === "account"}
           aria-controls="panel-account"
-          onclick={() => (tab = "account")}>{t("sources.tab.account")}</button
+          onclick={() => (tab = "account")}
         >
+          {t("sources.tab.account")}
+        </button>
       </div>
     {/if}
 
@@ -189,8 +193,9 @@
               aria-describedby="share-link-hint"
             />
             <span class="hint" id="share-link-hint">{t("sources.linkHint")}</span>
-            {#if isPlainHttp(link)}<span class="hint warn" role="status">{t("sources.httpWarning")}</span
-              >{/if}
+            {#if isPlainHttp(link)}<span class="hint warn" role="status">
+                {t("sources.httpWarning")}
+              </span>{/if}
             {#if linkError}<span class="error" role="alert">{linkError}</span>{/if}
           </div>
           <div class="field">
@@ -221,9 +226,9 @@
           </div>
           <div class="actions">
             {#if adding}<span role="status">{t("sources.adding")}</span>{/if}
-            <button type="submit" class="primary" disabled={link.trim() === "" || adding}
-              >{t("sources.addShare")}</button
-            >
+            <button type="submit" class="primary" disabled={link.trim() === "" || adding}>
+              {t("sources.addShare")}
+            </button>
           </div>
           {#if shareMessage}<p class="error" role="alert">{shareMessage}</p>{/if}
         </form>
@@ -249,8 +254,9 @@
               aria-describedby="nc-server-hint"
             />
             <span class="hint" id="nc-server-hint">{t("sources.serverHint")}</span>
-            {#if isPlainHttp(serverUrl)}<span class="hint warn" role="status">{t("sources.httpWarning")}</span
-              >{/if}
+            {#if isPlainHttp(serverUrl)}<span class="hint warn" role="status">
+                {t("sources.httpWarning")}
+              </span>{/if}
             {#if serverError}<span class="error" role="alert">{serverError}</span>{/if}
           </div>
           {#if login}
@@ -261,16 +267,17 @@
             </p>
           {:else}
             <div class="actions">
-              <button type="submit" class="primary" disabled={serverUrl.trim() === "" || connecting}
-                >{t("sources.connect")}</button
-              >
+              <button type="submit" class="primary" disabled={serverUrl.trim() === "" || connecting}>
+                {t("sources.connect")}
+              </button>
             </div>
           {/if}
           {#if loginMessage}
             <p class="error" role="alert">
               {loginMessage}
-              {#if loginDetail}<span class="detail">{t("sources.errorDetail", { detail: loginDetail })}</span
-                >{/if}
+              {#if loginDetail}<span class="detail">
+                  {t("sources.errorDetail", { detail: loginDetail })}
+                </span>{/if}
             </p>
           {/if}
         </form>

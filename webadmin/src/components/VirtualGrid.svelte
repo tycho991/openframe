@@ -129,9 +129,9 @@
         />
       {/if}
       {#if !photo.visible}<span class="badge">{t("photos.hiddenBadge")}</span>{/if}
-      {#if selecting}<span class="check" aria-hidden="true"
-          >{#if selected.has(photo.id)}<Icon name="check" size={18} />{/if}</span
-        >{/if}
+      {#if selecting}<span class="check" aria-hidden="true">
+          {#if selected.has(photo.id)}<Icon name="check" size={18} />{/if}
+        </span>{/if}
     </button>
   {/each}
 </div>

@@ -12,8 +12,10 @@
   height={size}
   fill="currentColor"
   aria-hidden="true"
-  focusable="false"><path d={(filled && filledIcons[name]) || icons[name]} /></svg
+  focusable="false"
 >
+  <path d={(filled && filledIcons[name]) || icons[name]} />
+</svg>
 
 <style>
   .icon {

@@ -698,9 +698,9 @@
     {:else}
       <button type="button" onclick={() => (selecting = true)}>{t("photos.select")}</button>
     {/if}
-    <button type="button" class="primary" bind:this={uploadButton} onclick={() => (uploadFiles = [])}
-      >{t("upload.button")}</button
-    >
+    <button type="button" class="primary" bind:this={uploadButton} onclick={() => (uploadFiles = [])}>
+      {t("upload.button")}
+    </button>
   </div>
 
   <SkippedFiles files={skipped} />
@@ -723,9 +723,9 @@
       <button type="button" onclick={() => batch("hide")}>{t("photos.hide")}</button>
       <button type="button" onclick={() => batch("show")}>{t("photos.show")}</button>
       {#if canDelete}
-        <button type="button" class="danger" onclick={() => askDelete([...selected.keys()], false)}
-          >{t("common.delete")}</button
-        >
+        <button type="button" class="danger" onclick={() => askDelete([...selected.keys()], false)}>
+          {t("common.delete")}
+        </button>
       {:else}
         <span class="muted">{t("photos.noDeleteRemote")}</span>
       {/if}

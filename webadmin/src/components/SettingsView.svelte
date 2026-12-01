@@ -327,23 +327,24 @@
           aria-describedby="s-interval-hint"
         />
         <span class="hint" id="s-interval-hint">{t("settings.intervalHint")}</span>
-        {#if fieldError("intervalSeconds")}<span class="error" role="alert"
-            >{fieldError("intervalSeconds")}</span
-          >{/if}
+        {#if fieldError("intervalSeconds")}<span class="error" role="alert">
+            {fieldError("intervalSeconds")}
+          </span>{/if}
       </div>
       <div class="field">
         <label for="s-order">{t("settings.order")}</label>
         <select id="s-order" bind:value={form.order}>
-          {#each ["shuffle", "chronological"] as v (v)}<option value={v}>{option("settings.order", v)}</option
-            >{/each}
+          {#each ["shuffle", "chronological"] as v (v)}<option value={v}>
+              {option("settings.order", v)}
+            </option>{/each}
         </select>
       </div>
       <div class="field">
         <label for="s-transition">{t("settings.transition")}</label>
         <select id="s-transition" bind:value={form.transition}>
-          {#each ["fade", "slide", "none"] as v (v)}<option value={v}
-              >{option("settings.transition", v)}</option
-            >{/each}
+          {#each ["fade", "slide", "none"] as v (v)}<option value={v}>
+              {option("settings.transition", v)}
+            </option>{/each}
         </select>
       </div>
       <div class="field">
@@ -354,24 +355,25 @@
           bind:value={form.transitionDurationMs}
           aria-invalid={!!errors.transitionDurationMs}
         />
-        {#if fieldError("transitionDurationMs")}<span class="error" role="alert"
-            >{fieldError("transitionDurationMs")}</span
-          >{/if}
+        {#if fieldError("transitionDurationMs")}<span class="error" role="alert">
+            {fieldError("transitionDurationMs")}
+          </span>{/if}
         {#if showsInstantChange}<span class="hint">{t("settings.transitionFallback")}</span>{/if}
       </div>
       <div class="field">
         <label for="s-fill">{t("settings.fillMode")}</label>
         <select id="s-fill" bind:value={form.fillMode}>
-          {#each ["auto", "fill", "fit"] as v (v)}<option value={v}>{option("settings.fillMode", v)}</option
-            >{/each}
+          {#each ["auto", "fill", "fit"] as v (v)}<option value={v}>
+              {option("settings.fillMode", v)}
+            </option>{/each}
         </select>
       </div>
       <div class="field">
         <label for="s-orientation">{t("settings.orientation")}</label>
         <select id="s-orientation" bind:value={form.orientation}>
-          {#each ["landscape", "portrait"] as v (v)}<option value={v}
-              >{option("settings.orientation", v)}</option
-            >{/each}
+          {#each ["landscape", "portrait"] as v (v)}<option value={v}>
+              {option("settings.orientation", v)}
+            </option>{/each}
         </select>
       </div>
     </fieldset>
@@ -399,9 +401,9 @@
           disabled={!form.clock.enabled}
           aria-invalid={!!errors["clock.sizePercent"]}
         />
-        {#if fieldError("clock.sizePercent")}<span class="error" role="alert"
-            >{fieldError("clock.sizePercent")}</span
-          >{/if}
+        {#if fieldError("clock.sizePercent")}<span class="error" role="alert">
+            {fieldError("clock.sizePercent")}
+          </span>{/if}
       </div>
       <div class="field">
         <label for="s-clock-format">{t("settings.clockFormat")}</label>
@@ -434,16 +436,19 @@
         </label>
         <!-- Shipped with the frame's place data; plain links, nothing is loaded from there. The full source note
              is in the licence menu. -->
-        <span class="hint" id="s-caption-attribution"
-          >{t("settings.placeAttribution")} (<a
+        <span class="hint" id="s-caption-attribution">
+          {t("settings.placeAttribution")} (<a
             href="https://www.geonames.org/"
             target="_blank"
-            rel="noreferrer">geonames.org</a
-          >),
-          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a
-          >;
-          {t("settings.placeChanges")}</span
-        >
+            rel="noreferrer"
+          >
+            geonames.org
+          </a>),
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
+            CC BY 4.0
+          </a>;
+          {t("settings.placeChanges")}
+        </span>
       </div>
       <div class="field">
         <label for="s-caption-pos">{t("settings.captionPosition")}</label>
@@ -456,9 +461,9 @@
             <option value={v}>{option("settings.corner", v)}</option>
           {/each}
         </select>
-        {#if fieldError("caption.position")}<span class="error" role="alert"
-            >{fieldError("caption.position")}</span
-          >{/if}
+        {#if fieldError("caption.position")}<span class="error" role="alert">
+            {fieldError("caption.position")}
+          </span>{/if}
       </div>
     </fieldset>
 
@@ -467,9 +472,9 @@
       {#if display}
         <div class="display-state">
           <span aria-live="polite">{displayText}</span>
-          <button type="button" onclick={switchDisplay} disabled={!display.available || switching}
-            >{display.on ? t("display.turnOff") : t("display.turnOn")}</button
-          >
+          <button type="button" onclick={switchDisplay} disabled={!display.available || switching}>
+            {display.on ? t("display.turnOff") : t("display.turnOn")}
+          </button>
         </div>
         {#if !display.available}<p class="hint">{t("display.notAvailable")}</p>{/if}
         <div class="field">
@@ -486,11 +491,11 @@
               oninput={(e) => (dragged = e.currentTarget.valueAsNumber)}
               onchange={(e) => void setBrightness(e.currentTarget.valueAsNumber)}
             />
-            <span id="s-brightness-now-state" aria-live="polite"
-              >{dragged ?? display.brightness.level} %{display.brightness.dimmed
+            <span id="s-brightness-now-state" aria-live="polite">
+              {dragged ?? display.brightness.level} %{display.brightness.dimmed
                 ? ` · ${t("display.dimmed")}`
-                : ""}</span
-            >
+                : ""}
+            </span>
           </div>
         </div>
       {/if}
@@ -503,9 +508,9 @@
         />
         <span>{t("settings.displaySchedule")}</span>
       </label>
-      {#if fieldError("displaySchedule.enabled")}<span class="error" role="alert"
-          >{fieldError("displaySchedule.enabled")}</span
-        >{/if}
+      {#if fieldError("displaySchedule.enabled")}<span class="error" role="alert">
+          {fieldError("displaySchedule.enabled")}
+        </span>{/if}
       <div class="times">
         {#each scheduleTimes as [day, edge] (day + edge)}
           {@const path = `displaySchedule.${day}.${edge}`}
@@ -553,9 +558,9 @@
           aria-invalid={!!errors["displaySchedule.dimLevel"]}
           aria-describedby="s-dim-hint"
         />
-        {#if fieldError("displaySchedule.dimLevel")}<span class="error" role="alert"
-            >{fieldError("displaySchedule.dimLevel")}</span
-          >{/if}
+        {#if fieldError("displaySchedule.dimLevel")}<span class="error" role="alert">
+            {fieldError("displaySchedule.dimLevel")}
+          </span>{/if}
       </div>
       <span class="hint" id="s-dim-hint">{dimHint}</span>
       <div class="field">
@@ -569,9 +574,9 @@
           aria-describedby="s-wake-hint"
         />
         <span class="hint" id="s-wake-hint">{t("settings.wakeMinutesHint")}</span>
-        {#if fieldError("displaySchedule.wakeMinutes")}<span class="error" role="alert"
-            >{fieldError("displaySchedule.wakeMinutes")}</span
-          >{/if}
+        {#if fieldError("displaySchedule.wakeMinutes")}<span class="error" role="alert">
+            {fieldError("displaySchedule.wakeMinutes")}
+          </span>{/if}
       </div>
     </fieldset>
 
@@ -586,18 +591,18 @@
           aria-describedby="s-brightness-hint"
         >
           <option value="system">{option("settings.brightnessMode", "system")}</option>
-          <option value="manual" disabled={!brightnessAvailable}
-            >{option("settings.brightnessMode", "manual")}</option
-          >
+          <option value="manual" disabled={!brightnessAvailable}>
+            {option("settings.brightnessMode", "manual")}
+          </option>
           {#if autoSupported || saved?.brightness.mode === "auto"}
-            <option value="auto" disabled={!brightnessAvailable || !autoSupported}
-              >{option("settings.brightnessMode", "auto")}</option
-            >
+            <option value="auto" disabled={!brightnessAvailable || !autoSupported}>
+              {option("settings.brightnessMode", "auto")}
+            </option>
           {/if}
         </select>
-        {#if fieldError("brightness.mode")}<span class="error" role="alert"
-            >{fieldError("brightness.mode")}</span
-          >{/if}
+        {#if fieldError("brightness.mode")}<span class="error" role="alert">
+            {fieldError("brightness.mode")}
+          </span>{/if}
       </div>
       <div class="field">
         <label for="s-brightness-level">{t("settings.brightnessLevel")}</label>
@@ -609,9 +614,9 @@
           disabled={form.brightness.mode !== "manual"}
           aria-invalid={!!errors["brightness.level"]}
         />
-        {#if fieldError("brightness.level")}<span class="error" role="alert"
-            >{fieldError("brightness.level")}</span
-          >{/if}
+        {#if fieldError("brightness.level")}<span class="error" role="alert">
+            {fieldError("brightness.level")}
+          </span>{/if}
       </div>
       <span class="hint" id="s-brightness-hint">{t("settings.brightnessHint")}</span>
       {#if display && !brightnessAvailable}<p class="hint">{t("brightness.notAvailable")}</p>{/if}
@@ -633,8 +638,9 @@
       <div class="field">
         <label for="s-language">{t("settings.language")}</label>
         <select id="s-language" bind:value={form.language}>
-          {#each ["auto", "de", "en"] as v (v)}<option value={v}>{option("settings.language", v)}</option
-            >{/each}
+          {#each ["auto", "de", "en"] as v (v)}<option value={v}>
+              {option("settings.language", v)}
+            </option>{/each}
         </select>
       </div>
       <div class="field">
@@ -646,8 +652,9 @@
           aria-invalid={!!errors.cacheBudgetMb}
         />
         <span class="hint">{t("settings.cacheBudgetHint")}</span>
-        {#if fieldError("cacheBudgetMb")}<span class="error" role="alert">{fieldError("cacheBudgetMb")}</span
-          >{/if}
+        {#if fieldError("cacheBudgetMb")}<span class="error" role="alert">
+            {fieldError("cacheBudgetMb")}
+          </span>{/if}
       </div>
       <p class="hint muted">{t("settings.localOnlyHint")}</p>
     </fieldset>
@@ -695,16 +702,19 @@
               type="button"
               onclick={checkUpdate}
               disabled={updateBusy || update.phase === "checking" || update.phase === "downloading"}
-              >{t("update.check")}</button
             >
+              {t("update.check")}
+            </button>
             {#if update.phase === "ready"}
               <button
                 type="button"
                 class="primary"
                 onclick={installUpdate}
                 disabled={updateBusy || !update.installAllowed}
-                aria-describedby="s-install-hint">{t("update.install")}</button
+                aria-describedby="s-install-hint"
               >
+                {t("update.install")}
+              </button>
             {/if}
           </div>
           {#if update.phase === "ready"}
@@ -735,9 +745,9 @@
       {#if dirty}
         <button type="button" onclick={discard} disabled={status === "saving"}>{t("common.discard")}</button>
       {/if}
-      <button type="submit" class="primary" disabled={!dirty || status === "saving"}
-        >{t("common.save")}</button
-      >
+      <button type="submit" class="primary" disabled={!dirty || status === "saving"}>
+        {t("common.save")}
+      </button>
     </div>
   </form>
 {:else if !view.text}

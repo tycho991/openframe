@@ -21,9 +21,9 @@
     <p>{t("pair.pairedAs", { name: client.name })}</p>
     <div class="actions">
       <button type="button" onclick={() => (renaming = true)}>{t("devices.rename")}</button>
-      <button type="button" class="primary" onclick={() => (session.pairedAs = null)}
-        >{t("common.close")}</button
-      >
+      <button type="button" class="primary" onclick={() => (session.pairedAs = null)}>
+        {t("common.close")}
+      </button>
     </div>
   {/if}
 </section>
