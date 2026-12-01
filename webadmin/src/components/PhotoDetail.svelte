@@ -208,18 +208,18 @@
           aria-invalid={!!commentError}
           aria-describedby="p-comment-count p-comment-hint"></textarea>
         <div class="comment-row">
-          <span id="p-comment-count" class="hint" class:over={commentUsed > MAX_COMMENT_LENGTH}
-            >{t("photos.commentCount", { count: commentUsed, max: MAX_COMMENT_LENGTH })}</span
-          >
+          <span id="p-comment-count" class="hint" class:over={commentUsed > MAX_COMMENT_LENGTH}>
+            {t("photos.commentCount", { count: commentUsed, max: MAX_COMMENT_LENGTH })}
+          </span>
           {#if commentStatus === "saved"}<span role="status" class="saved">{t("common.saved")}</span>{/if}
           {#if commentChanged}
-            <button type="button" onclick={discardComment} disabled={commentStatus === "saving"}
-              >{t("common.discard")}</button
-            >
+            <button type="button" onclick={discardComment} disabled={commentStatus === "saving"}>
+              {t("common.discard")}
+            </button>
           {/if}
-          <button type="submit" disabled={!commentChanged || commentStatus === "saving"}
-            >{t("photos.commentSave")}</button
-          >
+          <button type="submit" disabled={!commentChanged || commentStatus === "saving"}>
+            {t("photos.commentSave")}
+          </button>
         </div>
         <span id="p-comment-hint" class="hint">{t("photos.commentHint")}</span>
         {#if commentError}<span class="error" role="alert">{commentError}</span>{/if}
@@ -232,12 +232,14 @@
             type="button"
             bind:this={chooseButton}
             disabled={!screen || !settings}
-            onclick={() => (editing = true)}>{t("section.choose")}</button
+            onclick={() => (editing = true)}
           >
+            {t("section.choose")}
+          </button>
         {/if}
-        <button type="button" onclick={() => ontogglehidden(photo)}
-          >{photo.hidden ? t("photos.show") : t("photos.hide")}</button
-        >
+        <button type="button" onclick={() => ontogglehidden(photo)}>
+          {photo.hidden ? t("photos.show") : t("photos.hide")}
+        </button>
         {#if photo.source !== "local"}
           <span class="muted">{t("photos.noDeleteRemote")}</span>
         {:else}

@@ -70,18 +70,18 @@
               {/if}
             </span>
             {#if !entry.damaged}
-              <button type="button" disabled={busy} onclick={() => restore([entry.id])}
-                >{t("trash.restore")}</button
-              >
+              <button type="button" disabled={busy} onclick={() => restore([entry.id])}>
+                {t("trash.restore")}
+              </button>
             {/if}
           </li>
         {/each}
       </ul>
       {#if restorable.length > 1}
         <p class="all">
-          <button type="button" class="primary" disabled={busy} onclick={() => restore(restorable)}
-            >{t("trash.restoreAll")}</button
-          >
+          <button type="button" class="primary" disabled={busy} onclick={() => restore(restorable)}>
+            {t("trash.restoreAll")}
+          </button>
         </p>
       {/if}
     {/if}

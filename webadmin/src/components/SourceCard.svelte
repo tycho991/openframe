@@ -197,11 +197,9 @@
   <div class="head">
     <h2 id="{prefix}-name">{source.settings.name}</h2>
     <!-- A kind from a newer frame shows as itself. -->
-    <span class="muted"
-      >{(kindKeys as Record<string, Key | undefined>)[source.kind]
-        ? t(kindKeys[source.kind])
-        : source.kind}</span
-    >
+    <span class="muted">
+      {(kindKeys as Record<string, Key | undefined>)[source.kind] ? t(kindKeys[source.kind]) : source.kind}
+    </span>
   </div>
   <p class="muted">
     {source.user
@@ -215,8 +213,9 @@
     <p class="error" role="alert">
       {statusText}
       {#if status.daily}<span class="detail">{t("sources.rejectedRetry")}</span>{/if}
-      {#if status.detail}<span class="detail">{t("sources.errorDetail", { detail: status.detail })}</span
-        >{/if}
+      {#if status.detail}<span class="detail">
+          {t("sources.errorDetail", { detail: status.detail })}
+        </span>{/if}
     </p>
   {:else}
     <p role="status" class:muted={source.status.ok === null && !source.status.syncing}>
@@ -230,8 +229,10 @@
     <button
       type="button"
       onclick={syncNow}
-      disabled={source.status.syncing || source.status.waiting || needsFolder}>{t("sources.sync")}</button
+      disabled={source.status.syncing || source.status.waiting || needsFolder}
     >
+      {t("sources.sync")}
+    </button>
     <button type="button" class="danger" onclick={() => (confirmRemove = true)}>{t("sources.remove")}</button>
   </div>
 
@@ -254,9 +255,9 @@
         <span>{t("sources.enabled")}</span>
       </label>
       <div class="field">
-        <label for="{prefix}-folder"
-          >{source.kind === "nextcloud-share" ? t("sources.folderShare") : t("sources.folder")}</label
-        >
+        <label for="{prefix}-folder">
+          {source.kind === "nextcloud-share" ? t("sources.folderShare") : t("sources.folder")}
+        </label>
         <input
           id="{prefix}-folder"
           type="text"
@@ -265,9 +266,9 @@
           bind:value={form.folder}
           aria-invalid={!!errors["folder"]}
         />
-        <span class="hint"
-          >{source.kind === "nextcloud-share" ? t("sources.folderHintShare") : t("sources.folderHint")}</span
-        >
+        <span class="hint">
+          {source.kind === "nextcloud-share" ? t("sources.folderHintShare") : t("sources.folderHint")}
+        </span>
         {#if fieldError("folder")}<span class="error" role="alert">{fieldError("folder")}</span>{/if}
         {#if widen?.fields.includes("folder")}{@render widenNote()}{/if}
       </div>
@@ -289,9 +290,9 @@
           bind:value={form.intervalMinutes}
           aria-invalid={!!errors["intervalMinutes"]}
         />
-        {#if fieldError("intervalMinutes")}<span class="error" role="alert"
-            >{fieldError("intervalMinutes")}</span
-          >{/if}
+        {#if fieldError("intervalMinutes")}<span class="error" role="alert">
+            {fieldError("intervalMinutes")}
+          </span>{/if}
       </div>
       <div class="field">
         <label for="{prefix}-budget">{t("sources.budget")}</label>
@@ -303,9 +304,9 @@
           aria-invalid={!!errors["originalsBudgetMb"]}
         />
         <span class="hint">{t("sources.budgetHint")}</span>
-        {#if fieldError("originalsBudgetMb")}<span class="error" role="alert"
-            >{fieldError("originalsBudgetMb")}</span
-          >{/if}
+        {#if fieldError("originalsBudgetMb")}<span class="error" role="alert">
+            {fieldError("originalsBudgetMb")}
+          </span>{/if}
       </div>
       <div class="actions">
         {#if saved}<span role="status" class="saved">{t("common.saved")}</span>{/if}
@@ -328,12 +329,12 @@
       <button type="button" onclick={confirmAccount}>{t("sources.widenConfirm")}</button>
     {/if}
     {#if confirmError}
-      <span class="error"
-        >{confirmError.text}
-        {#if confirmError.detail}<span class="detail"
-            >{t("sources.errorDetail", { detail: confirmError.detail })}</span
-          >{/if}</span
-      >
+      <span class="error">
+        {confirmError.text}
+        {#if confirmError.detail}<span class="detail">
+            {t("sources.errorDetail", { detail: confirmError.detail })}
+          </span>{/if}
+      </span>
     {/if}
   </div>
 {/snippet}

@@ -132,9 +132,9 @@
           </div>
           <div class="buttons">
             <button type="button" onclick={() => (renaming = client.id)}>{t("devices.rename")}</button>
-            <button type="button" class="danger" onclick={() => (confirm = client)}
-              >{t("devices.remove")}</button
-            >
+            <button type="button" class="danger" onclick={() => (confirm = client)}>
+              {t("devices.remove")}
+            </button>
           </div>
         {/if}
       </li>

@@ -177,9 +177,9 @@
           {#if item.error}
             <span class="error" role="alert">{item.error}</span>
             {#if item.retryable}
-              <button type="button" class="retry" disabled={running} onclick={() => uploads.retry(item)}
-                >{t("upload.retry")}</button
-              >
+              <button type="button" class="retry" disabled={running} onclick={() => uploads.retry(item)}>
+                {t("upload.retry")}
+              </button>
             {/if}
           {:else}
             <progress max="1" value={item.progress} aria-label={item.file.name}></progress>
@@ -194,15 +194,17 @@
     </p>{/if}
 
   <div class="actions">
-    <button type="button" onclick={cancelOrClose}
-      >{uploads.finished && !uploads.waiting ? t("upload.done") : t("common.cancel")}</button
-    >
+    <button type="button" onclick={cancelOrClose}>
+      {uploads.finished && !uploads.waiting ? t("upload.done") : t("common.cancel")}
+    </button>
     <button
       type="button"
       class="primary"
       onclick={start}
-      disabled={running || nameMissing || !uploads.waiting}>{t("upload.start")}</button
+      disabled={running || nameMissing || !uploads.waiting}
     >
+      {t("upload.start")}
+    </button>
   </div>
 </dialog>
 
