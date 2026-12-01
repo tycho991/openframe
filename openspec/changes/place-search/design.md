@@ -110,6 +110,13 @@ PlaceResult: { name: string, region: string|null, country: string|null,
 Validation: `q` is trimmed. Fewer than 2 or more than 100 characters, a missing `q`, or a `limit` outside 1 to 20 give
 400 `bad_request`, like the photo list's parameters. Coordinates are the data's 1/10,000°.
 
+The limits are constants of `PlaceIndex` and appear in the contract: `q` with `minLength: 2` and `maxLength: 100` (the
+frame counts after trimming, so ` k ` passes the schema and still gives 400), `limit` with `minimum: 1`, `maximum: 20`
+and `default: 10`. They also go into the shared fixture `api/fixtures/limits.json` as `places.query`
+(`minLength`/`maxLength`) and `places.limit` (`min`/`max`), where `LimitsFixtureTest` compares each value with its
+constant and with the contract, as for the other limits (spec `web-admin` › Limits shared with the frame). The web UI
+of `sun-dimming` takes the shortest query from there.
+
 The route asks `PlaceIndex` on the HTTP worker thread. The first search may load the base (see Risks).
 
 ### 5. Rebuilt data and licence text

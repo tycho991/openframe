@@ -2,9 +2,9 @@
 
 ## 1. Contract (first, `api/openapi.yaml` before the code)
 
-- [ ] 1.1 Add `GET /places` with `q` (required, string) and `limit` (integer 1 to 20, default 10), security `bearer`,
-  responses 200 `PlaceList`, 400 `BadRequest`, 401; schemas `PlaceList` and `PlaceResult` (design decision 4). Verify:
-  `npm run lint` in `webadmin/` (Redocly) is green.
+- [ ] 1.1 Add `GET /places` with `q` (required, string, `minLength: 2`, `maxLength: 100`) and `limit` (integer,
+  `minimum: 1`, `maximum: 20`, `default: 10`), security `bearer`, responses 200 `PlaceList`, 400 `BadRequest`, 401;
+  schemas `PlaceList` and `PlaceResult` (design decision 4). Verify: `npm run lint` in `webadmin/` (Redocly) is green.
 - [ ] 1.2 Run `npm run gen:api` in `webadmin/`. Verify: `npm run typecheck` is green, and the diff of
   `src/lib/api/schema.d.ts` holds only the new path and schemas.
 
@@ -43,7 +43,10 @@
   short, › Limit too large, › Without token), a valid search in German and in English, and a search on a frame
   without network (`place-search` › Search by name › Frame without network, by the fake platform reporting no
   network); `RouteAccessTest` is green with the new path.
-- [ ] 4.2 README: the "Privacy" section names the place search next to the place names as offline, and the API
+- [ ] 4.2 The query length and `limit` range as `PlaceIndex` constants, used by the route, and as `places.query` and
+  `places.limit` in `api/fixtures/limits.json` (design decision 4). Verify: `LimitsFixtureTest` compares both entries
+  with the constants and with the contract's `minLength`, `maxLength`, `minimum` and `maximum`, and is green.
+- [ ] 4.3 README: the "Privacy" section names the place search next to the place names as offline, and the API
   overview (if it lists routes) gets `/places`. Verify: the text reads correctly in the diff.
 
 ## 5. Checks
