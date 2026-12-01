@@ -16,5 +16,7 @@
   "album.level": { "maxLength": 64 },
   "album.path": { "maxLength": 255 },
   "device.name": { "maxLength": 64 },
-  "pairing.code": { "length": 6 }
+  "pairing.code": { "length": 6 },
+  "places.query": { "minLength": 2, "maxLength": 100 },
+  "places.limit": { "min": 1, "max": 20 }
 }

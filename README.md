@@ -202,19 +202,23 @@ and they stay when the file is replaced at the same path.
 
 The place comes from the GPS position in the photo's EXIF data. The frame names the nearest place within 50 km as
 "place, country", in the frame's language (German names from a German name pack, otherwise the dataset's own names).
-**No place lookup leaves the frame**: the places (the GeoNames dataset `cities500`, about 237,000 places) ship in the
-APK under `core/src/main/resources/places/`, about 2.7 MB. Photos that were on the frame before this version get their
-position once, in the background.
+**No place lookup leaves the frame**: the places (the GeoNames dataset `cities500`, about 238,000 places, with their
+first-level region and a population class) ship in the APK under `core/src/main/resources/places/`, about 3.7 MB.
+Photos that were on the frame before this version get their position once, in the background.
+
+The same data answers the place search, `GET /api/v1/places?q=…` (token required), also offline: places whose name
+starts with the query, ignoring case, accents and punctuation, in the dataset's own name and in the frame's language,
+with region and country, exact names first and then the larger places.
 
 Place names: [GeoNames](https://www.geonames.org/), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data is changed: converted into a compact format,
-positions rounded to 1/10,000 degree, and one German name chosen per place. The admin interface shows the attribution
+positions rounded to 1/10,000 degree, and one German name chosen per place and per region. The admin interface shows the attribution
 next to the place setting; `SOURCE.txt` next to the data, and the same note under "Licences" in the web UI, names the
 dumps it was built from and the changes. The data is regenerated on purpose, not on every build:
 
 ```bash
 # Dumps from https://download.geonames.org/export/dump/, into a folder outside the repository
-python3 scripts/build-places.py cities500.zip alternateNamesV2.zip core/src/main/resources/places
+python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesASCII.txt core/src/main/resources/places
 ```
 
 ## Photos from other sources
@@ -379,8 +383,8 @@ Read this before you install it.
 
 openframe has no telemetry and no account of its own. The frame connects only to the sources you configure (your
 Nextcloud server) and, for updates, to GitHub (see "Updates"; switch `autoUpdateCheck` off to stop it, "local only"
-does not); place names are looked up offline in data shipped with the app. The web UI loads nothing from outside the
-frame.
+does not); place names and the place search are looked up offline in data shipped with the app. The web UI loads
+nothing from outside the frame.
 
 ## Licence
 
