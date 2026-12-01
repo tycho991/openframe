@@ -43,6 +43,8 @@ tags:
     description: Photos, upload and image sizes.
   - name: albums
     description: Albums from folders.
+  - name: places
+    description: Offline search of the places shipped with the frame.
   - name: state
     description: Versions for detecting changes.
   - name: diagnostics
@@ -677,6 +679,38 @@ paths:
         "408": { $ref: "#/components/responses/RequestTimeout" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
+        "421": { $ref: "#/components/responses/MisdirectedHost" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /places:
+    get:
+      tags: [places]
+      operationId: searchPlaces
+      summary: Places whose name starts with the query, offline.
+      description: |
+        Searches the GeoNames places of `cities500` shipped with the frame; no request leaves the frame. A place
+        matches when its own name or its name in the frame's language starts with `q`; case, accents, punctuation
+        and repeated spaces do not matter. Places whose name equals the query come first, then larger places.
+        Names, regions and countries are in the frame's language where the frame has them. `q` is trimmed first;
+        fewer than 2 or more than 100 characters after that give 400 `bad_request`.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Start of the place name.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: limit
+          in: query
+          description: Most results to answer.
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: The matching places, best first; empty when none matches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaceList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
         "500": { $ref: "#/components/responses/InternalError" }
 
@@ -2046,6 +2080,35 @@ components:
       properties:
         name: { type: string, description: "Folder path of the album." }
         hidden: { type: boolean }
+
+    PlaceList:
+      type: object
+      additionalProperties: false
+      required: [places]
+      properties:
+        places:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/PlaceResult" }
+
+    PlaceResult:
+      type: object
+      additionalProperties: false
+      required: [name, region, country, countryCode, latitude, longitude]
+      properties:
+        name: { type: string, minLength: 1, description: "Name of the place in the frame's language, else GeoNames' own name." }
+        region:
+          type: [string, "null"]
+          description: First-level region (GeoNames `admin1`) in the frame's language where the frame has it; `null` without one.
+        country:
+          type: [string, "null"]
+          description: Country in the frame's language; `null` for a place without a country or one the frame cannot name.
+        countryCode:
+          type: [string, "null"]
+          pattern: "^[A-Z]{2}$"
+          description: ISO 3166 alpha-2 code; `null` without a country.
+        latitude: { type: number, minimum: -90, maximum: 90, description: "Degrees, to 1/10,000." }
+        longitude: { type: number, minimum: -180, maximum: 180, description: "Degrees, to 1/10,000." }
 
     State:
       type: object

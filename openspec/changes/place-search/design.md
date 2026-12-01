@@ -44,7 +44,7 @@ See proposal.md for the motivation. What is already in place shapes the approach
 
 ```
 regionCount  u16      R
-regions      R x (u16 byte length, UTF-8)   GeoNames' ASCII name of each admin1 region, sorted by "CC.code"
+regions      R x (u16 byte length, UTF-8)   GeoNames' name of each admin1 region, sorted by "CC.code"
 region       N x u16  index into regions, 0xFFFF without a region
 population   N x u8   class: 0 for unknown or 0, else min(255, 1 + floor(16 * log10(population)))
 searchOrder  N x i32  place indices sorted by folded name, then by population class descending, then by index
@@ -53,7 +53,8 @@ searchOrder  N x i32  place indices sorted by folded name, then by population cl
 A name pack v2 adds the region names of its language (`regionNames: R' x (u16 region index, u16 length, UTF-8)`,
 only where they differ) and its own `searchOrder` over its entries (sorted by folded name as above).
 
-The script reads a third dump, `admin1CodesASCII.txt`, for region names and their GeoNames IDs. It takes the regions'
+The script reads a third dump, `admin1CodesASCII.txt`, for region names and their GeoNames IDs. It takes the `name`
+column, which keeps accents (`Île-de-France`), not the ASCII column. It takes the regions'
 names in a language from `alternateNamesV2.txt` with the same rule as for places.
 
 - *Alternative:* a separate `search.bin`. It would duplicate the dataset ID check and the loading, and the base is
@@ -68,11 +69,12 @@ does not matter for a search list.
 
 Both sides fold a name the same way:
 
-1. Unicode NFD, then remove combining marks (category Mn).
-2. Map the letters that NFD does not take apart: `ß`→`ss`, `æ`→`ae`, `œ`→`oe`, `ø`→`o`, `ł`→`l`, `đ`→`d`, `ð`→`d`,
+1. Lowercase with the root locale, first, so that the map of step 3 also catches capitals such as `Ł`.
+2. Unicode NFD, then remove combining marks (category Mn).
+3. Map the letters that NFD does not take apart: `ß`→`ss`, `æ`→`ae`, `œ`→`oe`, `ø`→`o`, `ł`→`l`, `đ`→`d`, `ð`→`d`,
    `þ`→`th`, `ı`→`i`.
-3. Lowercase with the root locale.
-4. Turn every character that is not a letter or digit into a space, collapse runs of spaces, trim.
+4. Turn every character that is not a letter (category L*) or decimal digit (Nd) into a space, collapse runs of
+   spaces, trim. Both sides test the category, since Python's `isalnum` also counts characters such as `²`.
 
 Compare the folded strings by UTF-16 code units (Kotlin's `String.compareTo`). In Python, sort by
 `s.encode("utf-16-be")`, which gives the same order.

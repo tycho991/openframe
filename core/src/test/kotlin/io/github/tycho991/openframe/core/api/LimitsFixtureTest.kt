@@ -3,6 +3,7 @@ package io.github.tycho991.openframe.core.api
 import io.github.tycho991.openframe.core.auth.PairingManager
 import io.github.tycho991.openframe.core.library.Comments
 import io.github.tycho991.openframe.core.library.PhotoLibrary
+import io.github.tycho991.openframe.core.places.PlaceIndex
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
 import io.github.tycho991.openframe.core.settings.Settings
@@ -17,7 +18,7 @@ import java.io.File
 /**
  * `api/fixtures/limits.json` is the web UI's copy of the frame's limits (spec web-admin, "Limits shared with the
  * frame"; design decision 15 of `webadmin-robustness`). Each value must equal the Kotlin constant and, where the
- * contract states the limit, the contract's `minimum`, `maximum` or `maxLength`.
+ * contract states the limit, the contract's `minimum`, `maximum`, `minLength` or `maxLength`.
  */
 class LimitsFixtureTest {
     private val fixture: JsonNode =
@@ -32,10 +33,24 @@ class LimitsFixtureTest {
         vararg path: String,
     ): JsonNode = path.fold(schema(schemaName)) { node, key -> node.path("properties").path(key) }
 
+    /** The schema of the query parameter [name] of `GET` [path]. */
+    private fun queryParameter(
+        path: String,
+        name: String,
+    ): JsonNode =
+        contract
+            .path("paths")
+            .path(path)
+            .path("get")
+            .path("parameters")
+            .first { it.path("in").asString() == "query" && it.path("name").asString() == name }
+            .path("schema")
+
     /** A limit: its Kotlin value, and the contract nodes that must state the same. */
     private class Limit(
         val min: Int? = null,
         val max: Int? = null,
+        val minLength: Int? = null,
         val maxLength: Int? = null,
         val length: Int? = null,
         val contract: List<JsonNode> = emptyList(),
@@ -71,6 +86,13 @@ class LimitsFixtureTest {
                     contract = listOf(property("PairingRequest", "deviceName"), property("ClientUpdate", "name")),
                 ),
             "pairing.code" to Limit(length = PairingManager.CODE_LENGTH),
+            "places.query" to
+                Limit(
+                    minLength = PlaceIndex.QUERY_LENGTH.first,
+                    maxLength = PlaceIndex.QUERY_LENGTH.last,
+                    contract = listOf(queryParameter("/places", "q")),
+                ),
+            "places.limit" to range(PlaceIndex.LIMIT, queryParameter("/places", "limit")),
         )
     }
 
@@ -94,11 +116,13 @@ class LimitsFixtureTest {
             fun value(key: String): Int? = entry.path(key).takeIf { it.isNumber }?.asInt()
             assertEquals(limit.min, value("min"), "$name: min")
             assertEquals(limit.max, value("max"), "$name: max")
+            assertEquals(limit.minLength, value("minLength"), "$name: minLength")
             assertEquals(limit.maxLength, value("maxLength"), "$name: maxLength")
             assertEquals(limit.length, value("length"), "$name: length")
             for (node in limit.contract) {
                 if (limit.min != null) assertEquals(limit.min, node.path("minimum").asInt(), "$name: contract minimum")
                 if (limit.max != null) assertEquals(limit.max, node.path("maximum").asInt(), "$name: contract maximum")
+                if (limit.minLength != null) assertEquals(limit.minLength, node.path("minLength").asInt(), "$name: contract minLength")
                 if (limit.maxLength != null) assertEquals(limit.maxLength, node.path("maxLength").asInt(), "$name: contract maxLength")
             }
         }

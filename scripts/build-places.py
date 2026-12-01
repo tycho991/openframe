@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Builds the offline place data under core/src/main/resources/places from the GeoNames dumps.
-# Usage: python3 scripts/build-places.py <cities500.zip> <alternateNamesV2.zip> <target folder>
+# Usage: python3 scripts/build-places.py <cities500.zip> <alternateNamesV2.zip> <admin1CodesASCII.txt> <target folder>
 #
 # The dumps come from https://download.geonames.org/export/dump/ (CC BY 4.0). Run this on purpose when the data
 # should be refreshed, not on every build; the output is committed. Running it twice on the same dumps gives
@@ -11,7 +11,7 @@
 #
 # base.bin, every place of cities500:
 #   magic        4 bytes  "OFPB"
-#   version      u16      1
+#   version      u16      2
 #   datasetId    8 bytes  first 8 bytes of the SHA-256 of everything after the header
 #   placeCount   i32      N
 #   countryCount u16      C (at most 256)
@@ -24,26 +24,67 @@
 #   nameOffset   N x i32  start of the name in the pool; a name ends where the next one starts
 #   poolSize     i32
 #   pool         poolSize bytes  UTF-8 names (GeoNames' own `name` field) in place order
+#   regionCount  u16      R
+#   regions      R x (u16 byte length, UTF-8)  GeoNames' name of each first-level region (admin1), sorted by "CC.code"
+#   region       N x u16  index into regions, 0xFFFF without a region
+#   population   N x u8   class: 0 for an unknown or zero population, else min(255, 1 + floor(16 * log10(population)))
+#   searchOrder  N x i32  place indices sorted by folded name, then population class descending, then index
 # Places are sorted by cell, then by GeoNames ID.
 #
 # names-<language>.bin, one name pack:
 #   magic        4 bytes  "OFPN"
-#   version      u16      1
+#   version      u16      2
 #   datasetId    8 bytes  the datasetId of the base it belongs to
 #   language     2 bytes  ISO 639-1 code
 #   count        i32      M
 #   entries      M x (i32 place index, u16 byte length, UTF-8 name), sorted by place index
-# A pack holds a name only where it differs from the base name. Per place it takes the name of that language
-# that is marked preferred first, then one that is not a short name, then the lowest alternate name ID; historic
-# and colloquial names are skipped.
+#   regionCount  u16      R'
+#   regionNames  R' x (u16 region index, u16 byte length, UTF-8 name), sorted by region index
+#   searchOrder  M x i32  entry positions sorted by folded name, then population class descending, then place index
+# A pack holds a name only where it differs from the base name, for places and for regions alike. Per place or
+# region it takes the name of that language that is marked preferred first, then one that is not a short name, then
+# the lowest alternate name ID; historic and colloquial names are skipped.
+#
+# Folding (the same rule as PlaceIndex.fold, checked against FOLD_CASES at the end of a run): lowercase, NFD, drop
+# combining marks (Mn), replace the letters NFD does not take apart (LETTERS), turn every character that is not a
+# letter (L*) or decimal digit (Nd) into a space, collapse runs of spaces and trim. Folded names are compared by
+# UTF-16 code units, as Kotlin's String.compareTo does.
 #
 # SOURCE.txt: the dump dates, the dataset ID, the attribution, the licence and the changes made to the data. When the
 # target is core/src/main/resources/places, the same text also goes to webadmin/public/licenses/GeoNames.txt, which
 # the licence menu of the web UI links; a trial run into another folder leaves the repository alone.
-import gzip, hashlib, io, os, struct, sys, zipfile
+import datetime, gzip, hashlib, io, math, os, struct, sys, unicodedata, zipfile
 
 LANGUAGES = ["de"]
 CELLS = 180 * 360
+NO_REGION = 0xFFFF
+LETTERS = {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"}
+FOLD_CASES = [
+    ("São Paulo", "sao paulo"),
+    ("Łódź", "lodz"),
+    ("Straße", "strasse"),
+    ("Saint-Étienne", "saint etienne"),
+    ("  Frankfurt (Oder) ", "frankfurt oder"),
+    ("Ærøskøbing", "aeroskobing"),
+    ("ISTANBUL", "istanbul"),
+]
+
+
+def fold(name):
+    s = unicodedata.normalize("NFD", name.lower())
+    s = "".join(LETTERS.get(c, c) for c in s if unicodedata.category(c) != "Mn")
+    s = "".join(c if unicodedata.category(c)[0] == "L" or unicodedata.category(c) == "Nd" else " " for c in s)
+    return " ".join(part for part in s.split(" ") if part)
+
+
+def utf16(s):
+    return s.encode("utf-16-be")
+
+
+def population_class(population):
+    if population <= 0:
+        return 0
+    return min(255, 1 + math.floor(16 * math.log10(population)))
 
 
 def dump_date(z, member):
@@ -67,15 +108,45 @@ def read_places(path):
     with zipfile.ZipFile(path) as z:
         for line in lines(z, "cities500.txt"):
             f = line.rstrip("\n").split("\t")
-            gid, name, lat, lon, country = int(f[0]), f[1], float(f[4]), float(f[5]), f[8]
+            gid, name, lat, lon, country, admin1 = int(f[0]), f[1], float(f[4]), float(f[5]), f[8], f[10]
+            population = int(f[14]) if f[14] else 0
             row, col = cell_of(lat, lon)
-            places.append((row * 360 + col, gid, name, lat, lon, row, col, country))
+            places.append((row * 360 + col, gid, name, lat, lon, row, col, country, admin1, population))
         date = dump_date(z, "cities500.txt")
     places.sort(key=lambda p: (p[0], p[1]))
     return places, date
 
 
-def build_base(places):
+def read_regions(path):
+    """"CC.code" -> (GeoNames name, GeoNames ID) from admin1CodesASCII.txt, and the file's modification date."""
+    regions = {}
+    with open(path, encoding="utf-8", newline="\n") as f:
+        for line in f:
+            r = line.rstrip("\n").split("\t")
+            if len(r) >= 4 and r[0]:
+                regions[r[0]] = (r[1], int(r[3]))
+    date = datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc).strftime("%Y-%m-%d")
+    return regions, date
+
+
+def region_keys(places, regions):
+    """The regions in use, sorted by key, and each place's index into them (NO_REGION without one)."""
+    used = sorted({f"{p[7]}.{p[8]}" for p in places if p[8] and f"{p[7]}.{p[8]}" in regions})
+    if len(used) >= NO_REGION:
+        sys.exit(f"{len(used)} regions do not fit into u16")
+    index = {k: i for i, k in enumerate(used)}
+    return used, [index.get(f"{p[7]}.{p[8]}", NO_REGION) for p in places]
+
+
+def string_table(names):
+    out = []
+    for name in names:
+        b = name.encode("utf-8")
+        out.append(struct.pack(">H", len(b)) + b)
+    return b"".join(out)
+
+
+def build_base(places, regions):
     countries = sorted({p[7] for p in places})
     if len(countries) > 256:
         sys.exit(f"{len(countries)} country codes do not fit into one byte")
@@ -94,6 +165,9 @@ def build_base(places):
     for p in places:
         offsets.append(len(pool))
         pool += p[2].encode("utf-8")
+    keys, region = region_keys(places, regions)
+    population = [population_class(p[9]) for p in places]
+    order = sorted(range(len(places)), key=lambda i: (utf16(fold(places[i][2])), -population[i], i))
     n = len(places)
     body = b"".join([
         struct.pack(">iH", n, len(countries)),
@@ -105,38 +179,55 @@ def build_base(places):
         struct.pack(f">{n}i", *offsets),
         struct.pack(">i", len(pool)),
         bytes(pool),
+        struct.pack(">H", len(keys)),
+        string_table(regions[k][0] for k in keys),
+        struct.pack(f">{n}H", *region),
+        bytes(population),
+        struct.pack(f">{n}i", *order),
     ])
     dataset_id = hashlib.sha256(body).digest()[:8]
-    return b"OFPB" + struct.pack(">H", 1) + dataset_id + body, dataset_id
+    return b"OFPB" + struct.pack(">H", 2) + dataset_id + body, dataset_id, keys, population
 
 
-def read_names(path, places):
-    index_of = {p[1]: i for i, p in enumerate(places)}
+def read_names(path, places, regions, keys):
+    """Per language: the place names and the region names that differ from GeoNames' own, and the dump's date."""
+    place_of = {p[1]: i for i, p in enumerate(places)}
+    region_of = {regions[k][1]: r for r, k in enumerate(keys)}
     best = {lang: {} for lang in LANGUAGES}
+    best_region = {lang: {} for lang in LANGUAGES}
     with zipfile.ZipFile(path) as z:
         for line in lines(z, "alternateNamesV2.txt"):
             f = line.rstrip("\n").split("\t")
-            if f[2] not in best:
+            if f[2] not in best or f[6] == "1" or f[7] == "1":  # isColloquial, isHistoric
                 continue
-            i = index_of.get(int(f[1]))
-            if i is None or f[6] == "1" or f[7] == "1":  # isColloquial, isHistoric
-                continue
+            gid = int(f[1])
             key = (0 if f[4] == "1" else 1, 1 if f[5] == "1" else 0, int(f[0]))
-            current = best[f[2]].get(i)
-            if current is None or key < current[0]:
-                best[f[2]][i] = (key, f[3])
+            for target, i in ((best[f[2]], place_of.get(gid)), (best_region[f[2]], region_of.get(gid))):
+                if i is None:
+                    continue
+                current = target.get(i)
+                if current is None or key < current[0]:
+                    target[i] = (key, f[3])
         date = dump_date(z, "alternateNamesV2.txt")
     packs = {}
-    for lang, names in best.items():
-        packs[lang] = sorted((i, name) for i, (_, name) in names.items() if name != places[i][2])
+    for lang in LANGUAGES:
+        names = sorted((i, name) for i, (_, name) in best[lang].items() if name != places[i][2])
+        region_names = sorted((r, name) for r, (_, name) in best_region[lang].items() if name != regions[keys[r]][0])
+        packs[lang] = (names, region_names)
     return packs, date
 
 
-def build_pack(lang, dataset_id, names):
-    out = [b"OFPN", struct.pack(">H", 1), dataset_id, lang.encode("ascii"), struct.pack(">i", len(names))]
+def build_pack(lang, dataset_id, names, region_names, population):
+    order = sorted(range(len(names)), key=lambda k: (utf16(fold(names[k][1])), -population[names[k][0]], names[k][0]))
+    out = [b"OFPN", struct.pack(">H", 2), dataset_id, lang.encode("ascii"), struct.pack(">i", len(names))]
     for i, name in names:
         b = name.encode("utf-8")
         out.append(struct.pack(">iH", i, len(b)) + b)
+    out.append(struct.pack(">H", len(region_names)))
+    for r, name in region_names:
+        b = name.encode("utf-8")
+        out.append(struct.pack(">HH", r, len(b)) + b)
+    out.append(struct.pack(f">{len(order)}i", *order))
     return b"".join(out)
 
 
@@ -145,27 +236,36 @@ def write_gzip(path, data):
         g.write(data)
 
 
+def check_fold():
+    for name, expected in FOLD_CASES:
+        if fold(name) != expected:
+            sys.exit(f"fold({name!r}) is {fold(name)!r}, expected {expected!r}")
+
+
 def main():
-    if len(sys.argv) != 4:
-        sys.exit("usage: build-places.py <cities500.zip> <alternateNamesV2.zip> <target folder>")
-    cities, alternates, target = sys.argv[1:]
+    if len(sys.argv) != 5:
+        sys.exit("usage: build-places.py <cities500.zip> <alternateNamesV2.zip> <admin1CodesASCII.txt> <target folder>")
+    cities, alternates, admin1, target = sys.argv[1:]
+    check_fold()
     places, cities_date = read_places(cities)
-    base, dataset_id = build_base(places)
-    packs, names_date = read_names(alternates, places)
+    regions, regions_date = read_regions(admin1)
+    base, dataset_id, keys, population = build_base(places, regions)
+    packs, names_date = read_names(alternates, places, regions, keys)
     os.makedirs(target, exist_ok=True)
     write_gzip(os.path.join(target, "base.bin"), base)
-    for lang, names in packs.items():
-        write_gzip(os.path.join(target, f"names-{lang}.bin"), build_pack(lang, dataset_id, names))
+    for lang, (names, region_names) in packs.items():
+        write_gzip(os.path.join(target, f"names-{lang}.bin"), build_pack(lang, dataset_id, names, region_names, population))
+    files = " and ".join(["base.bin"] + [f"names-{lang}.bin" for lang in packs])
     source = (
         "Place names: GeoNames (https://www.geonames.org/), licensed under CC BY 4.0\n"
         "(https://creativecommons.org/licenses/by/4.0/).\n"
         "\n"
-        f"cities500.txt of {cities_date} and alternateNamesV2.txt of {names_date} from\n"
-        "https://download.geonames.org/export/dump/, changed by scripts/build-places.py: converted into\n"
-        f"{' and '.join(['base.bin'] + [f'names-{lang}.bin' for lang in packs])}, only the name, position and country of each place kept,\n"
-        "positions rounded to 1/10,000 degree, and one name per place chosen for each language pack from the\n"
-        "alternate names (preferred names first, historic and colloquial names left out). The names\n"
-        "themselves are not changed.\n"
+        f"cities500.txt of {cities_date}, alternateNamesV2.txt of {names_date} and admin1CodesASCII.txt of\n"
+        f"{regions_date} from https://download.geonames.org/export/dump/, changed by scripts/build-places.py:\n"
+        f"converted into {files}, only the name, position, country, first-level region and a\n"
+        "population class of each place kept, positions rounded to 1/10,000 degree, and one name per place and\n"
+        "region chosen for each language pack from the alternate names (preferred names first, historic and\n"
+        "colloquial names left out). The names themselves are not changed.\n"
         "\n"
         f"Dataset ID: {dataset_id.hex()}\n"
     )
@@ -176,7 +276,9 @@ def main():
     for path in paths:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(source)
-    print(f"{len(places)} places, " + ", ".join(f"{len(n)} names ({lang})" for lang, n in packs.items()))
+    with_region = sum(1 for p in places if p[8] and f"{p[7]}.{p[8]}" in regions)
+    print(f"{len(places)} places, {len(keys)} regions ({with_region} places with a region), "
+          + ", ".join(f"{len(n)} names and {len(r)} region names ({lang})" for lang, (n, r) in packs.items()))
     for name in sorted(os.listdir(target)):
         print(f"  {name}: {os.path.getsize(os.path.join(target, name))} bytes")
 

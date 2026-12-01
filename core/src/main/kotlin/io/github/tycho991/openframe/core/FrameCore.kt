@@ -7,6 +7,7 @@ import io.github.tycho991.openframe.core.api.healthRoutes
 import io.github.tycho991.openframe.core.api.infoRoutes
 import io.github.tycho991.openframe.core.api.libraryRoutes
 import io.github.tycho991.openframe.core.api.pairingRoutes
+import io.github.tycho991.openframe.core.api.placeRoutes
 import io.github.tycho991.openframe.core.api.settingsRoutes
 import io.github.tycho991.openframe.core.api.slideshowRoutes
 import io.github.tycho991.openframe.core.api.sourcesRoutes
@@ -779,6 +780,7 @@ class FrameCore(
         val photos = PhotoDtos(library, settings, signer, places, platform)
         router.libraryRoutes(library, settings, photos, transitions, platform, clock, health::safe) { if (!health.safe) scanForClient() }
         router.trashRoutes(library, photos, clock, health::safe)
+        router.placeRoutes(places, settings, platform)
         router.sourcesRoutes(sources, nextcloud, health::safe)
         router.healthRoutes(::leaveSafeMode)
         router.displayRoutes(display)
