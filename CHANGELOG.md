@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/tycho991/openframe/compare/v0.16.1...v0.16.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update app dependencies ([#129](https://github.com/tycho991/openframe/issues/129)) ([09be2f2](https://github.com/tycho991/openframe/commit/09be2f260da60551817072f6c660b5d0a2e35f4d))
+
 ## [0.16.1](https://github.com/tycho991/openframe/compare/v0.16.0...v0.16.1) (2026-11-29)
 
 
