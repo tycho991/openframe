@@ -356,7 +356,8 @@ class TrashApiTest {
         frame.scan()
         delete("a.jpg")
         val good = trash().items.single().id
-        val damagedId = "1795400000000-0000abcd"
+        // Stamped a minute ago by the real clock: a fixed time would be purged as soon as it is 7 days in the past.
+        val damagedId = "${System.currentTimeMillis() - 60_000}-0000abcd"
         val damaged = File(frame.photos, ".trash/$damagedId").apply { mkdirs() }
         Fixtures.copy("landscape.jpg", File(damaged, "x.jpg"))
         Fixtures.copy("landscape.jpg", File(damaged, "y.jpg"))

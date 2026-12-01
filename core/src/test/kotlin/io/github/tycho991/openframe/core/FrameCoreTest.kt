@@ -445,6 +445,15 @@ class FrameCoreTest {
         }
     }
 
+    /**
+     * Waits until the display controller has taken the schedule enabled by `PATCH /settings`. The controller learns of
+     * it through its own coroutine; a clock moved to the night before then makes it treat the change as made at night,
+     * and it keeps a display that is on lit for the waking minutes.
+     */
+    private fun scheduleApplied(frame: TestFrame) {
+        waitFor(message = "schedule applied") { frame.core.display.state.value.nextChange != null }
+    }
+
     @Test
     fun `The slideshow rests while the schedule has the display off`() {
         // Wednesday afternoon, then the clock moves to the night.
@@ -452,6 +461,7 @@ class FrameCoreTest {
         val power = FakeDisplayPower()
         TestFrame(dir, clock = clock, displayPower = power).use { frame ->
             assertEquals(200, frame.send("PATCH", "/api/v1/settings", """{"displaySchedule":{"enabled":true}}""").statusCode())
+            scheduleApplied(frame)
             assertFalse(frame.core.slideshow.resting.value)
             clock.instant = Instant.parse("2026-10-21T23:00:00Z")
             // Any event makes the controller look at the clock, not only its tick.
@@ -471,6 +481,7 @@ class FrameCoreTest {
         val network = FakeNetworkLink()
         TestFrame(dir, clock = clock, displayPower = power, networkLink = network).use { frame ->
             assertEquals(200, frame.send("PATCH", "/api/v1/settings", """{"displaySchedule":{"enabled":true}}""").statusCode())
+            scheduleApplied(frame)
             clock.instant = Instant.parse("2026-10-21T23:00:00Z")
             frame.core.display.userActivity()
             waitFor { frame.core.slideshow.resting.value }
@@ -502,6 +513,7 @@ class FrameCoreTest {
         TestFrame(dir, clock = clock, displayPower = power, networkLink = network).use { frame ->
             val pairing = frame.core.pairing
             assertEquals(200, frame.send("PATCH", "/api/v1/settings", """{"displaySchedule":{"enabled":true}}""").statusCode())
+            scheduleApplied(frame)
             clock.instant = Instant.parse("2026-10-21T23:00:00Z")
             frame.core.display.userActivity()
             waitFor { !power.screenOn }
