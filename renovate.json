@@ -84,6 +84,13 @@
         "major"
       ],
       "enabled": false
+    },
+    {
+      "description": "Robolectric stays below 4.18: 4.18 removed SDK 23, the lowest level the Android unit tests can run on for the frames on Android 5 (API 21 and 22)",
+      "matchPackageNames": [
+        "org.robolectric:robolectric"
+      ],
+      "allowedVersions": "<4.18"
     }
   ],
   "customManagers": [
