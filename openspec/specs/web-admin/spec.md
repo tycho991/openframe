@@ -267,6 +267,10 @@ If the frame changes photos instantly because its display could not keep up with
 - **WHEN** the frame shows its transitions
 - **THEN** no such note appears
 
+#### Scenario: After saving another transition
+- **WHEN** the note is shown, the user changes the transition or its duration and saves
+- **THEN** the note is gone after saving and does not come back with the state read right after it
+
 ### Requirement: Display schedule in the interface
 The settings SHALL show the display schedule with its on/off switch, the on and off time for weekdays and for the weekend, the minutes after waking, an optional dim time for each window and the dim level. While device administration is not active, the switch SHALL be disabled, with a notice that it can be activated in the device menu on the frame. While the brightness cannot be changed, the dim fields SHALL carry the brightness notice.
 
