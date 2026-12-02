@@ -11,6 +11,7 @@ import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestFrame
 import io.github.tycho991.openframe.core.testing.waitFor
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,7 +21,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Spec `display-schedule`: Display state in the API, Manual switch and Device administration as precondition; spec
@@ -239,6 +243,28 @@ class DisplayApiTest {
             json("""{"available":true,"autoSupported":true,"level":20,"auto":false,"dimmed":true,"sun":null}"""),
             json(f.get("/api/v1/display").body())["brightness"],
         )
+    }
+
+    /** Spec `display-schedule` › Sun times in the display state › Sun times in December, › Mode fixed. */
+    @Test
+    fun `Sun times in December`() {
+        File(dir, "state").mkdirs()
+        File(dir, "state/settings.json").writeText(
+            """{"values":{"displaySchedule":{"enabled":true,"dimMode":"sun","place":{"name":"Sample","region":null,"country":null,"countryCode":null,"latitude":51,"longitude":10}}}}""",
+        )
+        val berlin = ZoneId.of("Europe/Berlin")
+        val f =
+            TestFrame(dir, clock = TestClock(Instant.parse("2026-12-21T11:00:00Z"), berlin), screenBrightness = FakeScreenBrightness())
+                .also { frame = it }
+        waitFor { f.core.display.state.value.brightness.sun != null }
+        val sun = json(f.get("/api/v1/display").body())["brightness"]!!.jsonObject["sun"]!!.jsonObject
+
+        fun local(key: String) = Instant.parse(sun[key]!!.jsonPrimitive.content).atZone(berlin).toLocalTime()
+        assertTrue(Duration.between(LocalTime.of(8, 21), local("sunrise")).abs() <= Duration.ofMinutes(1), "${local("sunrise")}")
+        assertTrue(Duration.between(LocalTime.of(16, 16), local("sunset")).abs() <= Duration.ofMinutes(1), "${local("sunset")}")
+        f.send("PATCH", "/api/v1/settings", """{"displaySchedule":{"dimMode":"fixed"}}""")
+        waitFor { f.core.display.state.value.brightness.sun == null }
+        assertEquals(JsonNull, json(f.get("/api/v1/display").body())["brightness"]!!.jsonObject["sun"])
     }
 
     @Test

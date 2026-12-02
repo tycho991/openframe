@@ -153,8 +153,14 @@ class FadePolicyTest {
             assertTrue(start.raw() in 130..140, "$mode: ${start.target}")
             assertEquals(BrightnessTarget.Level(20), decide("2026-12-21T17:00", brightness = brightness, snapshot = snapshot).target)
         }
-        assertEquals(BrightnessTarget.Restore(snapshot), decide("2026-12-22T08:30", brightness = BrightnessSettings(), snapshot = snapshot).target)
-        assertEquals(BrightnessTarget.Auto, decide("2026-12-22T08:30", brightness = BrightnessSettings(BrightnessMode.AUTO, 80), snapshot = snapshot).target)
+        assertEquals(
+            BrightnessTarget.Restore(snapshot),
+            decide("2026-12-22T08:30", brightness = BrightnessSettings(), snapshot = snapshot).target,
+        )
+        assertEquals(
+            BrightnessTarget.Auto,
+            decide("2026-12-22T08:30", brightness = BrightnessSettings(BrightnessMode.AUTO, 80), snapshot = snapshot).target,
+        )
     }
 
     // Dim period by the sun

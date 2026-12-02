@@ -4,36 +4,36 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 
 ## 1. Contract (first, `api/openapi.yaml` before the code)
 
-- [ ] 1.1 `DisplaySchedule`: `dimMode` (enum `DimMode`: `fixed`, `sun`) and `place` (`PlaceResult` or `null`), both
+- [x] 1.1 `DisplaySchedule`: `dimMode` (enum `DimMode`: `fixed`, `sun`) and `place` (`PlaceResult` or `null`), both
   required in responses; the settings patch schema takes both as optional, `place` as a whole object or `null`.
   `BrightnessState`: `sun` with `sunrise` and `sunset` (`date-time` or `null`), itself `null` in mode `fixed`, required.
   Descriptions name the 30-minute fade, the elevation limits and the hold until sunrise (design decisions 2, 3, 7).
   The place's fields carry `minLength`, `maxLength`, `minimum` and `maximum` (design decision 7). Verify: `npm run
   lint` in `webadmin/` (Redocly) is green.
-- [ ] 1.2 `npm run gen:api` in `webadmin/`. Verify: `npm run typecheck` is green.
+- [x] 1.2 `npm run gen:api` in `webadmin/`. Verify: `npm run typecheck` is green.
 
 ## 2. Solar position
 
-- [ ] 2.1 `SolarPosition` in `core/.../display/` with `elevation(instant, lat, lon)` and the crossings of a local day
-  for a given limit, by 10-minute steps and bisection (design decision 1). Verify: unit tests against NOAA calculator
-  values for 51° N 10° E, 0° 0° and 70° N 25° E at both solstices and equinoxes, within 1 minute; a polar day and a
-  polar night give no crossing; `./gradlew :core:check` (API 21 check) is green.
+- [x] 2.1 `SolarPosition` in `core/.../display/` with `elevation(instant, lat, lon)` and the crossings of a local day
+  for a given limit, by 10-minute steps and bisection (design decision 1). Verify: unit tests against the US Naval
+  Observatory's calculator values for 51° N 10° E, 0° 0° and 70° N 25° E at both solstices and equinoxes, within 1
+  minute; a polar day and a polar night give no crossing; `./gradlew :core:check` (API 21 check) is green.
 
 ## 3. Settings
 
-- [ ] 3.1 `DimMode`, `FramePlace`, `DisplayScheduleSettings.dimMode` and `.place` with defaults; `SettingsPatch` for
+- [x] 3.1 `DimMode`, `FramePlace`, `DisplayScheduleSettings.dimMode` and `.place` with defaults; `SettingsPatch` for
   both, with field validation (`displaySchedule.place.*`) and the rule "mode `sun` needs a place" on the patched
   settings, naming `dimMode` or `place` (design decision 7). Verify: `SettingsApiTest` with the contract check covers
   `display-schedule` › Dim mode (› Defaults, › Dim times kept), › Place of the frame (› Place chosen, › Invalid
   latitude), › Mode sun needs a place (all three); settings JSON written before the change loads as `fixed` without
   a place.
-- [ ] 3.2 The place's limits as `FramePlace` constants and as `settings.displaySchedule.place.*` entries in
+- [x] 3.2 The place's limits as `FramePlace` constants and as `settings.displaySchedule.place.*` entries in
   `api/fixtures/limits.json` (design decision 7). Verify: `LimitsFixtureTest` compares them with the constants and the
   contract and is green.
 
 ## 4. Brightness policy
 
-- [ ] 4.1 `BrightnessPolicy`: the phases of design decision 3 for both modes, the logarithmic interpolation of
+- [x] 4.1 `BrightnessPolicy`: the phases of design decision 3 for both modes, the logarithmic interpolation of
   decision 2, the day brightness of decision 5, and the dim period start of mode `sun` at the sunset crossing for
   `dimmed`, override and snapshot. Verify: pure tests with fixed instants cover `display-schedule` › Brightness by
   the sun (› Winter evening, › Winter morning, › Summer evening, › Sun does not set), › Fade at the dim time (› Half
@@ -43,7 +43,7 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 
 ## 5. Controller
 
-- [ ] 5.1 `DisplayController`: `FADE_TICK_MS = 5 s` while in an unpaused fade phase, writes when the raw target
+- [x] 5.1 `DisplayController`: `FADE_TICK_MS = 5 s` while in an unpaused fade phase, writes when the raw target
   changes, `lastWritten`, pause on a differing read until the edge changes (decision 4), snapshot at the start of the
   dim period also in mode `auto`, and a snapshot from the current value when one is missing (decision 5). The log line
   names the mode, never the place. Verify: controller tests with `TestClock` and `FakeScreenBrightness` cover
@@ -52,7 +52,7 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
   button at night, › Home Assistant during the evening fade, › Light-sensor automation by day), › Day brightness
   (› Automatic by day, › Restart at night), › Smooth fades › Restart during a fade, › Fade at the dim time › Woken
   later that night, › Dimming changed during a dim period (all three); no write between two equal raw targets.
-- [ ] 5.2 `GET /display` reports `brightness.sun` (decision 7). Verify: an API test with the contract check covers
+- [x] 5.2 `GET /display` reports `brightness.sun` (decision 7). Verify: an API test with the contract check covers
   `display-schedule` › Sun times in the display state (› Sun times in December, › Mode fixed).
 
 ## 6. Web UI

@@ -62,10 +62,11 @@ object SolarPosition {
         val e = eccentricity
         val m = meanAnomaly
         val equationOfTimeMinutes =
-            4 * Math.toDegrees(
-                y * sin(2 * l0) - 2 * e * sin(m) + 4 * e * y * sin(m) * cos(2 * l0) - 0.5 * y * y * sin(4 * l0) -
-                    1.25 * e * e * sin(2 * m),
-            )
+            4 *
+                Math.toDegrees(
+                    y * sin(2 * l0) - 2 * e * sin(m) + 4 * e * y * sin(m) * cos(2 * l0) - 0.5 * y * y * sin(4 * l0) -
+                        1.25 * e * e * sin(2 * m),
+                )
         val minuteOfDay = millis.mod(DAY_MS) / 60_000.0
         val trueSolarTime = (minuteOfDay + equationOfTimeMinutes + 4 * longitude).mod(1440.0)
         val hourAngle = rad(trueSolarTime / 4 - 180)

@@ -51,8 +51,8 @@ polar night is covered the same way.
 - *Alternative:* the closed-form hour angle for sunrise. It is faster but needs special cases for polar days and nights
   and a second formula per limit. Stepping costs about 150 elevation evaluations per day, which is microseconds.
 
-Tests compare against values from the NOAA calculator for three places (51° N 10° E, 0° 0°, 70° N 25° E) on solstices
-and equinoxes, within 1 minute.
+Tests compare against the times of the US Naval Observatory's calculator, an implementation independent of the NOAA
+equations, for three places (51° N 10° E, 0° 0°, 70° N 25° E) on solstices and equinoxes, within 1 minute.
 
 ### 2. One curve, a function of elevation
 

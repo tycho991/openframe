@@ -121,7 +121,8 @@ object BrightnessPolicy {
             return BrightnessDecision(BrightnessTarget.Level(override.level), stretch.start, OverrideEdge(override.id))
         }
         val level = inputs.schedule.dimLevel
-        val fade = stretch.fade ?: return BrightnessDecision(BrightnessTarget.Level(level), stretch.start, DimEdge(stretch.phaseStart, level))
+        val fade =
+            stretch.fade ?: return BrightnessDecision(BrightnessTarget.Level(level), stretch.start, DimEdge(stretch.phaseStart, level))
         val night = BrightnessScale.toRaw(level)
         val day = dayRaw(inputs) ?: night
         return BrightnessDecision(

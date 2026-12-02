@@ -13,6 +13,7 @@ import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestHttp
 import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -67,6 +68,31 @@ class SettingsRoutesTest {
         assertEquals(Settings.defaults("PFF_1024").copy(intervalSeconds = 60), ApiJson.decodeFromString(Settings.serializer(), res.body()))
         assertEquals(60, repo.settings.value.intervalSeconds)
         assertEquals(1, repo.version.value)
+    }
+
+    @Test
+    fun `The dim mode and the frame's place through the API`() {
+        val defaults = Json.parseToJsonElement(http.get("/api/v1/settings", auth.header).body()).jsonObject
+        assertEquals("fixed", defaults["displaySchedule"]!!.jsonObject["dimMode"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, defaults["displaySchedule"]!!.jsonObject["place"])
+        val place = """{"name":"Kassel","region":"Hesse","country":"Germany","countryCode":"DE","latitude":51.3127,"longitude":9.4797}"""
+        val res = http.request("PATCH", "/api/v1/settings", """{"displaySchedule":{"dimMode":"sun","place":$place}}""", auth.header)
+        assertEquals(200, res.statusCode(), res.body())
+        assertEquals(
+            Json.parseToJsonElement(place),
+            Json.parseToJsonElement(res.body()).jsonObject["displaySchedule"]!!.jsonObject["place"],
+        )
+        val bad = http.request("PATCH", "/api/v1/settings", """{"displaySchedule":{"place":null}}""", auth.header)
+        assertEquals(400, bad.statusCode())
+        assertEquals(
+            "displaySchedule.place",
+            Json
+                .parseToJsonElement(bad.body())
+                .jsonObject["error"]!!
+                .jsonObject["fields"]!!
+                .jsonObject.keys
+                .single(),
+        )
     }
 
     @Test

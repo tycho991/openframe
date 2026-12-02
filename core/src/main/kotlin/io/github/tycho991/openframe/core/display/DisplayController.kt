@@ -608,7 +608,12 @@ class DisplayController(
         return written
     }
 
-    private fun write(raw: RawBrightness): Boolean = brightness.write(raw).also { if (it) lastWritten = raw }
+    /** Android already at [raw] needs no write: an edge that lands on the last step of a fade writes nothing. */
+    private fun write(raw: RawBrightness): Boolean {
+        val written = brightness.read() == raw || brightness.write(raw)
+        if (written) lastWritten = raw
+        return written
+    }
 
     private fun saveSnapshot(raw: RawBrightness?) {
         snapshot = raw

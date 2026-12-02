@@ -94,7 +94,15 @@ class SolarPositionTest {
     fun `The crossings of a day are in order and the same at every call`() {
         val day = days[3]
         val c = crossings(day)
-        assertEquals(listOf(true to SolarPosition.CIVIL, true to SolarPosition.SUNRISE, false to SolarPosition.SUNRISE, false to SolarPosition.CIVIL), c.map { it.rising to it.limit })
+        assertEquals(
+            listOf(
+                true to SolarPosition.CIVIL,
+                true to SolarPosition.SUNRISE,
+                false to SolarPosition.SUNRISE,
+                false to SolarPosition.CIVIL,
+            ),
+            c.map { it.rising to it.limit },
+        )
         assertEquals(c, crossings(day))
     }
 
