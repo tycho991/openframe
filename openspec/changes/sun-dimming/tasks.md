@@ -80,12 +80,12 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 
 ## 8. Checks
 
-- [ ] 8.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e`.
+- [x] 8.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e`.
   Verify: all are green.
 
 ## 9. Devices (each persistent device change only with the owner's consent at that moment)
 
-- [ ] 9.1 Update and add rows in `../openframe-private/DEVICE_TEST.md`:
+- [x] 9.1 Update and add rows in `../openframe-private/DEVICE_TEST.md`:
   - update the existing dim rows ("within a minute of the dim time `screen_brightness` reads 51") to the fade: at the
     dim time + 30 min it reads 51, and samples in between fall step by step (`display-schedule` › Dim periods ›
     Weekday evening);
