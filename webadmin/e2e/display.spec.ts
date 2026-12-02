@@ -25,6 +25,8 @@ interface Schedule {
   weekend: { on: string; off: string; dim: string | null };
   wakeMinutes: number;
   dimLevel: number;
+  dimMode: string;
+  place: unknown;
 }
 
 test.beforeEach(async () => {
@@ -45,6 +47,8 @@ test("Set the schedule", async ({ page }) => {
     weekend: { on: "09:00", off: "23:00", dim: null },
     wakeMinutes: 5,
     dimLevel: 20,
+    dimMode: "fixed",
+    place: null,
   });
   // The frame follows the schedule now: on by it, or woken because it was on when the schedule began. The display
   // takes a saved schedule over shortly after the answer, so wait for it.

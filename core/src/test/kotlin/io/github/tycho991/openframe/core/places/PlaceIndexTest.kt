@@ -2,6 +2,7 @@ package io.github.tycho991.openframe.core.places
 
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.log.LogLevel
+import io.github.tycho991.openframe.core.settings.FramePlace
 import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.bestOfMs
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -162,6 +163,13 @@ class PlaceIndexTest {
     @Test
     fun `The shipped search orders are sorted under the Kotlin fold`() {
         assertNull(places.unsortedSearchOrder("de"))
+    }
+
+    /** A search result can be sent unchanged as the frame's place (design decision 7 of `sun-dimming`). */
+    @Test
+    fun `Every shipped name fits the frame's place`() {
+        val longest = places.longestName("de")
+        assertTrue(longest in 1..FramePlace.NAME_MAX_LENGTH, "longest name: $longest characters")
     }
 
     /** › Search by name › Start of a name. */

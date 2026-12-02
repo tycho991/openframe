@@ -16,6 +16,13 @@ data class BrightnessStateDto(
     val level: Int,
     val auto: Boolean,
     val dimmed: Boolean,
+    val sun: SunTimesDto?,
+)
+
+@Serializable
+data class SunTimesDto(
+    val sunrise: String?,
+    val sunset: String?,
 )
 
 @Serializable
@@ -33,7 +40,16 @@ private fun DisplayState.toDto() =
         on,
         cause.api,
         nextChange?.toString(),
-        brightness.run { BrightnessStateDto(available, autoSupported, level, auto, dimmed) },
+        brightness.run {
+            BrightnessStateDto(
+                available,
+                autoSupported,
+                level,
+                auto,
+                dimmed,
+                sun?.let { SunTimesDto(it.sunrise?.toString(), it.sunset?.toString()) },
+            )
+        },
     )
 
 /**

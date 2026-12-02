@@ -41,3 +41,19 @@ function zoneName(date: Date, zone: string, lang: string): string {
       .find((part) => part.type === "timeZoneName")?.value ?? zone
   );
 }
+
+/** The time options of the sun times and the next switching time's clock part. */
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+
+/**
+ * Today's sunrise or sunset at the frame's place (spec web-admin, "Frame times in the interface"), in the frame's zone
+ * like the schedule's times; `null` stays `null` for a day on which the sun does not rise or set.
+ */
+export function formatSunTime(
+  iso: string | null,
+  frameZone: string | null,
+  lang: string,
+  browserZone?: string,
+): string | null {
+  return iso === null ? null : formatFrameTime(iso, frameZone, lang, CLOCK, browserZone);
+}

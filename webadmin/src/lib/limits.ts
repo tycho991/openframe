@@ -14,7 +14,13 @@ export const LIMITS = {
     "displaySchedule.wakeMinutes": [1, 120],
     "displaySchedule.dimLevel": [1, 100],
     "brightness.level": [1, 100],
+    "displaySchedule.place.latitude": [-90, 90],
+    "displaySchedule.place.longitude": [-180, 180],
   } as Record<string, readonly [number, number]>,
+  /** Characters of the frame's place name, region and country. */
+  placeName: 200,
+  /** The length of a place search, shortest and longest, in characters after trimming. */
+  placeQuery: [2, 100] as const,
   sourceName: 64,
   sourceFolder: 1024,
   sourceRanges: {

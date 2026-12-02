@@ -146,6 +146,40 @@ data class DisplayWindow(
     }
 }
 
+/** What the schedule dims by (spec `display-schedule` › Dim mode). */
+@Serializable
+enum class DimMode {
+    /** From each window's dim time, fading over 30 minutes. */
+    @SerialName("fixed")
+    FIXED,
+
+    /** By the sun's elevation at the frame's place. */
+    @SerialName("sun")
+    SUN,
+}
+
+/**
+ * Where the frame stands (spec `display-schedule` › Place of the frame), as a place search result: names in the
+ * language in which it was chosen, coordinates in degrees. It stays on the frame; the log never names it.
+ */
+@Serializable
+data class FramePlace(
+    val name: String,
+    val region: String?,
+    val country: String?,
+    val countryCode: String?,
+    val latitude: Double,
+    val longitude: Double,
+) {
+    companion object {
+        /** Characters of the name, the region and the country. */
+        const val NAME_MAX_LENGTH = 200
+        val LATITUDE = -90..90
+        val LONGITUDE = -180..180
+        val COUNTRY_CODE = Regex("^[A-Z]{2}$")
+    }
+}
+
 /** The display schedule (spec `display-schedule`), apart from the arithmetic in `display.DisplaySchedule`. */
 @Serializable
 data class DisplayScheduleSettings(
@@ -153,8 +187,11 @@ data class DisplayScheduleSettings(
     val weekdays: DisplayWindow = DisplayWindow("07:00", "22:00"),
     val weekend: DisplayWindow = DisplayWindow("08:00", "23:00"),
     val wakeMinutes: Int = 5,
-    /** Brightness in percent from a window's dim time. */
+    /** Brightness in percent at night. */
     val dimLevel: Int = 20,
+    val dimMode: DimMode = DimMode.FIXED,
+    /** Needed for [DimMode.SUN]. */
+    val place: FramePlace? = null,
 ) {
     companion object {
         val WAKE_MINUTES = 1..120

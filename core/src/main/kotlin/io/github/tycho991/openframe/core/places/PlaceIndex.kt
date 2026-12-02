@@ -162,6 +162,21 @@ class PlaceIndex(
     }
 
     /**
+     * The most characters of a place or region name in the base and in [language]'s pack, so that every search result
+     * fits the frame's place (design decision 7 of `sun-dimming`).
+     */
+    internal fun longestName(language: String): Int {
+        val b = base ?: return 0
+
+        fun length(s: String) = s.codePointCount(0, s.length)
+        var longest = maxOf((0 until b.size).maxOfOrNull { length(b.name(it)) } ?: 0, b.regions.maxOfOrNull(::length) ?: 0)
+        pack(language)?.let { p ->
+            longest = maxOf(longest, (0 until p.size).maxOfOrNull { length(p.name(it)) } ?: 0, p.regionNames.maxOfOrNull(::length) ?: 0)
+        }
+        return longest
+    }
+
+    /**
      * Calls [match] with the position and folded name of every entry of a search order of [size] entries whose folded
      * name starts with [q]: a binary search for the first entry not below [q], then a walk while the prefix holds.
      */
@@ -411,7 +426,7 @@ class PlaceIndex(
         private val offsets: IntArray,
         private val pool: ByteArray,
         private val regionIndices: IntArray,
-        private val regionNames: Array<String>,
+        val regionNames: Array<String>,
         val order: IntArray,
     ) {
         val size: Int get() = order.size

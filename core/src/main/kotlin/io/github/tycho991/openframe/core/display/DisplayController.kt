@@ -7,6 +7,8 @@ import io.github.tycho991.openframe.core.platform.NetworkLink
 import io.github.tycho991.openframe.core.platform.RawBrightness
 import io.github.tycho991.openframe.core.platform.ScreenBrightness
 import io.github.tycho991.openframe.core.settings.BrightnessMode
+import io.github.tycho991.openframe.core.settings.BrightnessSettings
+import io.github.tycho991.openframe.core.settings.DimMode
 import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.store.JsonStore
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,7 @@ import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.time.ZonedDateTime
 
 /** The brightness as `GET /display` reports it (spec `display-brightness` › Brightness in the display state). */
 data class BrightnessState(
@@ -35,12 +38,20 @@ data class BrightnessState(
     val level: Int,
     val auto: Boolean,
     val dimmed: Boolean,
+    /** Today's sun times at the frame's place in dim mode `sun`, `null` in mode `fixed`. */
+    val sun: SunTimes? = null,
 ) {
     companion object {
         /** What [ScreenBrightness.None] reports. */
         val NONE = BrightnessState(available = false, autoSupported = false, level = 100, auto = false, dimmed = false)
     }
 }
+
+/** Sunrise and sunset on the current day in the frame's zone, `null` for each that does not occur that day. */
+data class SunTimes(
+    val sunrise: Instant?,
+    val sunset: Instant?,
+)
 
 /** The display as `GET /display` reports it. */
 data class DisplayState(
@@ -51,7 +62,10 @@ data class DisplayState(
     val brightness: BrightnessState = BrightnessState.NONE,
 )
 
-/** What Android had when dimming began in mode `system`, kept across restarts (design decision 5 of `add-display-brightness`). */
+/**
+ * What Android had when the dim period began in modes `system` and `auto`, kept across restarts (design decision 5 of
+ * `add-display-brightness` and of `sun-dimming`).
+ */
 @Serializable
 data class StoredBrightnessSnapshot(
     val snapshot: Snapshot? = null,
@@ -75,8 +89,10 @@ data class StoredBrightnessSnapshot(
  * ten minutes without it, wakes the display dark for a minute (spec `display-schedule`, Dark wake for the network).
  *
  * The same loop sets Android's brightness by [BrightnessPolicy] (spec `display-brightness`). Like the display it writes
- * only when the decision's edge changes, so that a brightness changed on the device holds until the next edge.
- * [storeBrightness] stores a level a client sets outside a dim period as the brightness with mode `manual`.
+ * only when the decision's edge changes, so that a brightness changed on the device holds until the next edge. During a
+ * fade it looks every [FADE_TICK_MS] and writes each new value, until Android's brightness differs from the value it
+ * wrote last: then the fade pauses until its phase ends (design decision 4 of `sun-dimming`). [storeBrightness]
+ * stores a level a client sets outside a dim period as the brightness with mode `manual`.
  */
 class DisplayController(
     private val scope: CoroutineScope,
@@ -177,6 +193,18 @@ class DisplayController(
     private var overrideIds = 0L
     private var snapshot: RawBrightness? = null
     private var brightnessState = BrightnessState.NONE
+
+    /** The frame's own last write, compared with Android's value during a fade. */
+    private var lastWritten: RawBrightness? = null
+
+    /** The fade edge on which Android's brightness was changed on the device, `null` without one. */
+    private var pausedEdge: Any? = null
+
+    /** A fade runs and is not paused: the loop looks every [FADE_TICK_MS]. */
+    private var fading = false
+    private var dimMode: DimMode? = null
+    private var sunKey: Any? = null
+    private var sunTimes: SunTimes? = null
 
     private val schedule get() = settings.value.displaySchedule
 
@@ -282,7 +310,7 @@ class DisplayController(
             val event =
                 select<Event?> {
                     events.onReceive { it }
-                    onTimeout(TICK_MS) { null }
+                    onTimeout(if (fading) FADE_TICK_MS else TICK_MS) { null }
                 }
             guarded { handle(event) }
             if (event is Event.Manual) event.reply.complete(_state.value)
@@ -421,6 +449,7 @@ class DisplayController(
     private fun manualBrightness(level: Int) {
         if (!brightness.available) return
         val dimStart = BrightnessPolicy.dimStart(schedule, clock.now(), clock.zone())
+        // A level in the dim period also ends a running fade (spec `display-schedule` › Dim period by the sun).
         if (dimStart != null) {
             log.i(TAG, "Brightness $level % by a client until the dim period ends")
             brightnessOverride = BrightnessOverride(level, dimStart, ++overrideIds)
@@ -474,30 +503,77 @@ class DisplayController(
         _state.value = DisplayState(power.available, power.screenOn && darkUntil == null, d.cause, d.nextChange, brightnessState)
     }
 
+    private fun decideBrightness(
+        stored: BrightnessSettings,
+        available: Boolean,
+    ) = BrightnessPolicy.decide(BrightnessInputs(stored, schedule, available, brightnessOverride, snapshot), clock.now(), clock.zone())
+
     private fun evaluateBrightness() {
         val available = brightness.available
         // At the start and when the permission comes (back), the frame applies its brightness once.
         if (available && !brightnessWasAvailable) brightnessEdge = null
         brightnessWasAvailable = available
+        logDimMode()
         val stored = settings.value.brightness
-        val d =
-            BrightnessPolicy.decide(
-                BrightnessInputs(stored, schedule, available, brightnessOverride, snapshot),
-                clock.now(),
-                clock.zone(),
-            )
+        var d = decideBrightness(stored, available)
+        if (d.dimmed && stored.mode != BrightnessMode.MANUAL && snapshot == null) {
+            // The day brightness of modes `system` and `auto`: Android's value when the dim period began, or now if
+            // the period began without one (design decision 5 of `sun-dimming`).
+            saveSnapshot(brightness.read())
+            d = decideBrightness(stored, available)
+        }
         brightnessOverride?.let { if (it.start != d.dimStart) brightnessOverride = null }
-        if (d.edge != null && d.edge != brightnessEdge && applyBrightness(d, stored.mode)) brightnessEdge = d.edge
+        val edge = d.edge
+        if (edge != null && edge != brightnessEdge) {
+            pausedEdge = null
+            if (applyBrightness(d, stored.mode, first = true)) brightnessEdge = edge
+        } else if (edge != null && d.fading && pausedEdge != edge) {
+            val last = lastWritten
+            if (last != null && brightness.read() != last) {
+                log.i(TAG, "Fade paused: the brightness was changed on the device")
+                pausedEdge = edge
+            } else if ((d.target as? BrightnessTarget.Raw)?.value != last?.value) {
+                applyBrightness(d, stored.mode, first = false)
+            }
+        }
+        fading = d.fading && edge != null && edge == brightnessEdge && pausedEdge != edge
         val raw = brightness.read()
-        brightnessState = BrightnessState(available, brightness.autoSupported, BrightnessScale.toLevel(raw.value), raw.auto, d.dimmed)
+        brightnessState =
+            BrightnessState(available, brightness.autoSupported, BrightnessScale.toLevel(raw.value), raw.auto, d.dimmed, sunTimes())
     }
 
-    /** Writes [d]; `false` if the write failed, so that the next evaluation tries again. */
+    /** The log names the dim mode when it changes, never the place. */
+    private fun logDimMode() {
+        val mode = schedule.dimMode
+        if (mode == dimMode) return
+        dimMode = mode
+        log.i(TAG, "Dim mode ${if (mode == DimMode.SUN) "sun" else "fixed"}")
+    }
+
+    /** Today's sun times in dim mode `sun`, computed once a day and place. */
+    private fun sunTimes(): SunTimes? {
+        val place = schedule.place
+        if (schedule.dimMode != DimMode.SUN || place == null) return null
+        val zone = clock.zone()
+        val today = ZonedDateTime.ofInstant(clock.now(), zone).toLocalDate()
+        val key = Triple(today, zone, place)
+        if (key != sunKey) {
+            val crossings = SolarPosition.crossings(today, zone, place.latitude, place.longitude, SolarPosition.SUNRISE)
+            sunTimes = SunTimes(crossings.firstOrNull { it.rising }?.at, crossings.firstOrNull { !it.rising }?.at)
+            sunKey = key
+        }
+        return sunTimes
+    }
+
+    /**
+     * Writes [d]; `false` if the write failed, so that the next evaluation tries again. Only the [first] write of an
+     * edge is logged: a fade writes up to a few hundred times.
+     */
     private fun applyBrightness(
         d: BrightnessDecision,
         mode: BrightnessMode,
+        first: Boolean,
     ): Boolean {
-        if (d.dimmed && mode == BrightnessMode.SYSTEM && snapshot == null) saveSnapshot(brightness.read())
         if (!d.dimmed && mode != BrightnessMode.SYSTEM && snapshot != null) saveSnapshot(null)
         val written =
             when (val target = d.target) {
@@ -507,20 +583,35 @@ class DisplayController(
 
                 is BrightnessTarget.Level -> {
                     log.i(TAG, "Brightness ${target.level} %${if (d.dimmed) " (dimmed)" else ""}")
-                    brightness.write(RawBrightness(BrightnessScale.toRaw(target.level), auto = false))
+                    write(RawBrightness(BrightnessScale.toRaw(target.level), auto = false))
+                }
+
+                is BrightnessTarget.Raw -> {
+                    if (first) {
+                        val by = if (schedule.dimMode == DimMode.SUN) "by the sun" else "from the dim time"
+                        log.i(TAG, "Brightness fading $by, now ${BrightnessScale.toLevel(target.value)} %")
+                    }
+                    write(RawBrightness(target.value, auto = false))
                 }
 
                 BrightnessTarget.Auto -> {
                     log.i(TAG, "Brightness automatic")
-                    brightness.write(brightness.read().copy(auto = true))
+                    write(brightness.read().copy(auto = true))
                 }
 
                 is BrightnessTarget.Restore -> {
                     log.i(TAG, "Brightness back to Android's setting before dimming")
-                    brightness.write(target.raw).also { if (it) saveSnapshot(null) }
+                    write(target.raw).also { if (it) saveSnapshot(null) }
                 }
             }
         if (!written) log.w(TAG, "Brightness could not be set")
+        return written
+    }
+
+    /** Android already at [raw] needs no write: an edge that lands on the last step of a fade writes nothing. */
+    private fun write(raw: RawBrightness): Boolean {
+        val written = brightness.read() == raw || brightness.write(raw)
+        if (written) lastWritten = raw
         return written
     }
 
@@ -626,6 +717,9 @@ class DisplayController(
          * availability event.
          */
         const val TICK_MS = 30_000L
+
+        /** The re-evaluation interval while a fade runs (spec `display-schedule` › Smooth fades). */
+        const val FADE_TICK_MS = 5_000L
         private const val TOUCH_THROTTLE_MS = 1_000L
         private const val RECONNECT_MS = 60_000L
         private const val DARK_WAKE_AFTER_MS = 10 * 60_000L

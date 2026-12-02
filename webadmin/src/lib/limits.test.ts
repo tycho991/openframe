@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../../../api/fixtures/limits.json";
 import { LIMITS } from "./limits";
 
-type Entry = { min?: number; max?: number; maxLength?: number; length?: number };
+type Entry = { min?: number; max?: number; minLength?: number; maxLength?: number; length?: number };
 const limits = fixture as Record<string, Entry>;
 
 // Spec web-admin: "Limits shared with the frame".
@@ -27,6 +27,9 @@ describe("limits", () => {
     expect(LIMITS.albumPath).toBe(limits["album.path"]!.maxLength);
     expect(LIMITS.deviceName).toBe(limits["device.name"]!.maxLength);
     expect(LIMITS.pairingCode).toBe(limits["pairing.code"]!.length);
+    for (const field of ["name", "region", "country"])
+      expect(LIMITS.placeName, field).toBe(limits[`settings.displaySchedule.place.${field}`]!.maxLength);
+    expect(LIMITS.placeQuery).toEqual([limits["places.query"]!.minLength, limits["places.query"]!.maxLength]);
   });
 
   it("no component writes a length limit of its own", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatFrameTime } from "./frameTime";
+import { formatFrameTime, formatSunTime } from "./frameTime";
 
 const captured = "2024-07-14T12:30:00Z";
 const long: Intl.DateTimeFormatOptions = { dateStyle: "long", timeStyle: "short" };
@@ -48,5 +48,14 @@ describe("formatFrameTime", () => {
     const text = formatFrameTime(midnight, "Asia/Tokyo", "de", display, "America/New_York");
     expect(text).toContain("00:00");
     expect(text.endsWith(` ${zoneName("Asia/Tokyo", midnight)}`)).toBe(true);
+  });
+
+  // Spec web-admin › Frame times in the interface › Sun times from another zone.
+  it("shows the sunset of a frame in Tokyo at 16:30 with the zone's name, seen from New York", () => {
+    const sunset = "2026-12-21T07:30:00Z";
+    const text = formatSunTime(sunset, "Asia/Tokyo", "de", "America/New_York");
+    expect(text).toBe(`16:30 ${zoneName("Asia/Tokyo", sunset)}`);
+    expect(formatSunTime(sunset, "Asia/Tokyo", "de", "Asia/Tokyo")).toBe("16:30");
+    expect(formatSunTime(null, "Asia/Tokyo", "de", "America/New_York")).toBeNull();
   });
 });

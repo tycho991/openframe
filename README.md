@@ -173,11 +173,29 @@ Android 5 (the Lenovo) knows no such command; use the device menu there.
 ## Brightness
 
 Under "Settings" the brightness is either Android's own setting (the default: openframe leaves it alone), a fixed
-level, or Android's automatic brightness on devices with a light sensor. Each window of the display schedule can dim
-the display from a time of its own until it goes off, also while it is woken at night; the next morning the normal
-brightness applies again. The slider in the display state, and `PUT /display` with `brightness`, set a level at once.
-A brightness changed on the device itself holds until openframe next applies its own: at a start, on a change of the
-setting, or when dimming begins or ends.
+level, or Android's automatic brightness on devices with a light sensor. The slider in the display state, and
+`PUT /display` with `brightness`, set a level at once. A brightness changed on the device itself holds until openframe
+next applies its own: at a start, on a change of the setting, or when dimming or a phase of a fade begins or ends.
+During a fade, a change on the device stops the fade until its phase ends.
+
+The display schedule dims the display at night in one of two modes:
+
+- **At a fixed time.** Each window can have a dim time of its own. From it the display fades over 30 minutes to the
+  dimmed brightness and keeps it until it goes off, also while it is woken at night; the next morning the normal
+  brightness applies again.
+- **By the sun.** The frame needs its place, chosen by name in the settings from the shipped place data; it is stored
+  only on the frame. While the sun is at −0.833° or higher (sunrise and sunset) the normal brightness applies, at −6°
+  or lower (the end of civil dusk) the dimmed one, and in between the display fades by the sun's elevation, in the
+  evening and again in the morning. At 51° N 10° E the evening fade runs from about 16:16 to 16:56 on 21 December and
+  from about 21:39 to 22:25 on 21 June, so in summer it often lies after the off time and the frame seems not to dim.
+  The settings show today's sunrise and sunset in the frame's time zone.
+
+A fade changes the brightness every few seconds by equal ratios, so that it does not seem to drop near its low end.
+In modes "Android's setting" and "automatic" it starts from Android's brightness when dimming begins, which the frame
+keeps across restarts and gives back at the end. For Home Assistant: a brightness set during the dim period (from the
+dim time, or from sunset to sunrise) holds until it ends and stops a running fade, so use `dimmed` from
+`GET /display` as a condition, and let light-sensor automations send only changes of at least 5 % or at most one a
+minute.
 
 openframe sets Android's **system brightness**, which needs the permission to modify system settings. Up to Android 5
 it comes with the installation. From Android 6 on allow it once on the frame: press a corner for three seconds, choose
@@ -383,7 +401,8 @@ Read this before you install it.
 
 openframe has no telemetry and no account of its own. The frame connects only to the sources you configure (your
 Nextcloud server) and, for updates, to GitHub (see "Updates"; switch `autoUpdateCheck` off to stop it, "local only"
-does not); place names and the place search are looked up offline in data shipped with the app. The web UI loads
+does not); place names and the place search are looked up offline in data shipped with the app, and the sun times
+for dimming are computed on the frame from its place, which it stores only in its own settings. The web UI loads
 nothing from outside the frame.
 
 ## Licence

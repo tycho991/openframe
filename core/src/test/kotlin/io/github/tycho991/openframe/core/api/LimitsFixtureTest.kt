@@ -6,6 +6,7 @@ import io.github.tycho991.openframe.core.library.PhotoLibrary
 import io.github.tycho991.openframe.core.places.PlaceIndex
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
+import io.github.tycho991.openframe.core.settings.FramePlace
 import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.sources.StoredSource
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -71,6 +72,14 @@ class LimitsFixtureTest {
             "settings.displaySchedule.wakeMinutes" to
                 range(DisplayScheduleSettings.WAKE_MINUTES, property("DisplaySchedule", "wakeMinutes")),
             "settings.displaySchedule.dimLevel" to range(DisplayScheduleSettings.DIM_LEVEL, property("DisplaySchedule", "dimLevel")),
+            "settings.displaySchedule.place.name" to
+                Limit(minLength = 1, maxLength = FramePlace.NAME_MAX_LENGTH, contract = listOf(property("FramePlace", "name"))),
+            "settings.displaySchedule.place.region" to
+                Limit(maxLength = FramePlace.NAME_MAX_LENGTH, contract = listOf(property("FramePlace", "region"))),
+            "settings.displaySchedule.place.country" to
+                Limit(maxLength = FramePlace.NAME_MAX_LENGTH, contract = listOf(property("FramePlace", "country"))),
+            "settings.displaySchedule.place.latitude" to range(FramePlace.LATITUDE, property("FramePlace", "latitude")),
+            "settings.displaySchedule.place.longitude" to range(FramePlace.LONGITUDE, property("FramePlace", "longitude")),
             "settings.brightness.level" to range(BrightnessSettings.LEVEL, property("Brightness", "level")),
             "source.name" to Limit(maxLength = StoredSource.NAME_MAX_LENGTH, contract = listOf(property("SourceSettings", "name"))),
             "source.folder" to Limit(maxLength = StoredSource.FOLDER_MAX_LENGTH),
