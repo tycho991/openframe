@@ -232,7 +232,10 @@ class BrightnessControllerTest {
     fun `Next dim period`() {
         start()
         screen.onDevice(RawBrightness(230, auto = false))
-        until("2026-10-21T20:31")
+        until("2026-10-21T20:29")
+        val fade = screen.writes.size
+        until("2026-10-21T21:01")
+        assertEquals(raw(40), screen.writes[fade], "the fade starts from the stored level")
         assertEquals(raw(20), screen.current)
     }
 
@@ -279,8 +282,12 @@ class BrightnessControllerTest {
         start()
         until("2026-10-21T20:29")
         assertEquals(raw(40), screen.current)
-        minutes(1)
-        assertEquals(raw(20), screen.current, "within a minute of the dim time")
+        until("2026-10-21T20:31")
+        assertTrue(screen.current.value < raw(40).value, "the fade begins within a minute of the dim time")
+        until("2026-10-21T20:45")
+        assertTrue(screen.current.value in raw(20).value + 1 until raw(40).value, "half way: ${screen.current}")
+        until("2026-10-21T21:00")
+        assertEquals(raw(20), screen.current, "at the dim level 30 minutes after the dim time")
         until("2026-10-21T22:01")
         assertFalse(power.screenOn)
     }
@@ -395,6 +402,8 @@ class BrightnessControllerTest {
         assertEquals(raw(40), screen.current)
         change { it.copy(displaySchedule = it.displaySchedule.copy(weekdays = DisplayWindow("07:00", "22:00", "20:45"))) }
         minutes(1)
+        assertTrue(screen.current.value in raw(20).value + 1 until raw(40).value, "half way through the fade: ${screen.current}")
+        until("2026-10-21T21:15")
         assertEquals(raw(20), screen.current)
     }
 }

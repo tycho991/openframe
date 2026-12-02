@@ -65,7 +65,7 @@ class DisplayApiTest {
         assertEquals(200, res.statusCode())
         assertEquals(
             json(
-                """{"available":true,"on":false,"cause":"schedule","nextChange":"2026-10-22T07:00:00Z","brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false}}""",
+                """{"available":true,"on":false,"cause":"schedule","nextChange":"2026-10-22T07:00:00Z","brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false,"sun":null}}""",
             ),
             json(res.body()),
         )
@@ -91,7 +91,7 @@ class DisplayApiTest {
         assertEquals(emptyList<String>(), power.calls)
         assertEquals(
             json(
-                """{"available":false,"on":true,"cause":"none","nextChange":null,"brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false}}""",
+                """{"available":false,"on":true,"cause":"none","nextChange":null,"brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false,"sun":null}}""",
             ),
             json(f.get("/api/v1/display").body()),
         )
@@ -114,7 +114,7 @@ class DisplayApiTest {
         assertEquals(200, res.statusCode())
         assertEquals(
             json(
-                """{"available":true,"on":false,"cause":"manual","nextChange":"2026-10-22T07:00:00Z","brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false}}""",
+                """{"available":true,"on":false,"cause":"manual","nextChange":"2026-10-22T07:00:00Z","brightness":{"available":false,"autoSupported":false,"level":100,"auto":false,"dimmed":false,"sun":null}}""",
             ),
             json(res.body()),
         )
@@ -166,7 +166,7 @@ class DisplayApiTest {
         val res = f.send("PUT", "/api/v1/display", """{"brightness":50}""")
         assertEquals(200, res.statusCode())
         assertEquals(
-            json("""{"available":true,"autoSupported":true,"level":50,"auto":false,"dimmed":true}"""),
+            json("""{"available":true,"autoSupported":true,"level":50,"auto":false,"dimmed":true,"sun":null}"""),
             json(res.body())["brightness"],
         )
         assertEquals(BrightnessSettings(BrightnessMode.MANUAL, 80), f.core.settings.settings.value.brightness)
@@ -236,7 +236,7 @@ class DisplayApiTest {
         val f = frame("2026-10-21T21:30:00Z", brightness = screen, settings = dimmedEvening)
         waitFor { f.core.display.state.value.brightness.dimmed }
         assertEquals(
-            json("""{"available":true,"autoSupported":true,"level":20,"auto":false,"dimmed":true}"""),
+            json("""{"available":true,"autoSupported":true,"level":20,"auto":false,"dimmed":true,"sun":null}"""),
             json(f.get("/api/v1/display").body())["brightness"],
         )
     }
@@ -246,7 +246,7 @@ class DisplayApiTest {
         val screen = FakeScreenBrightness(available = false, value = RawBrightness(128, auto = false))
         val f = frame("2026-10-21T12:00:00Z", brightness = screen)
         assertEquals(
-            json("""{"available":false,"autoSupported":true,"level":50,"auto":false,"dimmed":false}"""),
+            json("""{"available":false,"autoSupported":true,"level":50,"auto":false,"dimmed":false,"sun":null}"""),
             json(f.get("/api/v1/display").body())["brightness"],
         )
     }

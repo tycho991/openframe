@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 /** Result of a change: new settings and the errors per field. */
 data class PatchResult(
@@ -162,10 +163,87 @@ object SettingsPatch {
                 "weekend" -> d = d.copy(weekend = applyWindow(d.weekend, v, path, errors))
                 "wakeMinutes" -> JsonFields.int(v, path, DisplayScheduleSettings.WAKE_MINUTES, errors)?.let { d = d.copy(wakeMinutes = it) }
                 "dimLevel" -> JsonFields.int(v, path, DisplayScheduleSettings.DIM_LEVEL, errors)?.let { d = d.copy(dimLevel = it) }
+                "dimMode" -> enum(v, path, DimMode.serializer(), errors)?.let { d = d.copy(dimMode = it) }
+                "place" -> if (v is JsonNull) d = d.copy(place = null) else place(v, path, errors)?.let { d = d.copy(place = it) }
                 else -> errors[path] = "Unknown field"
             }
         }
+        // Checked on the schedule after the change, so that the mode and a place can come in one change.
+        if (d.dimMode == DimMode.SUN && d.place == null) {
+            val field = if ("dimMode" in value) "displaySchedule.dimMode" else "displaySchedule.place"
+            errors.putIfAbsent(field, "The dim mode sun needs a place")
+            d = d.copy(dimMode = base.dimMode, place = base.place)
+        }
         return d
+    }
+
+    /** A whole place; each wrong field is named, e.g. `displaySchedule.place.latitude`. */
+    private fun place(
+        value: JsonElement,
+        path: String,
+        errors: MutableMap<String, String>,
+    ): FramePlace? {
+        if (value !is JsonObject) {
+            errors[path] = "Expected an object or null"
+            return null
+        }
+        val before = errors.size
+        value.keys.filter { it !in PLACE_FIELDS }.forEach { errors["$path.$it"] = "Unknown field" }
+        val name = text(value["name"], "$path.name", 1, nullable = false, errors)
+        val region = text(value["region"], "$path.region", 0, nullable = true, errors)
+        val country = text(value["country"], "$path.country", 0, nullable = true, errors)
+        val code = value["countryCode"]
+        val countryCode =
+            when {
+                code is JsonNull -> {
+                    null
+                }
+
+                code is JsonPrimitive && code.isString && FramePlace.COUNTRY_CODE.matches(code.content) -> {
+                    code.content
+                }
+
+                else -> {
+                    errors["$path.countryCode"] = "Expected two capital letters or null"
+                    null
+                }
+            }
+        val latitude = degrees(value["latitude"], "$path.latitude", FramePlace.LATITUDE, errors)
+        val longitude = degrees(value["longitude"], "$path.longitude", FramePlace.LONGITUDE, errors)
+        if (errors.size > before || name == null || latitude == null || longitude == null) return null
+        return FramePlace(name, region, country, countryCode, latitude, longitude)
+    }
+
+    /** A text of [minLength] to [FramePlace.NAME_MAX_LENGTH] characters, or `null` where [nullable]. */
+    private fun text(
+        value: JsonElement?,
+        key: String,
+        minLength: Int,
+        nullable: Boolean,
+        errors: MutableMap<String, String>,
+    ): String? {
+        if (nullable && value is JsonNull) return null
+        val t = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val length = t?.codePointCount(0, t.length)
+        if (t == null || length == null || length < minLength || length > FramePlace.NAME_MAX_LENGTH) {
+            errors[key] = "Expected a text of $minLength to ${FramePlace.NAME_MAX_LENGTH} characters${if (nullable) " or null" else ""}"
+            return null
+        }
+        return t
+    }
+
+    private fun degrees(
+        value: JsonElement?,
+        key: String,
+        range: IntRange,
+        errors: MutableMap<String, String>,
+    ): Double? {
+        val n = (value as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+        if (n == null || n.isNaN() || n < range.first || n > range.last) {
+            errors[key] = "Expected a number from ${range.first} to ${range.last}"
+            return null
+        }
+        return n
     }
 
     private fun applyWindow(
@@ -253,4 +331,6 @@ object SettingsPatch {
         errors[key] = "Allowed: ${names.joinToString()}"
         return null
     }
+
+    private val PLACE_FIELDS = setOf("name", "region", "country", "countryCode", "latitude", "longitude")
 }

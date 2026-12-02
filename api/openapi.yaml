@@ -1590,13 +1590,14 @@ components:
           type: [string, "null"]
           pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
           description: >-
-            From this time to the end of the period the display is at `dimLevel`; `null` for no dimming. It lies after
-            `on` and before `off` along the period; with equal times any time but `on`.
+            In dim mode `fixed`, from this time the display fades over 30 minutes to `dimLevel` and keeps it to the
+            end of the period; `null` for no dimming. It stays stored in dim mode `sun` but does not apply. It lies
+            after `on` and before `off` along the period; with equal times any time but `on`.
 
     DisplaySchedule:
       type: object
       additionalProperties: false
-      required: [enabled, weekdays, weekend, wakeMinutes, dimLevel]
+      required: [enabled, weekdays, weekend, wakeMinutes, dimLevel, dimMode, place]
       properties:
         enabled:
           type: boolean
@@ -1612,7 +1613,39 @@ components:
           type: integer
           minimum: 1
           maximum: 100
-          description: "Brightness in percent from a window's `dim` time, while openframe may modify system settings."
+          description: >-
+            Brightness in percent at night, while openframe may modify system settings: in dim mode `fixed` from 30
+            minutes after a window's `dim` time, in dim mode `sun` from the end of civil dusk.
+        dimMode: { $ref: "#/components/schemas/DimMode" }
+        place:
+          description: >-
+            Where the frame stands, for dim mode `sun`; `null` without one. A result of `GET /places` can be sent
+            unchanged. It is stored only on the frame.
+          oneOf:
+            - $ref: "#/components/schemas/FramePlace"
+            - type: "null"
+
+    DimMode:
+      type: string
+      enum: [fixed, sun]
+      description: >-
+        `fixed` dims from each window's `dim` time, fading over 30 minutes from the day brightness to `dimLevel`.
+        `sun` follows the sun at `place`: the day brightness while the sun is at −0.833° or higher, `dimLevel` at −6°
+        or lower, and a fade by the sun's elevation in between, falling in the evening and rising in the morning. A
+        brightness set through `PUT /display` during the dim period (sunset to sunrise in mode `sun`) holds until it
+        ends. Mode `sun` needs a `place`.
+
+    FramePlace:
+      type: object
+      additionalProperties: false
+      required: [name, region, country, countryCode, latitude, longitude]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        region: { type: [string, "null"], maxLength: 200 }
+        country: { type: [string, "null"], maxLength: 200 }
+        countryCode: { type: [string, "null"], pattern: "^[A-Z]{2}$", description: "ISO 3166 alpha-2 code." }
+        latitude: { type: number, minimum: -90, maximum: 90, description: "Degrees." }
+        longitude: { type: number, minimum: -180, maximum: 180, description: "Degrees." }
 
     DisplayState:
       type: object
@@ -1644,7 +1677,7 @@ components:
     BrightnessState:
       type: object
       additionalProperties: false
-      required: [available, autoSupported, level, auto, dimmed]
+      required: [available, autoSupported, level, auto, dimmed, sun]
       properties:
         available: { type: boolean, description: "openframe may modify system settings and can set the brightness." }
         autoSupported: { type: boolean, description: "The device has a light sensor, so the mode `auto` is accepted." }
@@ -1654,7 +1687,25 @@ components:
           maximum: 100
           description: "Android's brightness now in percent, also without the permission; changes on the device show within 30 seconds."
         auto: { type: boolean, description: "Android's automatic brightness is on." }
-        dimmed: { type: boolean, description: "The display schedule dims the display at the moment." }
+        dimmed:
+          type: boolean
+          description: >-
+            The display schedule dims the display at the moment: from a `dim` time to the end of that night, or in dim
+            mode `sun` from sunset to sunrise.
+        sun:
+          description: "Today's sun times at the frame's place in dim mode `sun`; `null` in mode `fixed`."
+          oneOf:
+            - $ref: "#/components/schemas/SunTimes"
+            - type: "null"
+
+    SunTimes:
+      type: object
+      additionalProperties: false
+      required: [sunrise, sunset]
+      description: "Sunrise and sunset (−0.833°) on the current day in the frame's time zone."
+      properties:
+        sunrise: { type: [string, "null"], format: date-time, description: "`null` if the sun does not rise that day." }
+        sunset: { type: [string, "null"], format: date-time, description: "`null` if the sun does not set that day." }
 
     Brightness:
       type: object
@@ -1728,7 +1779,8 @@ components:
       additionalProperties: false
       description: >-
         Like `Settings`, all fields optional, `clock`, `caption`, `displaySchedule` and `brightness` also partially.
-        A `dim` of `null` removes a window's dim time. An unknown field gives 400.
+        A `dim` of `null` removes a window's dim time; `displaySchedule.place` is replaced as a whole. An unknown
+        field gives 400.
       properties:
         name:
           type: string
@@ -1765,6 +1817,12 @@ components:
             weekend: { $ref: "#/components/schemas/DisplayWindowPatch" }
             wakeMinutes: { type: integer, minimum: 1, maximum: 120 }
             dimLevel: { type: integer, minimum: 1, maximum: 100 }
+            dimMode: { $ref: "#/components/schemas/DimMode" }
+            place:
+              description: "The whole place, or `null` to remove it; mode `sun` needs one after the change."
+              oneOf:
+                - $ref: "#/components/schemas/FramePlace"
+                - type: "null"
         autoUpdateCheck: { type: boolean }
         brightness:
           type: object
