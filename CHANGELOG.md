@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0](https://github.com/tycho991/openframe/compare/v0.16.2...v0.17.0) (2026-12-02)
+
+
+### Features
+
+* dim by the sun and fade at the dim time ([#166](https://github.com/tycho991/openframe/issues/166)) ([3e0f53b](https://github.com/tycho991/openframe/commit/3e0f53b790c1e4ecc4595b431b2d72c4b0c1a8e3))
+* offline place search through GET /places ([#164](https://github.com/tycho991/openframe/issues/164)) ([ec1291e](https://github.com/tycho991/openframe/commit/ec1291e5cf8557e62a2848e3847cda276ef10b00))
+
 ## [0.16.2](https://github.com/tycho991/openframe/compare/v0.16.1...v0.16.2) (2026-12-01)
 
 
