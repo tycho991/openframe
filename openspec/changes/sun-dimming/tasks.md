@@ -57,14 +57,14 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 
 ## 6. Web UI
 
-- [ ] 6.1 `PlaceSearch` component (decision 8) and the schedule section of `SettingsView`: dim mode, dim time fields only
+- [x] 6.1 `PlaceSearch` component (decision 8) and the schedule section of `SettingsView`: dim mode, dim time fields only
   for "At a fixed time", place, today's sun times formatted with `lib/frameTime.ts` in the frame's zone, attribution,
   save disabled without a place in mode "By the sun"; the shortest query from `lib/limits.ts`, which exports
   `places.query` and the place's limits; texts in `en.json` and `de.json`. Verify: `npm test` unit tests for debounce,
   abort of a stale request, keyboard selection, and sun times of a frame in `Asia/Tokyo` seen from `America/New_York`
   (`web-admin` › Frame times in the interface › Sun times from another zone); `limits.test.ts` compares the new
   constants with the fixture; `npm run lint` and `npm run typecheck` are green.
-- [ ] 6.2 e2e (own `OPENFRAME_E2E_PORT`): choose "By the sun", search "kass", pick the place, save; reload shows the
+- [x] 6.2 e2e (own `OPENFRAME_E2E_PORT`): choose "By the sun", search "kass", pick the place, save; reload shows the
   place and the sun times; "neustadt" lists regions; a name without a match shows the empty state; mode "By the sun"
   without a place cannot be saved; the attribution is next to the place. Verify: `npm run e2e` is green and covers
   `web-admin` › Display schedule in the interface › Dim by the sun, › Place search in the interface (all four),
@@ -72,7 +72,7 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
 
 ## 7. Documentation
 
-- [ ] 7.1 README: the dim modes, the elevation limits with an example winter and summer evening, that in summer the
+- [x] 7.1 README: the dim modes, the elevation limits with an example winter and summer evening, that in summer the
   fade often lies after the off time, the 30-minute fade at a fixed time, the place stored only on the frame, and for
   Home Assistant: a brightness holds until sunrise in the dim period, use `dimmed` as a condition, and let
   light-sensor automations send only changes of at least 5 % or once a minute. Verify: the text reads correctly in

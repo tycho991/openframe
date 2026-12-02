@@ -3,6 +3,9 @@ import type { components } from "./schema";
 type S = components["schemas"];
 export type Info = S["Info"];
 export type Settings = S["Settings"];
+export type FramePlace = S["FramePlace"];
+export type PlaceResult = S["PlaceResult"];
+export type SunTimes = S["SunTimes"];
 export type SettingsPatch = S["SettingsPatch"];
 export type Photo = S["Photo"];
 export type PhotoPatch = S["PhotoPatch"];
@@ -217,6 +220,9 @@ export function createApi(options: ApiOptions) {
     pollSourceLogin: (flowId: string) =>
       call<SourceLoginState>("GET", `/sources/login/${encodeURIComponent(flowId)}`),
     display: (signal?: AbortSignal) => call<DisplayState>("GET", "/display", undefined, true, signal),
+    /** The frame's places whose name starts with [q], named in the frame's language (spec place-search). */
+    places: (q: string, signal?: AbortSignal) =>
+      call<S["PlaceList"]>("GET", "/places" + query({ q }), undefined, true, signal).then((r) => r.places),
     /** Switches the display now, until the schedule's next switching time. 409 while not available. */
     setDisplay: (on: boolean) => call<DisplayState>("PUT", "/display", { on }),
     /**

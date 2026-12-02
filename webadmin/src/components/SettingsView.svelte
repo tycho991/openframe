@@ -10,7 +10,9 @@
   import { i18n, t, tOr, type Key } from "../lib/i18n/i18n.svelte";
   import { drafts } from "../lib/drafts.svelte";
   import { errorText } from "../lib/i18n/errors";
-  import { formatFrameTime } from "../lib/frameTime";
+  import { formatFrameTime, formatSunTime } from "../lib/frameTime";
+  import PlaceAttribution from "./PlaceAttribution.svelte";
+  import PlaceSearch from "./PlaceSearch.svelte";
   import { poll, Sequence } from "../lib/poll";
   import { api, refreshState, session } from "../lib/session.svelte";
   import { untrack } from "svelte";
@@ -110,11 +112,32 @@
   }
 
   /** The dim fields carry the brightness notice while the frame may not change its brightness. */
-  const dimHint = $derived(
-    display && !brightnessAvailable
-      ? `${t("settings.dimHint")} ${t("brightness.notAvailable")}`
-      : t("settings.dimHint"),
-  );
+  const dimHint = $derived.by(() => {
+    const hint =
+      form?.displaySchedule.dimMode === "sun" ? t("settings.dimHint.sun") : t("settings.dimHint.fixed");
+    return display && !brightnessAvailable ? `${hint} ${t("brightness.notAvailable")}` : hint;
+  });
+
+  /** Mode "By the sun" without a place cannot be saved, as the frame would refuse it. */
+  const placeMissing = $derived(form?.displaySchedule.dimMode === "sun" && !form.displaySchedule.place);
+
+  /**
+   * Today's sun times at the saved place, in the frame's zone (spec web-admin, "Frame times in the interface"); only
+   * while the form shows that place, so that a place being changed shows no stale times.
+   */
+  const sunTimes = $derived.by(() => {
+    const sun = display?.brightness.sun;
+    if (
+      !sun ||
+      !form ||
+      !saved ||
+      JSON.stringify(form.displaySchedule.place) !== JSON.stringify(saved.displaySchedule.place)
+    )
+      return null;
+    const time = (iso: string | null) =>
+      formatSunTime(iso, session.timeZone, i18n.lang) ?? t("settings.sunNever");
+    return t("settings.sunTimes", { sunrise: time(sun.sunrise), sunset: time(sun.sunset) });
+  });
 
   const displayText = $derived.by(() => {
     if (!display) return "";
@@ -244,12 +267,17 @@
     form = structuredClone($state.snapshot(saved));
   }
 
+  /** Fields the frame takes only as a whole: the place replaces the stored one, or `null` removes it. */
+  const WHOLE = new Set(["place"]);
+
   /** Only the changed fields, `clock` and `displaySchedule` also partially. */
   function patch(from: object, to: object): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     const before = from as Record<string, unknown>;
     for (const [key, value] of Object.entries(to)) {
-      if (value !== null && typeof value === "object") {
+      if (WHOLE.has(key)) {
+        if (JSON.stringify(value) !== JSON.stringify(before[key])) out[key] = value;
+      } else if (value !== null && typeof value === "object") {
         const inner = patch(before[key] as object, value as object);
         if (Object.keys(inner).length > 0) out[key] = inner;
       } else if (value !== before[key]) {
@@ -262,6 +290,8 @@
   function fieldError(key: string): string | undefined {
     if (!errors[key]) return undefined;
     if (key === "displaySchedule.enabled") return t("display.notAvailable");
+    if (key === "displaySchedule.dimMode" || key === "displaySchedule.place")
+      return t("settings.placeNeeded");
     const range = ranges[key];
     return range ? t("settings.range", { min: range[0], max: range[1] }) : t("settings.invalid");
   }
@@ -434,21 +464,7 @@
           />
           <span>{t("settings.captionPlace")}</span>
         </label>
-        <!-- Shipped with the frame's place data; plain links, nothing is loaded from there. The full source note
-             is in the licence menu. -->
-        <span class="hint" id="s-caption-attribution">
-          {t("settings.placeAttribution")} (<a
-            href="https://www.geonames.org/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            geonames.org
-          </a>),
-          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
-            CC BY 4.0
-          </a>;
-          {t("settings.placeChanges")}
-        </span>
+        <PlaceAttribution id="s-caption-attribution" />
       </div>
       <div class="field">
         <label for="s-caption-pos">{t("settings.captionPosition")}</label>
@@ -528,26 +544,64 @@
         {/each}
       </div>
       <span class="hint">{t("settings.displayTimesHint")}</span>
-      <div class="times">
-        {#each windows as day (day)}
-          {@const path = `displaySchedule.${day}.dim`}
-          <div class="field">
-            <label for="s-{day}-dim">{option("settings.display", day + ".dim")}</label>
-            <!-- Empty for no dimming: the frame stores `null`. -->
-            <input
-              id="s-{day}-dim"
-              type="time"
-              bind:value={
-                () => form!.displaySchedule[day].dim ?? "",
-                (v) => (form!.displaySchedule[day].dim = v || null)
-              }
-              aria-invalid={!!errors[path]}
-              aria-describedby="s-dim-hint"
-            />
-            {#if fieldError(path)}<span class="error" role="alert">{fieldError(path)}</span>{/if}
-          </div>
-        {/each}
+      <div class="field">
+        <span id="s-dim-mode-label">{t("settings.dimMode")}</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="s-dim-mode-label">
+          {#each ["fixed", "sun"] as const as mode (mode)}
+            <label>
+              <input type="radio" name="s-dim-mode" value={mode} bind:group={form.displaySchedule.dimMode} />
+              <span>{option("settings.dimMode", mode)}</span>
+            </label>
+          {/each}
+        </div>
+        {#if fieldError("displaySchedule.dimMode")}<span class="error" role="alert">
+            {fieldError("displaySchedule.dimMode")}
+          </span>{/if}
       </div>
+      {#if form.displaySchedule.dimMode === "sun"}
+        {@const placeError = placeMissing
+          ? t("settings.placeNeeded")
+          : Object.keys(errors).some((k) => k.startsWith("displaySchedule.place"))
+            ? fieldError("displaySchedule.place")
+            : undefined}
+        <div class="field">
+          <label for="s-place">{t("settings.place")}</label>
+          <PlaceSearch
+            id="s-place"
+            value={form.displaySchedule.place}
+            onpick={(place) => (form!.displaySchedule.place = place)}
+            invalid={!!placeError}
+            describedby="s-place-hint s-place-attribution"
+          />
+          <span class="hint" id="s-place-hint">
+            {t("settings.placeHint", { min: LIMITS.placeQuery[0] })}
+          </span>
+          {#if placeError}<span class="error" role="alert">{placeError}</span>{/if}
+          {#if sunTimes}<span class="sun-times" aria-live="polite">{sunTimes}</span>{/if}
+          <PlaceAttribution id="s-place-attribution" />
+        </div>
+      {:else}
+        <div class="times">
+          {#each windows as day (day)}
+            {@const path = `displaySchedule.${day}.dim`}
+            <div class="field">
+              <label for="s-{day}-dim">{option("settings.display", day + ".dim")}</label>
+              <!-- Empty for no dimming: the frame stores `null`. -->
+              <input
+                id="s-{day}-dim"
+                type="time"
+                bind:value={
+                  () => form!.displaySchedule[day].dim ?? "",
+                  (v) => (form!.displaySchedule[day].dim = v || null)
+                }
+                aria-invalid={!!errors[path]}
+                aria-describedby="s-dim-hint"
+              />
+              {#if fieldError(path)}<span class="error" role="alert">{fieldError(path)}</span>{/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
       <div class="field">
         <label for="s-dim-level">{t("settings.dimLevel")}</label>
         <input
@@ -745,7 +799,7 @@
       {#if dirty}
         <button type="button" onclick={discard} disabled={status === "saving"}>{t("common.discard")}</button>
       {/if}
-      <button type="submit" class="primary" disabled={!dirty || status === "saving"}>
+      <button type="submit" class="primary" disabled={!dirty || placeMissing || status === "saving"}>
         {t("common.save")}
       </button>
     </div>
@@ -769,10 +823,6 @@
   legend {
     font-weight: 700;
     padding: 0 4px;
-  }
-  /* A link in running text: taller hit area without changing the line (spec web-admin, "Touch targets"). */
-  .hint a {
-    padding-block: 14px;
   }
   .actions {
     position: sticky;
@@ -849,6 +899,28 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
+  }
+  .segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .segmented label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--outline);
+    border-radius: var(--radius-s);
+    cursor: pointer;
+  }
+  .segmented label:has(input:checked) {
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  .sun-times {
+    font-weight: 600;
   }
   .times {
     display: grid;
