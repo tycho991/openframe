@@ -6,10 +6,11 @@ import android.os.Parcel
 import android.os.Process
 import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormat
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.io.File
@@ -20,7 +21,9 @@ import java.time.Instant
  * The raw binder protocol between [RemoteMediaEngine] in the app process and [DecoderService] in the process `:decode`
  * (design decision 1 of `crash-resilience`): one transaction code per call, arguments and results in the [Parcel]. A
  * reply starts with a status; an error carries what the caller throws again, so only a crash or a kill of the decoder
- * process reaches the caller as a `DeadObjectException`.
+ * process reaches the caller as a `DeadObjectException`. Both sides ship in one APK, so the layout has no versions: a
+ * render carries the [PosterFrame] of a video, and a probe result its length (`video-support`); the media type follows
+ * from the format.
  */
 internal object DecoderProtocol {
     const val PROBE = IBinder.FIRST_CALL_TRANSACTION
@@ -38,7 +41,7 @@ internal object DecoderProtocol {
     fun probe(
         binder: IBinder,
         file: File,
-    ): ImageInfo = call(binder, PROBE, { writeString(file.path) }) { readInfo() }
+    ): MediaInfo = call(binder, PROBE, { writeString(file.path) }) { readInfo() }
 
     fun readMetadata(
         binder: IBinder,
@@ -53,6 +56,7 @@ internal object DecoderProtocol {
         height: Int,
         region: Region,
         quality: Int,
+        frame: PosterFrame,
     ) = call(binder, RENDER, {
         writeString(source.path)
         writeString(target.path)
@@ -63,6 +67,7 @@ internal object DecoderProtocol {
         writeDouble(region.width)
         writeDouble(region.height)
         writeInt(quality)
+        writeString(frame.name)
     }) { }
 
     fun pid(binder: IBinder): Int = call(binder, PID, {}) { readInt() }
@@ -147,7 +152,9 @@ internal object DecoderProtocol {
                     val width = data.readInt()
                     val height = data.readInt()
                     val region = Region(data.readDouble(), data.readDouble(), data.readDouble(), data.readDouble())
-                    engine.render(source, target, width, height, region, data.readInt())
+                    val quality = data.readInt()
+                    val frame = PosterFrame.valueOf(data.readString()!!)
+                    engine.render(source, target, width, height, region, quality, frame)
                     reply.writeInt(OK)
                 }
 
@@ -169,7 +176,7 @@ internal object DecoderProtocol {
         return true
     }
 
-    private fun Parcel.writeInfo(info: ImageInfo) {
+    private fun Parcel.writeInfo(info: MediaInfo) {
         writeString(info.format.name)
         writeInt(info.width)
         writeInt(info.height)
@@ -179,15 +186,23 @@ internal object DecoderProtocol {
             writeInt(it.nano)
         }
         writeGps(info.gps)
+        writeLong(info.durationMs ?: NO_DURATION)
+        writeInt(info.rotation)
     }
 
-    private fun Parcel.readInfo(): ImageInfo {
-        val format = ImageFormat.valueOf(readString()!!)
+    private fun Parcel.readInfo(): MediaInfo {
+        val format = MediaFormat.valueOf(readString()!!)
         val width = readInt()
         val height = readInt()
         val takenAt = if (readInt() == 1) Instant.ofEpochSecond(readLong(), readInt().toLong()) else null
-        return ImageInfo(format, width, height, takenAt, readGps())
+        val gps = readGps()
+        val durationMs = readLong().takeIf { it != NO_DURATION }
+        val rotation = readInt()
+        return MediaInfo(format, width, height, takenAt, gps, durationMs, rotation)
     }
+
+    /** The length of a photo in the parcel; a video's is never negative. */
+    private const val NO_DURATION = -1L
 
     private fun Parcel.writeGps(gps: GeoPoint?) {
         writeInt(if (gps != null) 1 else 0)

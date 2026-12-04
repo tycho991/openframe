@@ -34,4 +34,6 @@ export const LIMITS = {
   albumPath: 255,
   deviceName: 64,
   pairingCode: 6,
+  /** The largest video file an upload may send, in bytes (1 GiB). */
+  maxVideoBytes: 1073741824,
 } as const;

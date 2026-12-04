@@ -65,6 +65,10 @@ The Android probe of a video runs in `:decode`:
 - `MediaCodecList(REGULAR_CODECS).findDecoderForFormat` and `VideoCapabilities.areSizeAndRateSupported` (all API 21)
   decide whether a decoder plays the track. On API 21 `findDecoderForFormat` fails when the format holds
   `KEY_FRAME_RATE`, so the frame rate is removed from the format and checked through the capabilities.
+- The chosen decoder must also list the track's profile in its `profileLevels`: an H.264 High-profile clip is
+  `UNSUPPORTED` on a decoder that plays only Baseline, as the software decoder of the API 21 emulator does. The
+  profile comes from `KEY_PROFILE` or, for H.264, from the sequence parameter set in `csd-0`; without one, the check
+  is left out.
 
 A video with no decoder is `UNSUPPORTED`. A file with no video track, or with no length, is `CORRUPT`.
 
@@ -112,9 +116,11 @@ Alternatives:
 `MediaPlayer` decodes in Android's media server process. Its `MEDIA_ERROR_SERVER_DIED` is a playback error like any
 other.
 
-Rotation: on API 21+ the surface texture's transform carries the track's rotation, so the matrix works in rotated
-coordinates as the index does. If a device's `onVideoSizeChanged` reports the unrotated size, the layer adds the
-rotation to the matrix itself. This is a device test row.
+Rotation: the probe stores the track's rotation in the index (`PhotoEntry.rotation`, not part of the API), and the
+display gets it with the item. Some platforms rotate the video on the surface texture, others do not: on the API 21
+emulator `onVideoSizeChanged` reports the already rotated size while the texture's transform holds no rotation, so
+the video would play sideways. The layer therefore adds the stored rotation to the matrix unless the texture's
+transform already carries it. This is a device test row.
 
 ### 5. Item time in the controller
 

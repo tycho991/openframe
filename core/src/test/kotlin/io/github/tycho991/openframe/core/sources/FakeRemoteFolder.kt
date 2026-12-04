@@ -29,8 +29,10 @@ class FakeRemoteFolder : RemoteFolder {
         bytes: ByteArray,
         etag: String = "etag-${bytes.size}-${path.hashCode()}",
         modifiedMs: Long = 1_760_000_000_000L,
+        /** The size the listing gives, by default that of [bytes]; a larger one lists a file too big to hold in a test. */
+        listedSize: Long = bytes.size.toLong(),
     ) {
-        content[path] = RemoteFile(path, etag, bytes.size.toLong(), modifiedMs) to bytes
+        content[path] = RemoteFile(path, etag, listedSize, modifiedMs) to bytes
     }
 
     fun remove(path: String) {

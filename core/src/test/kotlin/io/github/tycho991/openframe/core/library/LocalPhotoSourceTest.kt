@@ -3,9 +3,10 @@ package io.github.tycho991.openframe.core.library
 import io.github.tycho991.openframe.core.api.PhotoPageDto
 import io.github.tycho991.openframe.core.http.ApiJson
 import io.github.tycho991.openframe.core.log.AppLog
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.JvmFolderLister
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.Fixtures
@@ -45,19 +46,93 @@ class LocalPhotoSourceTest {
             .map { it.path }
             .sorted()
 
+    /** Spec `photo-library`: Supported formats › Mixed folder. */
     @Test
     fun `Mixed folder`() {
         Fixtures.copy("landscape.jpg", File(photos, "a.jpg"))
         Fixtures.copy("image.png", File(photos, "b.png"))
         Fixtures.copy("note.txt", File(photos, "note.txt"))
-        File(photos, "c.mp4").writeBytes(ByteArray(100))
+        Fixtures.video("clip-720p.mp4").copyTo(File(photos, "c.mp4"))
         scan()
-        assertEquals(listOf("a.jpg", "b.png"), paths())
+        assertEquals(listOf("a.jpg", "b.png", "c.mp4"), paths())
+        val byPath =
+            index.library.value.photos.values
+                .associateBy { it.path }
+        assertEquals(MediaType.PHOTO, byPath.getValue("a.jpg").mediaType)
+        assertEquals(MediaType.PHOTO, byPath.getValue("b.png").mediaType)
+        assertNull(byPath.getValue("b.png").durationMs)
+        val clip = byPath.getValue("c.mp4")
+        assertEquals(MediaType.VIDEO, clip.mediaType, "c.mp4 is a video")
+        assertEquals(2_000L, clip.durationMs)
+        assertEquals(1280 to 720, clip.width to clip.height)
         assertTrue(
             index.library.value.skipped
                 .isEmpty(),
-            "Files without an image extension are ignored, not skipped",
+            "Files without an image or video extension are ignored, not skipped",
         )
+    }
+
+    /** Spec `photo-library`: Supported videos (› Codec the device cannot play, › Sound only) in the folder. */
+    @Test
+    fun `Videos the device cannot play or without a video track are skipped`() {
+        for (name in listOf("clip-hevc.mov", "audio-only.mp4", "truncated.mp4", "clip-vp8.webm", "clip-short.mp4")) {
+            Fixtures.video(name).copyTo(File(photos, "clips/$name"))
+        }
+        val old = LocalPhotoSource(photos, JvmMediaEngine(playableCodecs = setOf("h264", "vp8")), index, log)
+        runBlocking { old.scan() }
+        assertEquals(listOf("clips/clip-short.mp4", "clips/clip-vp8.webm"), paths())
+        assertEquals(
+            mapOf(
+                "clips/clip-hevc.mov" to SkipReason.UNSUPPORTED,
+                "clips/audio-only.mp4" to SkipReason.CORRUPT,
+                "clips/truncated.mp4" to SkipReason.CORRUPT,
+            ),
+            index.library.value.skipped
+                .associate { it.path to it.reason },
+        )
+        assertTrue(
+            index.library.value.photos.values
+                .all { it.isVideo && it.album == "clips" },
+        )
+    }
+
+    /** Spec `photo-library`: Video size limit › Large video in the folder, with a sparse file of 1 GiB + 1 byte. */
+    @Test
+    fun `Video size limit - Large video in the folder`() {
+        val large = Fixtures.video("clip-720p.mp4").copyTo(File(photos, "large.mp4"))
+        java.io.RandomAccessFile(large, "rw").use { it.setLength(MediaEngine.MAX_VIDEO_BYTES + 1) }
+        // Exactly at the limit is still taken; the probe of the fake reads only the header and the movie box.
+        val atLimit = Fixtures.video("clip-720p.mp4").copyTo(File(photos, "at-limit.mp4"))
+        java.io.RandomAccessFile(atLimit, "rw").use { it.setLength(MediaEngine.MAX_VIDEO_BYTES) }
+        scan()
+        val skipped = index.library.value.skipped
+        assertEquals(listOf("large.mp4" to SkipReason.TOO_LARGE), skipped.map { it.path to it.reason })
+        assertEquals(MediaEngine.MAX_VIDEO_BYTES + 1, skipped.single().fileSize)
+        assertEquals(1, engine.probes.get(), "the large video is never probed, only the one at the limit")
+        assertEquals(listOf("at-limit.mp4"), paths())
+    }
+
+    /** Spec `photo-library`: Metadata of videos (› Portrait clip, › Clip with a location) in the index. */
+    @Test
+    fun `Metadata of videos in the index`() {
+        Fixtures.video("clip-rotated.mp4").copyTo(File(photos, "portrait.mp4"))
+        val noDate = Fixtures.video("clip-short.mp4").copyTo(File(photos, "short.mp4")).apply { setLastModified(1_700_000_000_000) }
+        scan()
+        val portrait =
+            index.library.value.photos
+                .getValue(PhotoEntry.idFor("local", "portrait.mp4"))
+        assertEquals(720 to 1280, portrait.width to portrait.height)
+        assertEquals(90, portrait.rotation, "for the display, which turns the video where the platform does not")
+        assertEquals(2_000L, portrait.durationMs)
+        assertEquals(Instant.parse("2025-07-14T16:20:00Z").toEpochMilli(), portrait.takenAtMs)
+        assertEquals(43.3188, portrait.gps!!.lat, 1e-6)
+        assertEquals(11.3308, portrait.gps!!.lon, 1e-6)
+        val short =
+            index.library.value.photos
+                .getValue(PhotoEntry.idFor("local", "short.mp4"))
+        assertEquals(noDate.lastModified(), short.takenAtMs, "without a creation time the file date applies")
+        assertEquals(1_200L, short.durationMs)
+        assertEquals(0, short.rotation)
     }
 
     @Test
@@ -406,7 +481,7 @@ class LocalPhotoSourceTest {
         // The upload arrives while the scan is probing a file, after the file list was taken.
         val racing =
             object : MediaEngine by engine {
-                override fun probe(file: File): ImageInfo {
+                override fun probe(file: File): MediaInfo {
                     if (!added) {
                         added = true
                         Fixtures.copy("image.png", uploaded)
@@ -438,7 +513,7 @@ class LocalPhotoSourceTest {
         // The user saves a section and hides the photo while the scan probes its new version.
         val racing =
             object : MediaEngine by engine {
-                override fun probe(file: File): ImageInfo {
+                override fun probe(file: File): MediaInfo {
                     index.edit { it.put(it.get(id)!!.copy(crop = Crop(0.2, 0.3, 1.5), hidden = true)) }
                     return engine.probe(file)
                 }

@@ -1,6 +1,8 @@
 package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.log.AppLog
+import io.github.tycho991.openframe.core.platform.MediaType
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.TestClock
@@ -19,6 +21,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.Duration
 import java.time.Instant
+import javax.imageio.ImageIO
 
 /** Spec `photo-library`: Entries of the trash, Trash without its saved state, Retention, storage pressure. */
 class TrashStoreTest {
@@ -139,6 +142,51 @@ class TrashStoreTest {
         trash.purge()
         assertTrue(trash.items().isEmpty())
         assertTrue(own.exists() && stray.exists() && oddName.exists(), "the user's own files stay")
+    }
+
+    /** › Entries of the trash › Entry with two files, with an image and a video (design decision 2 of `video-support`). */
+    @Test
+    fun `An entry holds one image or video file, an image and a video together are damaged`() {
+        val both = folder("1795400000000-00000020", "a.jpg")
+        Fixtures.video("clip-720p.mp4").copyTo(File(both, "b.mp4"))
+        val video = File(photos, ".trash/1795400000000-00000021").apply { mkdirs() }
+        Fixtures.video("clip-720p.mp4").copyTo(File(video, "clips/c.mov"))
+        val items = store().items().associateBy { it.id }
+        assertTrue(items.getValue("1795400000000-00000020").damaged, "an image and a video in one entry")
+        val single = items.getValue("1795400000000-00000021")
+        assertFalse(single.damaged)
+        assertEquals("clips/c.mov", single.path)
+    }
+
+    /** › Entries of the trash › Deleted video: listed with a thumbnail from the video, restored as a video. */
+    @Test
+    fun `Entries of the trash - Deleted video`() {
+        TestFrame(File(dir, "frame")).use { frame ->
+            Fixtures.video("clip-720p.mp4").copyTo(File(frame.photos, "family/clip.mp4"))
+            frame.scan()
+            val id = PhotoEntry.idFor("local", "family/clip.mp4")
+            assertTrue(frame.core.library.delete(id, "0123456789abcdef"))
+            val item =
+                frame.core.library.trash
+                    .items()
+                    .single()
+            assertFalse(item.damaged)
+            assertEquals(MediaType.VIDEO, item.thumbEntry!!.mediaType)
+            val thumb = frame.get("/api/v1/trash/${item.id}/thumb")
+            assertEquals(200, thumb.statusCode(), thumb.body())
+            assertEquals(PosterFrame.PREVIEW, frame.engine.frames.last(), "the thumbnail is the poster")
+            val image = ImageIO.read(java.io.ByteArrayInputStream(thumb.bytes()))
+            assertEquals(400 to 225, image.width to image.height)
+            val restored = frame.core.library.restore(listOf(item.id), null)
+            assertEquals(listOf(item.id to id), restored.restored)
+            val back =
+                frame.core.library.index.library.value.photos
+                    .getValue(id)
+            assertEquals(MediaType.VIDEO, back.mediaType)
+            assertEquals(2_000L, back.durationMs)
+            assertEquals("family", back.album)
+            assertTrue(File(frame.photos, "family/clip.mp4").isFile)
+        }
     }
 
     @Test

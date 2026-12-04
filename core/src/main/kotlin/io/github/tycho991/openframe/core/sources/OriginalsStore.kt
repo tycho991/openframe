@@ -37,6 +37,9 @@ class OriginalsStore(
     /** Names of originals that a rendering waits for; a trim leaves them, see [pin]. */
     private val pinned = HashMap<String, Int>()
 
+    /** Names of the originals of the videos on screen and next up; a trim leaves them, see [keepShown]. */
+    private var shown: Set<String> = emptySet()
+
     private fun files(): List<File> = listFolder(dir).orEmpty().toList()
 
     /** Where the original of [entry] is, or would be. */
@@ -122,8 +125,18 @@ class OriginalsStore(
     }
 
     /**
+     * Keeps the originals of [entries], the videos of this source on screen and next up, through every [trim] until the
+     * next call, which replaces them (design decision 6 of `video-support`): the budget never removes a video that is
+     * playing or about to play.
+     */
+    @Synchronized
+    fun keepShown(entries: Collection<PhotoEntry>) {
+        shown = entries.mapTo(HashSet()) { fileOf(it).name }
+    }
+
+    /**
      * Removes the files with the oldest use until the total is within [budgetBytes], never [keep] (the original that was
-     * just fetched for a rendering) and no pinned one. Returns the number removed.
+     * just fetched for a rendering), no pinned one and none kept for the screen ([keepShown]). Returns the number removed.
      */
     @Synchronized
     fun trim(
@@ -143,7 +156,7 @@ class OriginalsStore(
         var removed = 0
         for ((file, _, length) in all.sortedBy { it.second }) {
             if (sum <= budgetBytes) break
-            if (file == keep || file.name in pinned || file.name in leaving) continue
+            if (file == keep || file.name in pinned || file.name in shown || file.name in leaving) continue
             if (file.delete()) {
                 sum -= length
                 removed++

@@ -52,10 +52,11 @@ class SlideshowRestingTest {
                 height: Int,
                 region: Region,
                 quality: Int,
+                frame: io.github.tycho991.openframe.core.platform.PosterFrame,
             ) {
                 if (source.name == "busy.jpg") hold.await()
                 rendered += source.name
-                jvm.render(source, target, width, height, region, quality)
+                jvm.render(source, target, width, height, region, quality, frame)
             }
         }
     private var fillMode = FillMode.FILL

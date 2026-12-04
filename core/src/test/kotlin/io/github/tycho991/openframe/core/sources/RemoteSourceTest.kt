@@ -8,8 +8,9 @@ import io.github.tycho991.openframe.core.library.StoredIndex
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.store.StoreJson
@@ -100,14 +101,80 @@ class RemoteSourceTest {
         )
     }
 
+    private fun clip(name: String = "clip-720p.mp4") = Fixtures.video(name).readBytes()
+
+    /** Spec `remote-sources`: Sync of a folder › Other files. */
     @Test
-    fun `Videos and other files are ignored`() {
-        remote.put("clip.mp4", ByteArray(100))
-        remote.put("note.txt", ByteArray(10))
+    fun `Sync of a folder - Other files`() {
+        remote.put("clip.mp4", clip())
+        remote.put("notes.txt", ByteArray(10))
         remote.put("a.jpg", jpg(), "e1")
-        assertEquals(ScanResult(1, 0, 0, 0), sync())
-        assertEquals(listOf("a.jpg"), remote.downloads)
+        assertEquals(ScanResult(2, 0, 0, 0), sync())
+        assertEquals(listOf("a.jpg", "clip.mp4"), remote.downloads, "notes.txt is never downloaded")
+        assertEquals(MediaType.VIDEO, photos().getValue("clip.mp4").mediaType, "clip.mp4 is taken as a video")
+        assertEquals(MediaType.PHOTO, photos().getValue("a.jpg").mediaType)
+        assertTrue(
+            index.library.value.skipped
+                .isEmpty(),
+        )
     }
+
+    /** Spec `remote-sources`: Videos from sources › Clip on a share. */
+    @Test
+    fun `Videos from sources - Clip on a share`() {
+        remote.put("holiday/clip.mp4", clip("clip-rotated.mp4"), "e1")
+        assertEquals(ScanResult(1, 0, 0, 0), sync())
+        val entry = photos().getValue("holiday/clip.mp4")
+        assertEquals(MediaType.VIDEO, entry.mediaType)
+        assertEquals(2_000L, entry.durationMs)
+        assertEquals(720 to 1280, entry.width to entry.height)
+        assertEquals(90, entry.rotation)
+        assertEquals(43.3188, entry.gps!!.lat, 1e-6)
+        assertTrue(originals.has(entry), "downloaded whole")
+        assertEquals(listOf(entry), index.library.value.visible, "it joins the slideshow")
+    }
+
+    /** Spec `remote-sources`: Videos from sources › Large video on a share. */
+    @Test
+    fun `Videos from sources - Large video on a share`() {
+        val twoGiB = 2L * 1024 * 1024 * 1024
+        remote.put("large.mp4", clip(), "e1", listedSize = twoGiB)
+        remote.put("at-limit.mov", clip(), "e2", listedSize = MediaEngine.MAX_VIDEO_BYTES)
+        assertEquals(ScanResult(1, 0, 0, 1), sync())
+        assertEquals(listOf("at-limit.mov"), remote.downloads, "nothing of the large video is downloaded")
+        val skipped =
+            index.library.value.skipped
+                .single()
+        assertEquals("large.mp4" to SkipReason.TOO_LARGE, skipped.path to skipped.reason)
+        assertEquals(twoGiB, skipped.fileSize)
+        remote.downloads.clear()
+        assertEquals(ScanResult(0, 0, 0, 0), sync(), "remembered by size and time")
+        assertEquals(emptyList<String>(), remote.downloads)
+    }
+
+    /** Spec `remote-sources`: Videos from sources › HEVC on an old frame. */
+    @Test
+    fun `Videos from sources - HEVC on an old frame`() {
+        engine.playableCodecs = setOf("h264", "vp8")
+        val hevc = clip("clip-hevc.mov")
+        remote.put("clip.mov", hevc, "e1", modifiedMs = 1_760_000_000_000L)
+        assertEquals(ScanResult(0, 0, 0, 1), sync())
+        assertEquals(listOf("clip.mov"), remote.downloads, "downloaded once")
+        val skipped =
+            index.library.value.skipped
+                .single()
+        assertEquals(SkipReason.UNSUPPORTED, skipped.reason, "reported as not supported")
+        assertEquals(hevc.size.toLong() to 1_760_000_000_000L, skipped.fileSize to skipped.modifiedMs)
+        assertFalse(originals.fileOf(photoEntry("clip.mov")).exists(), "no original kept")
+        remote.downloads.clear()
+        sync()
+        assertEquals(emptyList<String>(), remote.downloads, "not downloaded again while size and time stay the same")
+        remote.put("clip.mov", hevc, "e2", modifiedMs = 1_760_000_100_000L)
+        sync()
+        assertEquals(listOf("clip.mov"), remote.downloads, "a new time is a new file")
+    }
+
+    private fun photoEntry(path: String) = PhotoEntry(PhotoEntry.idFor("nextcloud", path), "nextcloud", path, 0, 0, 0, 0, 0, 1)
 
     @Test
     fun `Nothing changed means no download and the same index`() {
@@ -145,7 +212,7 @@ class RemoteSourceTest {
         // The user saves a section and hides the photo while the new version is being checked.
         val racing =
             object : MediaEngine by engine {
-                override fun probe(file: File): ImageInfo {
+                override fun probe(file: File): MediaInfo {
                     index.edit { it.put(it.get(id)!!.copy(crop = Crop(0.2, 0.8, 2.0), hidden = true)) }
                     return engine.probe(file)
                 }

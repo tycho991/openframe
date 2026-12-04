@@ -30,6 +30,7 @@ describe("limits", () => {
     for (const field of ["name", "region", "country"])
       expect(LIMITS.placeName, field).toBe(limits[`settings.displaySchedule.place.${field}`]!.maxLength);
     expect(LIMITS.placeQuery).toEqual([limits["places.query"]!.minLength, limits["places.query"]!.maxLength]);
+    expect(LIMITS.maxVideoBytes).toBe(limits["media.videoBytes"]!.max);
   });
 
   it("no component writes a length limit of its own", () => {

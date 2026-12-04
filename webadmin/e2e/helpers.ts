@@ -4,6 +4,8 @@ import { CONTROL } from "./ports";
 
 export { CONTROL, FRAME_ORIGIN } from "./ports";
 export const FIXTURES = path.resolve(import.meta.dirname, "../../core/src/test/resources/fixtures");
+/** The video fixtures of `video-support`, see the README there. */
+export const VIDEOS = path.resolve(import.meta.dirname, "../../core/src/test/resources/video");
 
 /** [text] as a regular expression that matches exactly it, e.g. an address inside a pattern. */
 export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -85,6 +87,9 @@ export const inPhotoFolder = async (file: string) =>
   (await control(`/usb/exists?path=${encodeURIComponent(file)}`)) === "yes";
 
 export const many = (n: number) => control(`/many?n=${n}`);
+
+/** The sample library's two clips (H.264, 2 s each) in the album `videos`: `clip-720p.mp4` and `clip-rotated.mp4`. */
+export const sampleVideos = () => control("/sample-videos");
 
 /** Restarts the frame in safe mode or in normal mode, with its data and pairings. */
 export const safeMode = (on: boolean) => control(`/safe-mode?on=${on ? 1 : 0}`);

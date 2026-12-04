@@ -307,6 +307,7 @@ class FrameCore(
             onCrashed = ::quarantine,
             fetch = originals::fileOf,
             release = originals::release,
+            hasOriginal = { originals.onFrame(it, markUsed = false) != null },
             freeBytes = platform::freeBytes,
             reserveBytes = reserveBytes,
             clock = clock,
@@ -363,7 +364,20 @@ class FrameCore(
             CachedDisplayImages(cache),
             scope,
             log,
+            clock = clock,
         )
+
+    /**
+     * The display reports on the video of the slide [seq] ([SlideState.Showing.seq]), directly like the gestures (design
+     * decision 5 of `video-support`): its first moving frame is on screen. A report of an older slide is ignored.
+     */
+    fun videoStarted(seq: Long) = slideshow.videoStarted(seq)
+
+    /** The video of the slide [seq] has played to its end. */
+    fun videoEnded(seq: Long) = slideshow.videoEnded(seq)
+
+    /** The video of the slide [seq] could not be played or failed part way: the next item follows, the error is logged. */
+    fun videoFailed(seq: Long) = slideshow.videoFailed(seq)
 
     /**
      * The caption of the photo on screen, `null` while none is shown. It follows the photo's current entry, the
@@ -480,6 +494,14 @@ class FrameCore(
                         display.release()
                     }
                 }
+        }
+        // The originals of the videos on screen and next up stay through every trim of their source's budget (design
+        // decision 6 of `video-support`).
+        scope.launch {
+            combine(slideshow.state, slideshow.nextUp) { state, next ->
+                listOfNotNull((state as? SlideState.Showing)?.photo, next?.first).filter { it.isVideo }
+            }.distinctUntilChanged()
+                .collect(sources::keepShown)
         }
         update.start()
         sources.start(removeOrphans = loadedSources != SourceConfigStore.Loaded.UNREADABLE, launch = !safe)

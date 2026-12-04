@@ -21,6 +21,7 @@ import io.github.tycho991.openframe.core.testing.FakeReleaseSource
 import io.github.tycho991.openframe.core.testing.FakeScreenBrightness
 import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.JvmMediaEngine
+import io.github.tycho991.openframe.core.testing.VideoFiles
 import io.github.tycho991.openframe.core.update.OfficialCertificate
 import io.github.tycho991.openframe.core.update.UpdateErrorCode
 import io.github.tycho991.openframe.core.update.UpdateException
@@ -74,6 +75,20 @@ object TestServerMain {
 
     /** The test server's time zone: no summer time, so its name is the same all year, and not CI's UTC. */
     private val DEFAULT_ZONE: ZoneId = ZoneId.of("Asia/Tokyo")
+
+    /**
+     * The clips of the sample library (task 6.3 of `video-support`), from `core/src/test/resources/video`: H.264, 2 s
+     * each, the second rotated by 90° and with a place. `/sample-videos` puts them into the album [SAMPLE_ALBUM].
+     */
+    private val SAMPLE_VIDEOS = listOf("clip-720p.mp4", "clip-rotated.mp4")
+
+    private const val SAMPLE_ALBUM = "videos"
+
+    /**
+     * The video codecs the test server's "device" plays: all but HEVC, so that the HEVC fixture is refused like a
+     * video the frame cannot play (`unsupported_video`).
+     */
+    internal val PLAYABLE_CODECS = VideoFiles.CODECS - "hevc"
 
     /** How long `/update/answer` waits for the installation dialog, which opens only once its session is committed. */
     private const val DIALOG_WAIT_MS = 5_000L
@@ -243,7 +258,7 @@ object TestServerMain {
             FrameCore(
                 dirs,
                 platform,
-                JvmMediaEngine(supportsHeic = false),
+                JvmMediaEngine(supportsHeic = false, playableCodecs = PLAYABLE_CODECS),
                 assets,
                 MediaStoreNotifier.None,
                 clock = TestServerClock,
@@ -273,6 +288,20 @@ object TestServerMain {
         dataDir.deleteRecursively()
         dataDir.mkdirs()
         startCore()
+    }
+
+    /**
+     * Copies [source] to [target] under a hidden name and renames it: the scan running meanwhile never reads a
+     * half-copied file, which it would take as corrupt and drop from the index.
+     */
+    private fun copyUnseen(
+        source: File,
+        target: File,
+    ) {
+        target.parentFile.mkdirs()
+        val part = File(target.parentFile, ".${target.name}.part")
+        source.copyTo(part, overwrite = true)
+        check(part.renameTo(target)) { "Could not rename $part" }
     }
 
     internal class Control(
@@ -351,6 +380,16 @@ object TestServerMain {
                             ok(if (target?.isFile == true) "yes" else "no")
                         }
 
+                        // The sample library's clips in the album `videos`, scanned right away. Only on request, so that
+                        // a reset still gives a frame without photos and the tests that count them stay as they are.
+                        "/sample-videos" -> {
+                            for (name in SAMPLE_VIDEOS) {
+                                copyUnseen(Fixtures.video(name), File(core.localSource.root, "$SAMPLE_ALBUM/$name"))
+                            }
+                            runBlocking { core.localSource.scan() }
+                            ok("added ${SAMPLE_VIDEOS.size}")
+                        }
+
                         // Many photos at once, without the scan having to open them all.
                         "/many" -> {
                             val n = q.getValue("n").toInt()
@@ -359,12 +398,7 @@ object TestServerMain {
                                 for (i in 0 until n) {
                                     val path = "viele/foto%05d.jpg".format(i)
                                     val file = File(core.localSource.root, path)
-                                    file.parentFile.mkdirs()
-                                    // Copied under a hidden name and renamed: the scan running meanwhile never reads a
-                                    // half-copied file, which it would take as corrupt and drop from the index.
-                                    val part = File(file.parentFile, ".${file.name}.part")
-                                    fixture.copyTo(part, overwrite = true)
-                                    check(part.renameTo(file)) { "Could not rename $part" }
+                                    copyUnseen(fixture, file)
                                     edit.put(
                                         PhotoEntry(
                                             PhotoEntry.idFor("local", path),

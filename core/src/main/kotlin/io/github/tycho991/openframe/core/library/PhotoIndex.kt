@@ -1,6 +1,7 @@
 package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.platform.GeoPoint
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.store.JsonStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +14,10 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import java.security.MessageDigest
 
-/** A photo in the index. Paths are relative to the source's folder, separated by `/`. */
+/**
+ * A photo or video in the index ([mediaType]; the word "photo" stays in names for both). Paths are relative to the
+ * source's folder, separated by `/`.
+ */
 @Serializable
 data class PhotoEntry(
     val id: String,
@@ -46,7 +50,19 @@ data class PhotoEntry(
      * Older builds ignore it. A new version of the file no longer matches, which lifts the quarantine.
      */
     val quarantinedVersion: Int? = null,
+    /** Photo or video; an index of a build before videos holds only photos and loads as such. */
+    val mediaType: MediaType = MediaType.PHOTO,
+    /** The length of a video in milliseconds, `null` for a photo. */
+    val durationMs: Long? = null,
+    /**
+     * The rotation stored in a video, clockwise in degrees (0, 90, 180, 270; `MediaInfo.rotation`); [width] and [height]
+     * already include it. The display turns the playing video by it where the platform does not. 0 for a photo and in an
+     * index of a build before it. Not part of the API.
+     */
+    val rotation: Int = 0,
 ) {
+    val isVideo: Boolean get() = mediaType == MediaType.VIDEO
+
     /** This version is never rendered or shown; see [quarantinedVersion]. */
     val quarantined: Boolean get() = quarantinedVersion == version
 
@@ -83,7 +99,7 @@ data class PhotoEntry(
 }
 
 /**
- * A file with an image extension that could not be accepted. A reason that is not [SkipReason.legacy] is stored as
+ * A file with an image or video extension that could not be accepted. A reason that is not [SkipReason.legacy] is stored as
  * `CORRUPT` with `detail`, and a reason this build does not know loads as `CORRUPT`, so builds before and after a new
  * reason read each other's index (design decision 3 of `crash-resilience`).
  */

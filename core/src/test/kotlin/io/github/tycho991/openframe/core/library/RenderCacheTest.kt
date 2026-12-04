@@ -1,6 +1,8 @@
 package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.log.AppLog
+import io.github.tycho991.openframe.core.platform.MediaType
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.settings.FillMode
 import io.github.tycho991.openframe.core.settings.Orientation
@@ -105,6 +107,27 @@ class RenderCacheTest {
             assertEquals(3, engine.renders.get())
         }
 
+    /** Spec `photo-library`: Poster of a video (› Thumbnail of a clip, › Display size of a clip); design decision 3 of `video-support`. */
+    @Test
+    fun `Each size of a video asks for its frame`() =
+        runBlocking {
+            val c = cache()
+            Fixtures.video("clip-720p.mp4").copyTo(File(photos, "clip.mp4"))
+            val clip =
+                PhotoEntry(PhotoEntry.idFor("local", "clip.mp4"), "local", "clip.mp4", 1280, 720, 0, 1, 1, 1)
+                    .copy(mediaType = MediaType.VIDEO, durationMs = 10_000)
+            assertEquals(PosterFrame.FIRST, c.target(clip, RenderSize.DISPLAY).frame)
+            assertEquals(PosterFrame.PREVIEW, c.target(clip, RenderSize.THUMB).frame)
+            assertEquals(PosterFrame.PREVIEW, c.target(clip, RenderSize.FULL).frame)
+            val display = c.get(clip, RenderSize.DISPLAY)
+            val thumb = c.get(clip, RenderSize.THUMB)
+            c.get(clip, RenderSize.FULL)
+            assertEquals(listOf(PosterFrame.FIRST, PosterFrame.PREVIEW, PosterFrame.PREVIEW), engine.frames)
+            // JPEGs like those of a photo: the thumbnail with a longest edge of 400 px, the display size at screen size.
+            assertEquals(400 to 225, ImageIO.read(thumb).let { it.width to it.height })
+            assertEquals(320 to 200, ImageIO.read(display).let { it.width to it.height })
+        }
+
     @Test
     fun `Full size is uncropped and never taken for the display`() =
         runBlocking {
@@ -130,9 +153,10 @@ class RenderCacheTest {
                     height: Int,
                     region: Region,
                     quality: Int,
+                    frame: io.github.tycho991.openframe.core.platform.PosterFrame,
                 ) {
                     release.await()
-                    engine.render(source, target, width, height, region, quality)
+                    engine.render(source, target, width, height, region, quality, frame)
                 }
             }
         val c =
@@ -310,6 +334,7 @@ class RenderCacheTest {
                     height: Int,
                     region: Region,
                     quality: Int,
+                    frame: io.github.tycho991.openframe.core.platform.PosterFrame,
                 ) = target.writeBytes(ByteArray(10))
             }
         val c =
@@ -431,10 +456,11 @@ class RenderCacheTest {
             height: Int,
             region: Region,
             quality: Int,
+            frame: io.github.tycho991.openframe.core.platform.PosterFrame,
         ) {
             started.countDown()
             release.await()
-            engine.render(source, target, width, height, region, quality)
+            engine.render(source, target, width, height, region, quality, frame)
         }
     }
 
@@ -773,6 +799,7 @@ class RenderCacheTest {
                     height: Int,
                     region: Region,
                     quality: Int,
+                    frame: io.github.tycho991.openframe.core.platform.PosterFrame,
                 ) {
                     crash.await()
                     throw io.github.tycho991.openframe.core.platform.ImageException(

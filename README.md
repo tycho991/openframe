@@ -25,7 +25,8 @@ One codebase in Kotlin. `:core` contains all the business logic and runs on the
 plain JVM: settings, photo library with index, image size cache, slideshow
 control, pairing and the HTTP API under `/api/v1` (NanoHTTPD as transport).
 `:android` is the kiosk APK: a foreground service holding the core, a native
-display with two `ImageView`s and the binding to `BitmapFactory`. The display
+display with two `ImageView`s and a `TextureView` for videos (played by Android's
+`MediaPlayer`), and the binding to `BitmapFactory` and `MediaMetadataRetriever`. The display
 receives its data directly as `StateFlow`s from the core, not over HTTP. The
 admin interface in `webadmin/` (Svelte 5, TypeScript, Vite) is placed into the
 APK at build time and served by the frame. The API contract is in
@@ -239,6 +240,26 @@ dumps it was built from and the changes. The data is regenerated on purpose, not
 python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesASCII.txt core/src/main/resources/places
 ```
 
+## Videos
+
+Videos are items of the slideshow like photos, from the photo folder, uploads and remote sources. They have the same
+order, albums, comments, place, section and fill mode, and they are hidden, deleted and restored like photos; the
+API and the admin interface still call every item a photo.
+
+- **Formats**: MP4 (also `.m4v`), QuickTime (`.mov`), 3GP and WebM, told by their content. A video is taken only if
+  a decoder of the device plays its video track at its size and frame rate; otherwise it is listed under skipped
+  files as "not supported". There is no transcoding. H.264 up to 1080p plays on every target device; HEVC and 4K
+  depend on the device. iPhones record HEVC by default: choose "Most Compatible" under Settings › Camera › Formats
+  for clips meant for the frame.
+- **Length**: a video plays once and to its end, however long it is. A clip shorter than the interval keeps its last
+  frame until the interval is over. Next, previous and pause work during playback, on the frame and through the API.
+- **Sound**: videos play muted. "Sound of videos" in the settings turns sound on for all videos, at Android's media
+  volume, which openframe does not change. A video never makes a sound while the display is off or dark.
+- **Display off**: no video plays while the display is off; when it goes on, the video on screen starts over.
+- **Size**: a video file over 1 GiB is skipped (an upload is refused); the length is not limited.
+- **Images**: thumbnails, the display size and the full size of a video are JPEGs of a frame of it, so everything that
+  shows images, such as the Home Assistant card, shows its poster.
+
 ## Photos from other sources
 
 Next to the local photo folder the frame can show photos from up to eight remote sources at the same time: the link
@@ -273,7 +294,9 @@ Where things are stored: the app password, the share link and the password of a 
 storage (`sources.json`, never in an API answer or the log), the downloaded originals in the app's cache folder,
 next to the rendered sizes, with a budget per source (2,000 MB by default). When it is exceeded, the originals of that
 source unused for the longest time are removed and fetched again when a rendering needs them. A photo stays on the
-frame without its original.
+frame without its original. A video is played from its original, so it is fetched again before the video comes up,
+and the originals of the item on screen and the next one are never removed. Videos fill the budget quickly: for a
+share with videos, raise its storage to a size that holds them.
 
 The frame keeps a storage reserve free: 10 % of its data volume, at most 500 MiB, plus 100 MiB, about 600 MiB on the
 reference frames. Uploads, downloads of originals for syncs and renderings ahead of time leave it free, and the cache

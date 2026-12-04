@@ -11,11 +11,12 @@ import android.media.ExifInterface
 import io.github.tycho991.openframe.core.platform.ExifOrientation
 import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
-import io.github.tycho991.openframe.core.platform.ImageFormats
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormat
+import io.github.tycho991.openframe.core.platform.MediaFormats
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.io.File
@@ -30,17 +31,24 @@ import kotlin.math.roundToInt
  * the dimensions, then with `inSampleSize` as small as possible so that even photos
  * with 48 MP get through on devices with little heap. A section decodes only its region
  * with `BitmapRegionDecoder`. Rotation from the framework class `ExifInterface`, not
- * from AndroidX (minSdk 21).
+ * from AndroidX (minSdk 21). Videos go through [AndroidVideo]: their poster frame then takes the same way from the
+ * region to the JPEG as a photo.
  */
-class AndroidMediaEngine(
-    private val sdkInt: Int = android.os.Build.VERSION.SDK_INT,
+class AndroidMediaEngine internal constructor(
+    private val sdkInt: Int,
     /** Off in tests that check the pixels of the fallback: Robolectric's region decoder returns empty bitmaps. */
-    private val regionDecoding: Boolean = true,
+    private val regionDecoding: Boolean,
+    private val video: AndroidVideo,
 ) : MediaEngine {
-    /** BitmapFactory decodes HEIC only from API 28; a download of one ends after its first bytes before that. */
-    override fun canDecode(format: ImageFormat): Boolean = canDecode(format, sdkInt)
+    constructor(
+        sdkInt: Int = android.os.Build.VERSION.SDK_INT,
+        regionDecoding: Boolean = true,
+    ) : this(sdkInt, regionDecoding, AndroidVideo())
 
-    override fun probe(file: File): ImageInfo =
+    /** BitmapFactory decodes HEIC only from API 28; a download of one ends after its first bytes before that. */
+    override fun canDecode(format: MediaFormat): Boolean = canDecode(format, sdkInt)
+
+    override fun probe(file: File): MediaInfo =
         try {
             probeWithinLimits(file)
         } catch (e: OutOfMemoryError) {
@@ -48,13 +56,20 @@ class AndroidMediaEngine(
             throw ImageException(SkipReason.TOO_LARGE, "Out of memory while checking")
         }
 
-    private fun probeWithinLimits(file: File): ImageInfo {
-        val format = ImageFormats.detect(file) ?: throw ImageException(SkipReason.CORRUPT, "No known image format")
+    private fun probeWithinLimits(file: File): MediaInfo {
+        val format = MediaFormats.detect(file) ?: throw ImageException(SkipReason.CORRUPT, "No known image format")
+        if (format.isVideo) {
+            return try {
+                video.probe(file, format)
+            } catch (e: RuntimeException) {
+                throw ImageException(SkipReason.CORRUPT, "Not a readable video: ${e.message}", e)
+            }
+        }
         // BitmapFactory decodes HEIC only from API 28.
-        if (format == ImageFormat.HEIF && sdkInt < HEIF_MIN_SDK) throw ImageException(SkipReason.UNSUPPORTED, "HEIC only from Android 9")
+        if (format == MediaFormat.HEIF && sdkInt < HEIF_MIN_SDK) throw ImageException(SkipReason.UNSUPPORTED, "HEIC only from Android 9")
         val bounds = bounds(file)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw ImageException(if (format == ImageFormat.HEIF) SkipReason.UNSUPPORTED else SkipReason.CORRUPT, "Not decodable")
+            throw ImageException(if (format == MediaFormat.HEIF) SkipReason.UNSUPPORTED else SkipReason.CORRUPT, "Not decodable")
         }
         MediaEngine.checkLimits(bounds.outWidth, bounds.outHeight)
         // Probe decode heavily downscaled: detects damaged files and missing decoders without much memory.
@@ -62,12 +77,12 @@ class AndroidMediaEngine(
             BitmapFactory.decodeFile(
                 file.path,
                 BitmapFactory.Options().apply { inSampleSize = probeSampleSize(bounds.outWidth, bounds.outHeight) },
-            ) ?: throw probeFailure(format, format == ImageFormat.JPEG && ImageFormats.isProgressiveJpeg(file))
+            ) ?: throw probeFailure(format, format == MediaFormat.JPEG && MediaFormats.isProgressiveJpeg(file))
         probe.recycle()
         val exif = exif(file)
         val orientation = exif?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: 1
         val swap = ExifOrientation.swapsAxes(orientation)
-        return ImageInfo(
+        return MediaInfo(
             format = format,
             width = if (swap) bounds.outHeight else bounds.outWidth,
             height = if (swap) bounds.outWidth else bounds.outHeight,
@@ -85,9 +100,14 @@ class AndroidMediaEngine(
         height: Int,
         region: Region,
         quality: Int,
+        frame: PosterFrame,
     ) {
         try {
-            renderDecoded(source, target, width, height, region, quality)
+            if (MediaFormats.detect(source)?.isVideo == true) {
+                renderVideo(source, target, width, height, region, quality, frame)
+            } else {
+                renderDecoded(source, target, width, height, region, quality)
+            }
         } catch (e: OutOfMemoryError) {
             // Fails this rendering only; the photo stays in the library.
             throw ImageException(SkipReason.CORRUPT, "Out of memory while rendering")
@@ -116,20 +136,50 @@ class AndroidMediaEngine(
             val rotatedH = if (swap) decoded.width else decoded.height
             matrix.postScale(width.toFloat() / rotatedW, height.toFloat() / rotatedH)
             Canvas(out).drawBitmap(decoded, matrix, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-            target.parentFile?.mkdirs()
-            FileOutputStream(target).use { stream ->
-                if (!out.compress(
-                        Bitmap.CompressFormat.JPEG,
-                        quality,
-                        stream,
-                    )
-                ) {
-                    throw ImageException(SkipReason.CORRUPT, "JPEG not writable")
-                }
-            }
+            writeJpeg(out, target, quality)
         } finally {
             decoded.recycle()
             out.recycle()
+        }
+    }
+
+    /**
+     * The [frame] of a video, which the framework hands out already rotated: [region] of it in rotated coordinates,
+     * scaled to [width]×[height], as for a photo (design decision 3 of `video-support`).
+     */
+    private fun renderVideo(
+        source: File,
+        target: File,
+        width: Int,
+        height: Int,
+        region: Region,
+        quality: Int,
+        frame: PosterFrame,
+    ) {
+        val decoded = video.frame(source, frame)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(out).drawBitmap(
+                decoded,
+                pixels(region, decoded.width, decoded.height),
+                Rect(0, 0, width, height),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+            )
+            writeJpeg(out, target, quality)
+        } finally {
+            decoded.recycle()
+            out.recycle()
+        }
+    }
+
+    private fun writeJpeg(
+        out: Bitmap,
+        target: File,
+        quality: Int,
+    ) {
+        target.parentFile?.mkdirs()
+        FileOutputStream(target).use { stream ->
+            if (!out.compress(Bitmap.CompressFormat.JPEG, quality, stream)) throw ImageException(SkipReason.CORRUPT, "JPEG not writable")
         }
     }
 
@@ -222,9 +272,9 @@ class AndroidMediaEngine(
 
         /** Whether a device with [sdkInt] decodes [format] at all, without a file and without the decoder process. */
         fun canDecode(
-            format: ImageFormat,
+            format: MediaFormat,
             sdkInt: Int,
-        ): Boolean = format != ImageFormat.HEIF || sdkInt >= HEIF_MIN_SDK
+        ): Boolean = format != MediaFormat.HEIF || sdkInt >= HEIF_MIN_SDK
 
         /**
          * [region] in whole pixels of an image of [width]×[height]: the corner rounded to the nearest pixel and the size
@@ -267,11 +317,11 @@ class AndroidMediaEngine(
          * is reported the same way.
          */
         fun probeFailure(
-            format: ImageFormat,
+            format: MediaFormat,
             progressiveJpeg: Boolean,
         ): ImageException =
             when {
-                format == ImageFormat.HEIF -> ImageException(SkipReason.UNSUPPORTED, "Not decodable")
+                format == MediaFormat.HEIF -> ImageException(SkipReason.UNSUPPORTED, "Not decodable")
                 progressiveJpeg -> ImageException(SkipReason.UNSUPPORTED, "Progressive JPEG not decodable on this device")
                 else -> ImageException(SkipReason.CORRUPT, "Not decodable")
             }

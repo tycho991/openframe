@@ -7,8 +7,10 @@ import io.github.tycho991.openframe.core.devserver.TestServerMain.CONTROL_HEADER
 import io.github.tycho991.openframe.core.testing.FakeAppInstaller
 import io.github.tycho991.openframe.core.testing.TestHttp
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -207,6 +209,59 @@ class TestServerMainTest {
             assertEquals("Europe/Berlin", control("/zone").body(), "an invalid ID changes nothing")
             assertEquals(200, control("/reset").statusCode())
             assertEquals("Asia/Tokyo", control("/zone").body())
+        } finally {
+            TestServerMain.stop(control)
+        }
+    }
+
+    /** Task 6.3 of `video-support`: the sample library's clips, on request only, and a "device" that cannot play HEVC. */
+    @Test
+    fun `The sample videos come on request, and HEVC does not play`() {
+        val free = { ServerSocket(0).use { it.localPort } }
+        val port = free()
+        val controlPort = free()
+        val control = TestServerMain.start(port, controlPort, File(dir, "dist").apply { mkdirs() }, File(dir, "servers"))
+        val client = HttpClient.newHttpClient()
+
+        fun control(path: String): HttpResponse<String> =
+            client.send(
+                HttpRequest
+                    .newBuilder(URI("http://127.0.0.1:$controlPort$path"))
+                    .header(CONTROL_HEADER, "1")
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+
+        try {
+            val http = TestHttp("http://127.0.0.1:$port", checkContract = true)
+            val code = control("/code").body()
+            val paired = http.request("POST", "/api/v1/pairing", """{"code":"$code","deviceName":"Test"}""")
+            val token =
+                Json
+                    .parseToJsonElement(paired.body())
+                    .jsonObject["token"]!!
+                    .jsonPrimitive.content
+            val auth = mapOf("Authorization" to "Bearer $token")
+
+            fun videos() =
+                Json
+                    .parseToJsonElement(http.get("/api/v1/photos?album=videos", auth).body())
+                    .jsonObject["items"]!!
+                    .jsonArray
+                    .map { it.jsonObject }
+            assertEquals(emptyList<Any>(), videos(), "a fresh test server has no videos")
+            assertEquals(200, control("/sample-videos").statusCode())
+            val items = videos()
+            assertEquals(
+                listOf("videos/clip-720p.mp4", "videos/clip-rotated.mp4"),
+                items.map { it["path"]!!.jsonPrimitive.content }.sorted(),
+            )
+            for (item in items) {
+                assertEquals("video", item["mediaType"]!!.jsonPrimitive.content)
+                assertEquals(2_000L, item["durationMs"]!!.jsonPrimitive.long)
+            }
+            assertTrue("h264" in TestServerMain.PLAYABLE_CODECS)
+            assertTrue("hevc" !in TestServerMain.PLAYABLE_CODECS)
         } finally {
             TestServerMain.stop(control)
         }

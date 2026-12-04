@@ -79,6 +79,19 @@ class StaticAssetsTest {
         assertTrue(csp.contains("default-src 'self'") && csp.contains("object-src 'none'") && csp.contains("frame-ancestors 'none'"))
     }
 
+    /** Design decision 11 of `video-support`: the detail view plays a video from the frame, and only from there. */
+    @Test
+    fun `The policy allows media only from the frame`() {
+        val csp =
+            http
+                .get("/")
+                .headers()
+                .firstValue("content-security-policy")
+                .get()
+        val media = csp.split(';').map { it.trim() }.single { it.startsWith("media-src ") }
+        assertEquals("media-src 'self'", media)
+    }
+
     @Test
     fun `Assets with MIME type and long cache`() {
         val js = http.get("/assets/index-abc.js")

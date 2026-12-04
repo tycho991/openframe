@@ -29,7 +29,7 @@ class FolderListerTest {
         root
             .walkTopDown()
             .onEnter { it == root || !it.name.startsWith('.') }
-            .filter { it.isFile && !it.name.startsWith('.') && ImageFormats.hasImageExtension(it.name) }
+            .filter { it.isFile && !it.name.startsWith('.') && MediaFormats.hasMediaExtension(it.name) }
             .associateBy { it.relativeTo(root).invariantSeparatorsPath }
 
     @Test
@@ -45,11 +45,21 @@ class FolderListerTest {
         file("movie.mp4")
         val listing = JvmFolderLister.list(dir)!!
         assertEquals(walkTopDown(dir).keys, listing.files.keys)
-        assertEquals(setOf("a.jpg", "b.PNG", "holiday/2024/c.webp", "x.jpg/inside.jpg"), listing.files.keys)
+        assertEquals(setOf("a.jpg", "b.PNG", "holiday/2024/c.webp", "x.jpg/inside.jpg", "movie.mp4"), listing.files.keys)
         val b = listing.files.getValue("b.PNG")
         assertEquals(20, b.size)
         assertEquals(File(dir, "b.PNG").lastModified(), b.modifiedMs)
         assertEquals(0, listing.unreadable)
+    }
+
+    /** Spec `photo-library`: Supported videos; design decision 2 of `video-support`: videos are listed by their extension. */
+    @Test
+    fun `Video files are listed by their extension, other files are not`() {
+        for (name in listOf("a.mp4", "b.M4V", "c.mov", "d.3gp", "e.webm", "f.heic", "note.txt", "clip.mkv", "song.m4a")) file(name)
+        assertEquals(
+            setOf("a.mp4", "b.M4V", "c.mov", "d.3gp", "e.webm", "f.heic"),
+            JvmFolderLister.list(dir)!!.files.keys,
+        )
     }
 
     @Test

@@ -20,6 +20,15 @@
         android:alpha="0"
         android:importantForAccessibility="no" />
 
+    <!-- The video of the item on screen over its poster (VideoLayer); invisible while no video plays, transparent
+         until its first frame is drawn. Above the photos (translationZ in DisplayActivity), below the overlays. -->
+    <TextureView
+        android:id="@+id/video"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:visibility="invisible" />
+
     <TextView
         android:id="@+id/loading"
         style="@style/FrameText.Body"

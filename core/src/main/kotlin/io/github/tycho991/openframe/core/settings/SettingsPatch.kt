@@ -92,6 +92,10 @@ object SettingsPatch {
                     s = s.copy(brightness = applyBrightness(s.brightness, value, errors))
                 }
 
+                "videoSound" -> {
+                    JsonFields.bool(value, key, errors)?.let { s = s.copy(videoSound = it) }
+                }
+
                 else -> {
                     errors[key] = "Unknown field"
                 }

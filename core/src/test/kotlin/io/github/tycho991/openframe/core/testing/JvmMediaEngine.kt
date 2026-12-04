@@ -6,11 +6,12 @@ import com.drew.metadata.exif.ExifSubIFDDirectory
 import com.drew.metadata.exif.GpsDirectory
 import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
-import io.github.tycho991.openframe.core.platform.ImageFormats
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormat
+import io.github.tycho991.openframe.core.platform.MediaFormats
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.awt.RenderingHints
@@ -29,10 +30,21 @@ import kotlin.math.roundToInt
 /**
  * [MediaEngine] on the JVM with ImageIO (WebP through TwelveMonkeys) and
  * metadata-extractor. Counts how often files are opened and decoded.
+ *
+ * Videos (design decision 10 of `video-support`): [VideoFiles] reads their facts without decoding, a video "plays" if its
+ * codec is in [playableCodecs], and its poster is a flat grey JPEG of the requested size, since the JVM decodes no video
+ * and the tests need only the geometry.
  */
 class JvmMediaEngine(
     private val supportsHeic: Boolean = false,
+    playableCodecs: Set<String> = VideoFiles.CODECS,
 ) : MediaEngine {
+    /** The video codecs a decoder of this "device" plays (names as in [VideoFacts.codec]); others are unsupported. */
+    @Volatile var playableCodecs: Set<String> = playableCodecs
+
+    /** The poster frame of every render, in order; a photo's render records one as well. */
+    val frames: MutableList<PosterFrame> = Collections.synchronizedList(mutableListOf())
+
     val probes = AtomicInteger()
     val renders = AtomicInteger()
     val metadataReads = AtomicInteger()
@@ -56,18 +68,19 @@ class JvmMediaEngine(
     /** What [canDecode] says for HEIF: by default whether this engine decodes HEIC at all. */
     @Volatile var canDecodeHeif: Boolean = supportsHeic
 
-    override fun canDecode(format: ImageFormat): Boolean = format != ImageFormat.HEIF || canDecodeHeif
+    override fun canDecode(format: MediaFormat): Boolean = format != MediaFormat.HEIF || canDecodeHeif
 
-    override fun probe(file: File): ImageInfo {
+    override fun probe(file: File): MediaInfo {
         probes.incrementAndGet()
         probeFailure(file)?.let { throw it }
-        val format = ImageFormats.detect(file) ?: throw ImageException(SkipReason.CORRUPT, "No known image format")
-        if (format == ImageFormat.HEIF && !supportsHeic) throw ImageException(SkipReason.UNSUPPORTED, "HEIC not decodable")
+        val format = MediaFormats.detect(file) ?: throw ImageException(SkipReason.CORRUPT, "No known image format")
+        if (format.isVideo) return probeVideo(file, format)
+        if (format == MediaFormat.HEIF && !supportsHeic) throw ImageException(SkipReason.UNSUPPORTED, "HEIC not decodable")
         bounds(file)?.let { (w, h) -> MediaEngine.checkLimits(w, h) }
         val orientation = orientation(file)
         val image = decode(file)
         val swap = orientation in 5..8
-        return ImageInfo(
+        return MediaInfo(
             format = format,
             width = if (swap) image.height else image.width,
             height = if (swap) image.width else image.height,
@@ -76,9 +89,30 @@ class JvmMediaEngine(
         )
     }
 
+    private fun probeVideo(
+        file: File,
+        format: MediaFormat,
+    ): MediaInfo {
+        val facts = VideoFiles.read(file, format)
+        if (facts.codec !in playableCodecs) throw ImageException(SkipReason.UNSUPPORTED, "No decoder plays ${facts.codec}")
+        return MediaInfo(
+            format = format,
+            width = facts.rotatedWidth,
+            height = facts.rotatedHeight,
+            takenAt = takenAtOverride?.invoke(file) ?: facts.createdAt,
+            gps = facts.gps,
+            durationMs = facts.durationMs,
+            rotation = MediaInfo.normalizedRotation(facts.rotation),
+        )
+    }
+
     override fun readMetadata(file: File): ImageMetadata {
         metadataReads.incrementAndGet()
         metadataFailure(file)?.let { throw it }
+        val format = runCatching { MediaFormats.detect(file) }.getOrNull()
+        if (format != null && format.isVideo) {
+            return runCatching { ImageMetadata(gps = VideoFiles.read(file, format).gps) }.getOrDefault(ImageMetadata.NONE)
+        }
         return ImageMetadata(gps = gps(file))
     }
 
@@ -89,10 +123,20 @@ class JvmMediaEngine(
         height: Int,
         region: Region,
         quality: Int,
+        frame: PosterFrame,
     ) {
         renders.incrementAndGet()
         regions += region
+        frames += frame
         renderFailure(source)?.let { throw it }
+        val format = runCatching { MediaFormats.detect(source) }.getOrNull()
+        if (format != null && format.isVideo) {
+            // Damaged files fail here as on a device.
+            VideoFiles.read(source, format)
+            decodes.incrementAndGet()
+            write(poster(width, height), target, quality)
+            return
+        }
         val rotated = rotate(decode(source), orientation(source))
         val x = (region.x * rotated.width).roundToInt().coerceIn(0, rotated.width - 1)
         val y = (region.y * rotated.height).roundToInt().coerceIn(0, rotated.height - 1)
@@ -109,6 +153,27 @@ class JvmMediaEngine(
             drawImage(part, 0, 0, width, height, null)
             dispose()
         }
+        write(out, target, quality)
+    }
+
+    /** The poster of a video: flat grey, of the requested size. */
+    private fun poster(
+        width: Int,
+        height: Int,
+    ): BufferedImage =
+        BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).apply {
+            createGraphics().apply {
+                color = java.awt.Color(POSTER_GREY, POSTER_GREY, POSTER_GREY)
+                fillRect(0, 0, width, height)
+                dispose()
+            }
+        }
+
+    private fun write(
+        out: BufferedImage,
+        target: File,
+        quality: Int,
+    ) {
         val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
         target.parentFile.mkdirs()
         ImageIO.createImageOutputStream(target).use { stream ->
@@ -228,5 +293,10 @@ class JvmMediaEngine(
             dispose()
         }
         return out
+    }
+
+    companion object {
+        /** The grey of every poster, so that a test can tell a poster from a photo. */
+        const val POSTER_GREY = 0x80
     }
 }

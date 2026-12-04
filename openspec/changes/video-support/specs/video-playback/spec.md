@@ -88,7 +88,7 @@ length plus 30 seconds of playing time, the slideshow SHALL go on with the next 
 
 #### Scenario: Playback hangs
 - **WHEN** a video of 20 seconds stops playing after 5 seconds without reporting an error
-- **THEN** the next item follows at the latest 45 seconds after the video started playing
+- **THEN** the next item follows at the latest 50 seconds after the video started playing
 
 ### Requirement: Resources of playback
 The frame SHALL play at most one video at a time and SHALL release the player when the video leaves the screen or has

@@ -3,9 +3,9 @@ package io.github.tycho991.openframe.core.library
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.FileFacts
 import io.github.tycho991.openframe.core.platform.FolderListing
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.JvmFolderLister
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaInfo
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.FakePlatform
@@ -187,7 +187,7 @@ class ScanEfficiencyTest {
         val countsDuringScan = mutableListOf<Int>()
         val slow =
             object : MediaEngine by engine {
-                override fun probe(file: File): ImageInfo {
+                override fun probe(file: File): MediaInfo {
                     countsDuringScan += index.library.value.photos.size
                     clock.advance(Duration.ofSeconds(1))
                     return engine.probe(file)

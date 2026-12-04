@@ -24,6 +24,7 @@ import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -36,6 +37,9 @@ import io.github.tycho991.openframe.R
 import io.github.tycho991.openframe.core.FrameCore
 import io.github.tycho991.openframe.core.auth.PairingDisplay
 import io.github.tycho991.openframe.core.http.ServerState
+import io.github.tycho991.openframe.core.library.PhotoEntry
+import io.github.tycho991.openframe.core.library.Presentation
+import io.github.tycho991.openframe.core.library.RenderSizes
 import io.github.tycho991.openframe.core.qr.QrMatrix
 import io.github.tycho991.openframe.core.settings.FrameLanguage
 import io.github.tycho991.openframe.core.settings.Orientation
@@ -73,6 +77,9 @@ class DisplayActivity : Activity() {
 
     /** `null` in safe mode, where nothing is decoded and the display shows a static notice. */
     private var renderer: SlideRenderer? = null
+
+    /** Plays the videos of the slideshow over their posters; `null` in safe mode. */
+    private var videoLayer: VideoLayer? = null
 
     /** Safe mode, read once in [onCreate] (spec `kiosk-host`, "Safe mode after repeated crashes"). */
     private var safeMode = false
@@ -147,13 +154,37 @@ class DisplayActivity : Activity() {
         setContentView(R.layout.activity_display)
         caption = CaptionOverlay(findViewById(R.id.caption), findViewById(R.id.caption_a), findViewById(R.id.caption_b))
         safeMode = (application as FrameApp).health.safe
+        val videoView = findViewById<TextureView>(R.id.video)
+        // Above the photo views, even the raised one (translationZ 1), and below the overlays.
+        videoView.translationZ = VIDEO_Z
         if (!safeMode) {
+            val layer =
+                VideoLayer(
+                    TextureVideoScreen(videoView),
+                    ::MediaVideoPlayer,
+                    ::presentationOf,
+                    object : VideoLayer.Reports {
+                        override fun started(seq: Long) {
+                            core?.videoStarted(seq)
+                        }
+
+                        override fun ended(seq: Long) {
+                            core?.videoEnded(seq)
+                        }
+
+                        override fun failed(seq: Long) {
+                            core?.videoFailed(seq)
+                        }
+                    },
+                )
+            videoLayer = layer
             renderer =
                 SlideRenderer(
                     findViewById(R.id.photo_a),
                     findViewById(R.id.photo_b),
                     { core?.slideshow?.reportUndecodable(it) },
                     onSwap = caption::swapStarted,
+                    video = layer,
                 )
         }
         clock = ClockOverlay(this, findViewById(R.id.clock), findViewById(R.id.clock_time), findViewById(R.id.clock_date))
@@ -414,6 +445,11 @@ class DisplayActivity : Activity() {
                 launch { core.slideshow.state.collect(::render) }
                 launch { core.caption.collect(caption::update) }
                 launch { core.slideshow.nextUp.collect { renderer.preload(it) } }
+                videoLayer?.let { layer ->
+                    // Pause holds the video; while the display is off or dark it stops (spec `video-playback`).
+                    launch { core.slideshow.paused.collect(layer::setPaused) }
+                    launch { core.slideshow.resting.collect(layer::setHeld) }
+                }
             }
             launch { core.slideshow.paused.collect { updateHint() } }
             launch { core.update.state.collect { updateHint() } }
@@ -500,6 +536,8 @@ class DisplayActivity : Activity() {
             }
         clock.apply(s.clock, locale(s.language))
         caption.apply(s.caption)
+        videoLayer?.setSound(s.videoSound)
+        if (previous?.fillMode != s.fillMode || previous?.orientation != s.orientation) videoLayer?.relayout()
         updateCaptionOffsets()
         updateHint()
         updateEmpty()
@@ -514,7 +552,15 @@ class DisplayActivity : Activity() {
             is SlideState.Showing -> {
                 // A display that could not keep up with the transitions gets instant changes, the setting stays as it is.
                 val transition = if (core?.transitions?.cut?.value == true) Transition.NONE else s.transition
-                renderer?.show(state.photo, state.file, state.step, state.seq, transition, s.transitionDurationMs.toLong())
+                renderer?.show(
+                    state.photo,
+                    state.file,
+                    state.step,
+                    state.seq,
+                    transition,
+                    s.transitionDurationMs.toLong(),
+                    state.video,
+                )
             }
 
             SlideState.Empty -> {
@@ -528,6 +574,17 @@ class DisplayActivity : Activity() {
         }
         syncPairingShown()
         updateEmpty()
+    }
+
+    /**
+     * The part of [photo] the frame shows, computed as the render cache does for the poster, so that the video shows
+     * the same part (spec `video-playback` › Presentation of a video).
+     */
+    private fun presentationOf(photo: PhotoEntry): Presentation? {
+        val c = core ?: return null
+        val s = settings ?: return null
+        val screen = RenderSizes.screen(c.platform.screenWidth, c.platform.screenHeight, s.orientation)
+        return Presentation.of(photo.width, photo.height, screen, photo.crop, s.fillMode)
     }
 
     /** Tells the core whether the hint or the empty state shows pairing now ([pairingShownOnFrame]). */
@@ -936,6 +993,7 @@ class DisplayActivity : Activity() {
 
     private companion object {
         const val OVERLAY_Z = 10f
+        const val VIDEO_Z = 2f
         const val DARK_Z = 20f
         const val DARK_BRIGHTNESS = 0.01f
         const val CAPTION_GAP_DP = 8f
