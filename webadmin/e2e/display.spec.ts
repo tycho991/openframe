@@ -10,7 +10,8 @@ import {
   reset,
 } from "./helpers";
 
-// Spec `web-admin`: Display schedule in the interface, Display state and manual switch.
+// Spec `web-admin`: Display schedule in the interface, Schedule notices in the interface, Display state and
+// manual switch.
 
 interface DisplayState {
   available: boolean;

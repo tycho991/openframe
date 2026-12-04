@@ -66,7 +66,7 @@
   - Lenovo: `dumpsys meminfo` of openframe before and after the first search.
 
   Verify: the rows exist with their references.
-- [ ] 6.2 Run the rows of 6.1 after the release, updating through the updater with the owner's consent. Verify: results
+- [x] 6.2 Run the rows of 6.1 after the release, updating through the updater with the owner's consent. Verify: results
   are entered, and anything that differs gets a finding in the private findings list.
 
 ## Workflow follow-up
