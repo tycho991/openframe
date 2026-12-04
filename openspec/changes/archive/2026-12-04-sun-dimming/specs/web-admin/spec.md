@@ -1,15 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Display schedule in the interface
-The settings SHALL show the display schedule with its on/off switch, the on and off time for weekdays and for the weekend, the minutes after waking, the dim mode, the dim level, and for mode `fixed` an optional dim time for each window, for mode `sun` the frame's place. While device administration is not active, the switch SHALL be disabled, with a notice that it can be activated in the device menu on the frame. While the brightness cannot be changed, the dim fields SHALL carry the brightness notice.
+The settings SHALL show the display schedule with its on/off switch, the on and off time for weekdays and for the weekend, the minutes after waking, the dim mode, the dim level, and for mode `fixed` an optional dim time for each window, for mode `sun` the frame's place.
 
 #### Scenario: Set the schedule
 - **WHEN** the user switches the schedule on, sets the weekend on time to 09:00 and saves
 - **THEN** the change is confirmed without reloading and the frame follows the new times
-
-#### Scenario: No device administration
-- **WHEN** the user opens the settings of a frame on which device administration is not active
-- **THEN** the schedule's switch is disabled and the notice explains the entry in the device menu
 
 #### Scenario: Dim in the evening
 - **WHEN** the user sets the weekday dim time to 20:30 and the dim level to 25 % and saves
@@ -63,6 +59,14 @@ The interface SHALL show a photo's capture time, the display's next switching ti
 - **THEN** the list of devices shows the pairing at 09:00, without a zone name
 
 ## ADDED Requirements
+
+### Requirement: Schedule notices in the interface
+While device administration is not active, the schedule's switch SHALL be disabled, with a notice that it can be activated in the device menu on the frame. While the brightness cannot be changed, the dim fields SHALL carry the brightness notice.
+
+#### Scenario: No device administration
+- **WHEN** the user opens the settings of a frame on which device administration is not active
+- **THEN** the schedule's switch is disabled and the notice explains the entry in the device menu
+
 
 ### Requirement: Place search in the interface
 The frame's place SHALL be chosen by typing at least 2 characters of its name. The interface SHALL ask the frame's place search after a pause in typing, show up to 10 places with name, region and country, and take the chosen one with its coordinates. It SHALL show the chosen place and SHALL load nothing from another server.

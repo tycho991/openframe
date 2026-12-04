@@ -101,7 +101,7 @@ Implement after `place-search` is merged (it provides `GET /places` and `PlaceRe
   - `logcat` count of brightness writes during one evening fade.
 
   Verify: the rows exist with their references, without the place of any real frame.
-- [ ] 9.2 Run the rows of 9.1 after the release, updating through the updater with the owner's consent for the update,
+- [x] 9.2 Run the rows of 9.1 after the release, updating through the updater with the owner's consent for the update,
   the dim mode, the place and the schedule; afterwards the owner's settings are restored. Verify: results are entered,
   and anything that differs gets a finding in the private findings list.
 

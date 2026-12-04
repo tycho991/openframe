@@ -272,19 +272,26 @@ If the frame changes photos instantly because its display could not keep up with
 - **THEN** the note is gone after saving and does not come back with the state read right after it
 
 ### Requirement: Display schedule in the interface
-The settings SHALL show the display schedule with its on/off switch, the on and off time for weekdays and for the weekend, the minutes after waking, an optional dim time for each window and the dim level. While device administration is not active, the switch SHALL be disabled, with a notice that it can be activated in the device menu on the frame. While the brightness cannot be changed, the dim fields SHALL carry the brightness notice.
+The settings SHALL show the display schedule with its on/off switch, the on and off time for weekdays and for the weekend, the minutes after waking, the dim mode, the dim level, and for mode `fixed` an optional dim time for each window, for mode `sun` the frame's place.
 
 #### Scenario: Set the schedule
 - **WHEN** the user switches the schedule on, sets the weekend on time to 09:00 and saves
 - **THEN** the change is confirmed without reloading and the frame follows the new times
 
-#### Scenario: No device administration
-- **WHEN** the user opens the settings of a frame on which device administration is not active
-- **THEN** the schedule's switch is disabled and the notice explains the entry in the device menu
-
 #### Scenario: Dim in the evening
 - **WHEN** the user sets the weekday dim time to 20:30 and the dim level to 25 % and saves
 - **THEN** the change is confirmed without reloading, and an invalid dim time shows its error at the weekday dim field
+
+#### Scenario: Dim by the sun
+- **WHEN** the user chooses the dim mode "By the sun", picks a place and saves
+- **THEN** the change is confirmed without reloading, the dim time fields are hidden, and today's sunrise and sunset at that place are shown
+
+### Requirement: Schedule notices in the interface
+While device administration is not active, the schedule's switch SHALL be disabled, with a notice that it can be activated in the device menu on the frame. While the brightness cannot be changed, the dim fields SHALL carry the brightness notice.
+
+#### Scenario: No device administration
+- **WHEN** the user opens the settings of a frame on which device administration is not active
+- **THEN** the schedule's switch is disabled and the notice explains the entry in the device menu
 
 ### Requirement: Display state and manual switch
 The interface SHALL show whether the display is on, why, and when it changes next by itself, and SHALL offer a button to switch it off or on now. The button SHALL be disabled while device administration is not active. It SHALL also show the current brightness, whether the schedule dims, and a slider that sets the brightness at once, disabled while the brightness cannot be changed. The state SHALL follow changes made elsewhere as in "Current state".
@@ -332,7 +339,7 @@ The detail view SHALL show a photo's place name as the frame names it, in the fr
 - **THEN** no location is shown
 
 ### Requirement: Attribution of the place data
-The interface SHALL name GeoNames as the source of the place names with its licence (CC BY 4.0), next to the place setting, with a link to the licence text and a note on the changes made to the data: converted, positions rounded, one German name chosen per place. The attribution SHALL be available offline, and the full source note SHALL be reachable offline from the licence menu.
+The interface SHALL name GeoNames as the source of the place names with its licence (CC BY 4.0), next to each place setting (the place in the captions and the frame's place in the display schedule), with a link to the licence text and a note on the changes made to the data: converted, positions rounded, one German name chosen per place. The attribution SHALL be available offline, and the full source note SHALL be reachable offline from the licence menu.
 
 #### Scenario: Settings open
 - **WHEN** the user opens the caption settings without internet access
@@ -342,6 +349,10 @@ The interface SHALL name GeoNames as the source of the place names with its lice
 - **WHEN** the user opens the caption settings
 - **THEN** the licence name links to the text of CC BY 4.0 and the attribution says how the data was changed
 - **AND** the licence menu opens the full source note of the place data without internet access
+
+#### Scenario: Frame's place
+- **WHEN** the user opens the display schedule in mode "By the sun"
+- **THEN** the attribution of GeoNames and its licence is shown next to the frame's place
 
 ### Requirement: Navigation by width
 Below 600 px width the interface SHALL show its sections in a navigation bar at the bottom, each with icon and
@@ -756,7 +767,7 @@ At the folder of an account source the interface SHALL say that `/` shows the wh
 - **THEN** the hint below the field says these four things in the interface language
 
 ### Requirement: Frame times in the interface
-The interface SHALL show a photo's capture time and the display's next switching time in the frame's time zone from the state, followed by the zone's name when the browser is in another zone. If the browser does not know the frame's zone, it SHALL show them in its own zone with that zone's name. Times of events, such as pairing, last contact, deletion, synchronisation and update checks, SHALL stay in the browser's zone.
+The interface SHALL show a photo's capture time, the display's next switching time, and today's sunrise and sunset in the frame's time zone from the state, followed by the zone's name when the browser is in another zone. If the browser does not know the frame's zone, it SHALL show them in its own zone with that zone's name. Times of events, such as pairing, last contact, deletion, synchronisation and update checks, SHALL stay in the browser's zone.
 
 #### Scenario: Capture time from another zone
 - **WHEN** the frame is in `Asia/Tokyo`, the browser in `America/New_York`, and the frame holds a photo's capture time as 21:30 in its zone
@@ -765,6 +776,10 @@ The interface SHALL show a photo's capture time and the display's next switching
 #### Scenario: Next switching time from another zone
 - **WHEN** the frame is in `Asia/Tokyo`, the browser in `America/New_York`, and the user switches the display off while the schedule switches it on at 00:00
 - **THEN** the interface shows the display off until 00:00 followed by the name of the frame's zone
+
+#### Scenario: Sun times from another zone
+- **WHEN** the frame is in `Asia/Tokyo` with the dim mode "By the sun", the browser in `America/New_York`, and the sun sets at 16:30 in the frame's zone
+- **THEN** the display schedule shows the sunset at 16:30 followed by the name of the frame's zone
 
 #### Scenario: Browser in the frame's zone
 - **WHEN** the browser is in the same time zone as the frame
@@ -918,3 +933,22 @@ Every limit the interface checks or states (the allowed ranges of numbers, the l
 #### Scenario: Long frame name
 - **WHEN** the user types a frame name of 70 characters
 - **THEN** the field holds the first 64, and saving it is accepted by the frame
+
+### Requirement: Place search in the interface
+The frame's place SHALL be chosen by typing at least 2 characters of its name. The interface SHALL ask the frame's place search after a pause in typing, show up to 10 places with name, region and country, and take the chosen one with its coordinates. It SHALL show the chosen place and SHALL load nothing from another server.
+
+#### Scenario: Pick a place
+- **WHEN** the user types "kass" into the place field and chooses "Kassel, Hesse, Germany"
+- **THEN** the field shows that place, and saving stores it with its coordinates
+
+#### Scenario: Equal names
+- **WHEN** the user types "neustadt"
+- **THEN** the list shows each place with its region and country, so that equal names can be told apart
+
+#### Scenario: Nothing found
+- **WHEN** the user types a name that matches no place
+- **THEN** the list says that no place was found, and the stored place is unchanged
+
+#### Scenario: Mode sun without a place
+- **WHEN** the user chooses "By the sun" on a frame without a place and has not picked one
+- **THEN** saving is not possible, and the place field says that a place is needed
