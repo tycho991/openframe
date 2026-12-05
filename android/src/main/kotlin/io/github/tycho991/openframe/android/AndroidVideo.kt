@@ -1,6 +1,7 @@
 package io.github.tycho991.openframe.android
 
 import android.graphics.Bitmap
+import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaExtractor
@@ -224,7 +225,8 @@ internal class AndroidVideo(
          * The name of a decoder of [codecs] that plays the video track [track], `null` if none does: the decoder that
          * `findDecoderForFormat` picks for the format without its frame rate ([takeFrameRate]), if it lists the track's
          * profile and level ([trackProfile], [supportsProfile]) and its video capabilities take the track's size at its
-         * rate. A track whose profile is not known is not checked for it. Changes [track].
+         * rate. A track whose profile is not known is not checked for it. The size counts rounded up to the decoder's
+         * alignment ([alignedDecoder]). Changes [track].
          */
         fun videoDecoder(
             codecs: MediaCodecList,
@@ -232,31 +234,78 @@ internal class AndroidVideo(
         ): String? {
             val rate = takeFrameRate(track)
             val profile = trackProfile(track)
-            val name =
-                try {
-                    codecs.findDecoderForFormat(track)
-                } catch (e: IllegalArgumentException) {
-                    null
-                } ?: return null
+            val name = findDecoder(codecs, track) ?: alignedDecoder(codecs, track) ?: return null
             if (rate == null && profile == null) return name
             val mime = track.getString(TrackFormat.KEY_MIME) ?: return null
             val capabilities =
-                codecs.codecInfos
-                    .firstOrNull { !it.isEncoder && it.name == name }
-                    ?.let {
-                        try {
-                            it.getCapabilitiesForType(mime)
-                        } catch (e: IllegalArgumentException) {
-                            null
-                        }
-                    } ?: return name
+                codecs.codecInfos.firstOrNull { !it.isEncoder && it.name == name }?.let { capabilities(it, mime) } ?: return name
             if (profile != null && !supportsProfile(mime, capabilities.profileLevels, profile)) return null
             if (rate == null) return name
             val width = track.intOrNull(TrackFormat.KEY_WIDTH) ?: return name
             val height = track.intOrNull(TrackFormat.KEY_HEIGHT) ?: return name
             val video = capabilities.videoCapabilities ?: return name
-            return name.takeIf { video.areSizeAndRateSupported(width, height, rate) }
+            return name.takeIf {
+                video.areSizeAndRateSupported(aligned(width, video.widthAlignment), aligned(height, video.heightAlignment), rate)
+            }
         }
+
+        /**
+         * The decoder that `findDecoderForFormat` picks for [track] once its size is rounded up to the alignment that a
+         * decoder of its type declares, trying the decoders in the list's order; `null` if none takes it. A decoder
+         * rejects sizes off its alignment (8 × 8 on the Frameo's H.264 decoder), but an H.264 or HEVC stream is always
+         * coded in whole blocks and cropped to its size, so the decoder plays a clip of 1066 × 800 as one of 1072 × 800.
+         * [track] keeps its size.
+         */
+        fun alignedDecoder(
+            codecs: MediaCodecList,
+            track: TrackFormat,
+        ): String? {
+            val mime = track.getString(TrackFormat.KEY_MIME) ?: return null
+            val width = track.intOrNull(TrackFormat.KEY_WIDTH) ?: return null
+            val height = track.intOrNull(TrackFormat.KEY_HEIGHT) ?: return null
+            try {
+                for (info in codecs.codecInfos) {
+                    if (info.isEncoder || info.supportedTypes.none { it.equals(mime, ignoreCase = true) }) continue
+                    val video = capabilities(info, mime)?.videoCapabilities ?: continue
+                    val alignedWidth = aligned(width, video.widthAlignment)
+                    val alignedHeight = aligned(height, video.heightAlignment)
+                    if (alignedWidth == width && alignedHeight == height) continue
+                    track.setInteger(TrackFormat.KEY_WIDTH, alignedWidth)
+                    track.setInteger(TrackFormat.KEY_HEIGHT, alignedHeight)
+                    findDecoder(codecs, track)?.let { return it }
+                }
+                return null
+            } finally {
+                track.setInteger(TrackFormat.KEY_WIDTH, width)
+                track.setInteger(TrackFormat.KEY_HEIGHT, height)
+            }
+        }
+
+        /** [value] rounded up to a multiple of [alignment]. */
+        fun aligned(
+            value: Int,
+            alignment: Int,
+        ): Int = if (alignment <= 1) value else (value + alignment - 1) / alignment * alignment
+
+        private fun findDecoder(
+            codecs: MediaCodecList,
+            format: TrackFormat,
+        ): String? =
+            try {
+                codecs.findDecoderForFormat(format)
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+
+        private fun capabilities(
+            info: MediaCodecInfo,
+            mime: String,
+        ): MediaCodecInfo.CodecCapabilities? =
+            try {
+                info.getCapabilitiesForType(mime)
+            } catch (e: IllegalArgumentException) {
+                null
+            }
 
         /**
          * The profile and level of [track]: from `profile` and `level` where the extractor gives them, otherwise for

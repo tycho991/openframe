@@ -75,15 +75,22 @@ class AndroidVideoTest {
             }
         }
 
-    /** A device with one AVC decoder up to level 4.2 (1080p at 60 frames per second) and the frame rates [rates]. */
+    /**
+     * A device with one AVC decoder up to level 4.2 (1080p at 60 frames per second) and the frame rates [rates], with
+     * the size alignment [alignment] and the size range [sizes] if given, as `media_codecs.xml` declares them.
+     */
     private fun avcDecoder(
         rates: String = "1-60",
         levels: Array<CodecProfileLevel> = arrayOf(level(CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel42)),
+        alignment: String? = null,
+        sizes: String? = null,
     ) {
         val capabilities =
             TrackFormat().apply {
                 setString(TrackFormat.KEY_MIME, TrackFormat.MIMETYPE_VIDEO_AVC)
                 setString("frame-rate-range", rates)
+                if (alignment != null) setString("alignment", alignment)
+                if (sizes != null) setString("size-range", sizes)
             }
         ShadowMediaCodecList.addCodec(
             MediaCodecInfoBuilder
@@ -257,6 +264,61 @@ class AndroidVideoTest {
             "no decoder for the codec",
             AndroidVideo.videoDecoder(codecs(), track(mime = TrackFormat.MIMETYPE_VIDEO_HEVC)),
         )
+    }
+
+    /**
+     * Spec `photo-library` › Supported videos › Size off the decoder's alignment: the Frameo's H.264 decoder declares an
+     * alignment of 8 × 8 and rejects 1066 × 800 in `findDecoderForFormat`, but decodes it.
+     */
+    @Test
+    fun `A size off the decoder's alignment counts rounded up`() {
+        avcDecoder(alignment = "8x8", sizes = "176x144-1920x1088")
+        assertNull(
+            "the lookup alone rejects it",
+            codecs().findDecoderForFormat(TrackFormat.createVideoFormat(TrackFormat.MIMETYPE_VIDEO_AVC, 1066, 800)),
+        )
+        val unaligned = track(width = 1066, height = 800)
+        assertEquals("test.avc.decoder", AndroidVideo.videoDecoder(codecs(), unaligned))
+        assertEquals(
+            "the track keeps its size",
+            1066 to 800,
+            unaligned.getInteger(TrackFormat.KEY_WIDTH) to unaligned.getInteger(TrackFormat.KEY_HEIGHT),
+        )
+        assertEquals(
+            "with a profile the size is checked rounded up",
+            "test.avc.decoder",
+            AndroidVideo.videoDecoder(
+                codecs(),
+                track(width = 1066, height = 800).apply { setByteBuffer("csd-0", ByteBuffer.wrap(sps(100, 31))) },
+            ),
+        )
+        assertEquals(
+            "an aligned size as before",
+            "test.avc.decoder",
+            AndroidVideo.videoDecoder(codecs(), track(width = 1072, height = 800)),
+        )
+        assertNull("rounded up over the decoder's size", AndroidVideo.videoDecoder(codecs(), track(width = 1914, height = 1090)))
+        assertNull("over the decoder's rates", AndroidVideo.videoDecoder(codecs(), track(width = 1066, height = 800, frameRate = 120)))
+        assertNull(
+            "no decoder for the codec",
+            AndroidVideo.videoDecoder(codecs(), track(mime = TrackFormat.MIMETYPE_VIDEO_HEVC, width = 1066)),
+        )
+        val clip = mp4("unaligned.mp4")
+        val metadata =
+            clipMetadata(rotation = 0) +
+                mapOf(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH to "1066", MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT to "800")
+        script(clip, track(width = 1066, height = 800), metadata)
+        assertEquals(1066 to 800, engine.probe(clip).let { it.width to it.height })
+    }
+
+    @Test
+    fun `Sizes are rounded up to the alignment`() {
+        assertEquals(1072, AndroidVideo.aligned(1066, 8))
+        assertEquals(1072, AndroidVideo.aligned(1072, 8))
+        assertEquals(1088, AndroidVideo.aligned(1080, 16))
+        assertEquals(1066, AndroidVideo.aligned(1066, 2))
+        assertEquals(1067, AndroidVideo.aligned(1067, 1))
+        assertEquals(1067, AndroidVideo.aligned(1067, 0))
     }
 
     /** Spec `photo-library` › Metadata of videos › Portrait clip and Clip with a location. */

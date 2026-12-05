@@ -17,6 +17,11 @@ without a video track SHALL be skipped as `corrupt`.
   size
 - **THEN** it is not added to the index and appears in the list of skipped files with the reason "not supported"
 
+#### Scenario: Size off the decoder's alignment
+- **WHEN** an MP4 file with H.264 video at 1066 × 800 lies in the folder of a frame whose H.264 decoder declares
+  sizes in steps of 8 pixels and plays 1072 × 800
+- **THEN** the library accepts it as a video
+
 #### Scenario: Sound only
 - **WHEN** an MP4 file holds only an audio track
 - **THEN** it appears in the list of skipped files with the reason "damaged"
