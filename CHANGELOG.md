@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/tycho991/openframe/compare/v0.18.0...v0.18.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* accept videos whose size is off the decoder's alignment ([#171](https://github.com/tycho991/openframe/issues/171)) ([20b12ad](https://github.com/tycho991/openframe/commit/20b12adeb91ce172488aa1d65f585ffadce1c297))
+
 ## [0.18.0](https://github.com/tycho991/openframe/compare/v0.17.0...v0.18.0) (2026-12-05)
 
 
