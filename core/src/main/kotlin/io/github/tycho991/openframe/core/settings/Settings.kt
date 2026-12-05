@@ -255,6 +255,8 @@ data class Settings(
     /** The frame checks GitHub for a new version by itself (spec `app-update`, "Automatic check"). */
     val autoUpdateCheck: Boolean = true,
     val brightness: BrightnessSettings = BrightnessSettings(),
+    /** Videos play their sound at the media volume; off, they play muted (spec `frame-settings` › Sound of videos setting). */
+    val videoSound: Boolean = false,
 ) {
     companion object {
         const val NAME_MAX_LENGTH = 64

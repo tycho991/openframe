@@ -238,6 +238,18 @@ class SourceRegistry(
         }
     }
 
+    /** The videos on screen and next up, for a source started later; see [keepShown]. */
+    @Volatile private var shown: List<PhotoEntry> = emptyList()
+
+    /**
+     * The videos on screen and next up: each running source keeps the originals of its own through every trim
+     * ([OriginalsStore.keepShown]; design decision 6 of `video-support`).
+     */
+    fun keepShown(entries: List<PhotoEntry>) {
+        shown = entries
+        for ((id, running) in running) running.source.originals.keepShown(entries.filter { it.source == id })
+    }
+
     /** The network changed: every source that waits for a retry tries sooner. */
     fun networkChanged() {
         running.values.forEach { it.scheduler.networkChanged() }
@@ -303,6 +315,7 @@ class SourceRegistry(
                 onStale = { running[id]?.scheduler?.staleOriginal() },
                 clock = clock,
             )
+        source.originals.keepShown(shown.filter { it.source == id })
         val scheduler = SourceScheduler(scope, source, { configs.get(id) }, results, syncLock, clock, log, onSynced)
         val started = Running(source, scheduler)
         running[id] = started

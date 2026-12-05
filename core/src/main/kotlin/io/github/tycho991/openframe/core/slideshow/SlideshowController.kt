@@ -5,6 +5,7 @@ import io.github.tycho991.openframe.core.library.RenderCache
 import io.github.tycho991.openframe.core.library.RenderPriority
 import io.github.tycho991.openframe.core.library.RenderSize
 import io.github.tycho991.openframe.core.log.AppLog
+import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.settings.Order
 import io.github.tycho991.openframe.core.settings.Settings
 import kotlinx.coroutines.CancellationException
@@ -26,11 +27,20 @@ import kotlin.random.Random
 
 /** The display sizes as the slideshow needs them. */
 interface DisplayImages {
-    /** A finished display size, if need be still the one from the old format or section, or `null`. */
+    /**
+     * A finished display size, if need be still the one from the old format or section, or `null`. For a video `null`
+     * also while its original is not on the frame (design decision 6 of `video-support`).
+     */
     fun ready(entry: PhotoEntry): File?
 
     /** The finished display size for the entry's current presentation, or `null` while it is not rendered. */
     fun current(entry: PhotoEntry): File?
+
+    /**
+     * The original a video plays from, if it is on the frame: the file itself for a local item, the `OriginalsStore`
+     * entry for a remote one (design decision 5 of `video-support`). `null` for a video without it.
+     */
+    fun video(entry: PhotoEntry): File?
 
     /**
      * Renders the display size with [priority], by default before everything else, and awaits it: such a rendering is
@@ -56,9 +66,15 @@ interface DisplayImages {
 class CachedDisplayImages(
     private val cache: RenderCache,
 ) : DisplayImages {
-    override fun ready(entry: PhotoEntry): File? = current(entry) ?: cache.peekAnyDisplay(entry)
+    override fun ready(entry: PhotoEntry): File? {
+        // Spec `remote-sources`, "Original of a video before it is shown": rendering ahead fetches it meanwhile.
+        if (entry.isVideo && !cache.hasOriginal(entry)) return null
+        return current(entry) ?: cache.peekAnyDisplay(entry)
+    }
 
     override fun current(entry: PhotoEntry): File? = cache.peek(entry, RenderSize.DISPLAY)
+
+    override fun video(entry: PhotoEntry): File? = cache.original(entry)
 
     override suspend fun render(
         entry: PhotoEntry,
@@ -92,12 +108,20 @@ sealed interface SlideState {
     /**
      * [photo] is shown with the display size [file]. [step] is +1 for forward,
      * -1 for back and 0 for the first change. [seq] increases with every change.
+     *
+     * For a video, [file] is its poster and [video] the original to play, `null` for a photo (design decision 5 of
+     * `video-support`). The display plays it once from its start when a [Showing] of the item arrives while no player
+     * runs for it: after a change to the item, and again on wake, which emits the same item with a new [seq]. A new
+     * display size of the same item (step 0, same [video]) also has a new [seq] but does not restart a running video.
+     * The display reports with the [seq] it shows: [SlideshowController.videoStarted],
+     * [SlideshowController.videoEnded], [SlideshowController.videoFailed].
      */
     data class Showing(
         val photo: PhotoEntry,
         val file: File,
         val step: Int,
         val seq: Long,
+        val video: File? = null,
     ) : SlideState
 }
 
@@ -115,7 +139,16 @@ class SlideshowController(
     private val scope: CoroutineScope,
     private val log: AppLog,
     random: Random = Random.Default,
+    /** Measures the playing time of a video for its watchdog. */
+    private val clock: Clock = Clock.System,
 ) {
+    /** What the display reports about the video on screen. */
+    private enum class VideoReport {
+        STARTED,
+        ENDED,
+        FAILED,
+    }
+
     private sealed interface Command {
         data class Library(
             val photos: List<PhotoEntry>,
@@ -152,6 +185,17 @@ class SlideshowController(
 
         /** Fill mode or orientation changed: every display size is a new one. */
         data object Presentation : Command
+
+        /** The display's [report] about the video of the slide [seq]; one of an older item is ignored. */
+        data class Video(
+            val seq: Long,
+            val report: VideoReport,
+        ) : Command
+
+        /** The video timer [timer] ran out, see [armVideoTimer]; an older timer's run-out is ignored. */
+        data class VideoTimeout(
+            val timer: Long,
+        ) : Command
 
         /** A photo rendered on demand by the search [generation] of [show] is ready. */
         data class Demanded(
@@ -208,6 +252,27 @@ class SlideshowController(
 
     val state: StateFlow<SlideState> = _state.asStateFlow()
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    /**
+     * The video on screen (design decision 5 of `video-support`): [videoSeq] is the slide at which it appeared or
+     * started over, -1 while a photo is shown. A report counts from that slide on, also after a new display size of it.
+     */
+    private var videoSeq = -1L
+    private var videoStarted = false
+
+    /** Its end was reported, or the watchdog fired. */
+    private var videoDone = false
+
+    /** The interval since the item appeared or the last resume has passed. Only kept for a video. */
+    private var intervalDone = false
+
+    /** Playing time before the current run, and the monotonic time the current run began, `null` while not playing. */
+    private var playedMs = 0L
+    private var playingSince: Long? = null
+
+    /** Waits for `videoStarted`, or the watchdog over the playing time. */
+    private var videoTimer: Job? = null
+    private var videoTimerGeneration = 0L
 
     /** The display is off: no photo changes and nothing is rendered for it. Apart from the user's pause. */
     val resting: StateFlow<Boolean> = _resting.asStateFlow()
@@ -286,6 +351,21 @@ class SlideshowController(
         commands.trySend(Command.Undecodable(photo.id))
     }
 
+    /** The video of the slide [seq] ([SlideState.Showing.seq]) shows its first moving frame; starts the watchdog. */
+    fun videoStarted(seq: Long) {
+        commands.trySend(Command.Video(seq, VideoReport.STARTED))
+    }
+
+    /** The video of the slide [seq] has played to its end: the next item follows once the interval has passed too. */
+    fun videoEnded(seq: Long) {
+        commands.trySend(Command.Video(seq, VideoReport.ENDED))
+    }
+
+    /** The video of the slide [seq] could not be played or failed part way: as an undecodable photo, the next item. */
+    fun videoFailed(seq: Long) {
+        commands.trySend(Command.Video(seq, VideoReport.FAILED))
+    }
+
     /**
      * Rests while the display is off (spec `display-schedule`): the photo stays and nothing is rendered ahead. When
      * the display comes on, the next photo appears at once, unless the user paused the slideshow.
@@ -305,7 +385,18 @@ class SlideshowController(
             }
 
             is Command.Tick -> {
-                if (command.timer == timerGeneration && !_paused.value && !isResting) show(+1)
+                if (command.timer == timerGeneration && !_paused.value && !isResting) {
+                    // A video goes on playing to its end (spec `video-playback`, "Length of a video item").
+                    if (videoSeq >= 0 && !videoDone) intervalDone = true else show(+1)
+                }
+            }
+
+            is Command.Video -> {
+                onVideoReport(command)
+            }
+
+            is Command.VideoTimeout -> {
+                onVideoTimeout(command)
             }
 
             is Command.Rendered -> {
@@ -322,6 +413,8 @@ class SlideshowController(
                 _resting.value = command.resting
                 if (isResting) {
                     timer?.cancel()
+                    // No video plays while the display is off; it starts over on wake.
+                    videoTimer?.cancel()
                     endDemand()
                     // The current part of the photo on screen is rendered when the display comes on (wake()), not now.
                     refresh?.cancel()
@@ -341,7 +434,8 @@ class SlideshowController(
                 // Back to where the search found the photo, also in its pass.
                 demandMarks[command.photo.id]?.let(playlist::reset)
                 if (playlist.current?.id == command.photo.id) {
-                    emit(command.photo, command.file, command.step)
+                    // A video whose original is gone meanwhile: the next tick goes on.
+                    if (!emit(command.photo, command.file, command.step)) armTimer()
                 } else {
                     // Gone from the order meanwhile: the search goes on from where it was.
                     show(command.step)
@@ -371,6 +465,7 @@ class SlideshowController(
                 if (paused == _paused.value) return
                 _paused.value = paused
                 if (paused) timer?.cancel() else armTimer()
+                pauseVideo(paused)
             }
 
             is Command.Undecodable -> {
@@ -460,6 +555,8 @@ class SlideshowController(
             }
 
             else -> {
+                // The video on screen plays again from its start (spec `display-schedule` › Video in the evening).
+                if (current.isVideo) restartVideo()
                 // Nothing was rendered ahead while resting, and the library may have changed.
                 prefetchUpcoming()
                 armTimer()
@@ -504,8 +601,7 @@ class SlideshowController(
             val eligible = step == 0 || due || entry.id !in recent
             due = false
             val file = if (eligible) images.ready(entry) else null
-            if (file != null) {
-                emit(entry, file, step)
+            if (file != null && emit(entry, file, step)) {
                 // The file may be of an older section, fill mode or orientation: the current one follows
                 refreshShown()
                 return
@@ -521,8 +617,11 @@ class SlideshowController(
         playlist.reset(start)
         val stays = showing != null && playlist.current?.id == showing.id
         if (candidates.isEmpty()) {
-            // Only the photo on screen is left in the order.
-            if (stays) armTimer()
+            // Only the photo on screen is left in the order. A video on it plays again.
+            if (stays) {
+                if (showing?.isVideo == true) restartVideo()
+                armTimer()
+            }
             return
         }
         images.ahead(candidates.take(NEXT_AHEAD), candidates.drop(NEXT_AHEAD), keepFiles())
@@ -564,19 +663,140 @@ class SlideshowController(
     /** The files on screen and next up, which no trim of the render cache removes. */
     private fun keepFiles(): List<File> = listOfNotNull((_state.value as? SlideState.Showing)?.file, _nextUp.value?.second)
 
+    /** Shows [entry]; `false` for a video whose original is not on the frame, which is then not shown. */
     private fun emit(
         entry: PhotoEntry,
         file: File,
         step: Int,
-    ) {
+    ): Boolean {
+        val video =
+            if (entry.isVideo) {
+                images.video(entry) ?: run {
+                    log.w(TAG, "Video skipped, its original is not on the frame: ${entry.path}")
+                    return false
+                }
+            } else {
+                null
+            }
         endDemand()
         recent.remove(entry.id)
         recent.addLast(entry.id)
         while (recent.size > PREFETCH_AHEAD) recent.removeFirst()
         seq++
-        _state.value = SlideState.Showing(entry, file, step, seq)
+        _state.value = SlideState.Showing(entry, file, step, seq, video)
+        if (video != null) beginVideo() else endVideo()
         armTimer()
         prefetchUpcoming()
+        return true
+    }
+
+    /** The video on screen is shown again with a new slide, so that the display plays it from its start. */
+    private fun restartVideo() {
+        val shown = _state.value as? SlideState.Showing ?: return
+        seq++
+        _state.value = shown.copy(step = 0, seq = seq)
+        beginVideo()
+    }
+
+    /** The slide [seq] shows a video that has not started yet; the display has [START_TIMEOUT_MS] to start it. */
+    private fun beginVideo() {
+        videoSeq = seq
+        videoStarted = false
+        videoDone = false
+        playedMs = 0
+        playingSince = null
+        armVideoTimer()
+    }
+
+    private fun endVideo() {
+        videoSeq = -1
+        videoTimer?.cancel()
+        videoTimer = null
+    }
+
+    private suspend fun onVideoReport(command: Command.Video) {
+        // A report of an older item, or of a slide that is not out yet, is stale.
+        if (videoSeq < 0 || command.seq < videoSeq || command.seq > seq || isResting) return
+        val shown = (_state.value as? SlideState.Showing)?.photo ?: return
+        when (command.report) {
+            VideoReport.STARTED -> {
+                if (videoStarted || videoDone) return
+                videoStarted = true
+                if (!_paused.value) playingSince = clock.monotonicMillis()
+                armVideoTimer()
+            }
+
+            VideoReport.ENDED -> {
+                if (videoDone) return
+                videoDone = true
+                stopVideoTimer()
+                if (intervalDone && !_paused.value) show(+1)
+            }
+
+            VideoReport.FAILED -> {
+                // As a photo that cannot be decoded (spec `video-playback`, "Playback errors").
+                log.e(TAG, "Video not playable, skipped: ${shown.path}")
+                show(+1)
+            }
+        }
+    }
+
+    private suspend fun onVideoTimeout(command: Command.VideoTimeout) {
+        if (command.timer != videoTimerGeneration || videoSeq < 0 || videoDone || _paused.value || isResting) return
+        val shown = (_state.value as? SlideState.Showing)?.photo ?: return
+        if (!videoStarted) {
+            log.e(TAG, "Video did not start within ${START_TIMEOUT_MS / 1000} s, skipped: ${shown.path}")
+            show(+1)
+            return
+        }
+        // As a failed video (spec `video-playback`, "Playback errors"): the next item at once, also before the
+        // interval is over.
+        log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, skipped: ${shown.path}")
+        show(+1)
+    }
+
+    /** A pause holds the video and its watchdog; a resume goes on with the playing time left (or a new start wait). */
+    private fun pauseVideo(paused: Boolean) {
+        if (videoSeq < 0 || videoDone) return
+        if (paused) {
+            stopVideoTimer()
+        } else {
+            if (videoStarted) playingSince = clock.monotonicMillis()
+            armVideoTimer()
+        }
+    }
+
+    /** Ends the video timer; the playing time so far is kept. */
+    private fun stopVideoTimer() {
+        playingSince?.let { playedMs += clock.monotonicMillis() - it }
+        playingSince = null
+        videoTimer?.cancel()
+        videoTimer = null
+    }
+
+    /**
+     * Before `videoStarted`: [START_TIMEOUT_MS]. After it: the watchdog, at the video's length plus
+     * [WATCHDOG_MARGIN_MS] of playing time, without pauses.
+     */
+    private fun armVideoTimer() {
+        videoTimer?.cancel()
+        videoTimer = null
+        if (videoSeq < 0 || videoDone || _paused.value || isResting) return
+        val shown = (_state.value as? SlideState.Showing)?.photo ?: return
+        val wait =
+            if (videoStarted) {
+                // The probe rejects a video without a length; 0 keeps the watchdog for one that has none anyway.
+                val running = playingSince?.let { clock.monotonicMillis() - it } ?: 0
+                ((shown.durationMs ?: 0) + WATCHDOG_MARGIN_MS - playedMs - running).coerceAtLeast(0)
+            } else {
+                START_TIMEOUT_MS
+            }
+        val mine = ++videoTimerGeneration
+        videoTimer =
+            scope.launch {
+                delay(wait)
+                commands.send(Command.VideoTimeout(mine))
+            }
     }
 
     /**
@@ -615,13 +835,14 @@ class SlideshowController(
             }
     }
 
-    /** The same photo with another display size; the interval that is running goes on. */
+    /** The same photo with another display size; the interval that is running goes on, and so does a video. */
     private fun switchTo(
         photo: PhotoEntry,
         file: File,
     ) {
+        val video = (_state.value as? SlideState.Showing)?.video
         seq++
-        _state.value = SlideState.Showing(photo, file, 0, seq)
+        _state.value = SlideState.Showing(photo, file, 0, seq, if (photo.isVideo) images.video(photo) ?: video else null)
         // The file kept for the screen is the new one now.
         prefetchUpcoming()
     }
@@ -638,6 +859,7 @@ class SlideshowController(
 
     private fun armTimer() {
         timer?.cancel()
+        intervalDone = false
         if (_paused.value || isResting) return
         val mine = ++timerGeneration
         val interval = settings.value.intervalSeconds * 1000L
@@ -655,5 +877,11 @@ class SlideshowController(
 
         /** Photos rendered on demand in a row while none is ready, before the next tick tries the following ones. */
         const val MAX_DEMAND_ATTEMPTS = 3
+
+        /** A video that has not started this long after it appeared counts as failed. */
+        const val START_TIMEOUT_MS = 30_000L
+
+        /** Playing time past a video's length after which its end counts as reported. */
+        const val WATCHDOG_MARGIN_MS = 30_000L
     }
 }

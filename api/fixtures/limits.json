@@ -23,5 +23,6 @@
   "device.name": { "maxLength": 64 },
   "pairing.code": { "length": 6 },
   "places.query": { "minLength": 2, "maxLength": 100 },
-  "places.limit": { "min": 1, "max": 20 }
+  "places.limit": { "min": 1, "max": 20 },
+  "media.videoBytes": { "max": 1073741824 }
 }

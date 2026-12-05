@@ -4,6 +4,7 @@ import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.platform.ImageException
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.settings.FillMode
@@ -82,6 +83,8 @@ class RenderTarget(
     val name: String,
     /** [RenderCache.displayKey] of a display size, `null` for the uncropped sizes. */
     val key: String? = null,
+    /** The frame of a video it shows (design decision 3 of `video-support`); ignored for a photo. */
+    val frame: PosterFrame = PosterFrame.FIRST,
 )
 
 /**
@@ -137,6 +140,11 @@ class RenderCache(
     },
     /** The renderings that waited for a fetched original are done. */
     private val release: (PhotoEntry) -> Unit = {},
+    /**
+     * Whether the original of [PhotoEntry] is on the frame, without marking it as used: a video is ready to be shown only
+     * with it (design decision 6 of `video-support`). Never called under the cache's lock.
+     */
+    private val hasOriginal: (PhotoEntry) -> Boolean = { onFrame(it) != null },
     /** Lists the folder; every listing goes through here, so that a test can count them. */
     private val listFolder: (File) -> Array<File>? = { it.listFiles() },
     /** Reads the size of a rendering; every size read goes through here, so that a test can count them. */
@@ -328,7 +336,8 @@ class RenderCache(
                     } else {
                         RenderSizes.full(entry.width, entry.height)
                     }
-                RenderTarget(pixels, Region.FULL, "$prefix${pixels.width}x${pixels.height}.jpg")
+                // A video's thumbnail and full size show a frame after the start, as many clips start black.
+                RenderTarget(pixels, Region.FULL, "$prefix${pixels.width}x${pixels.height}.jpg", frame = PosterFrame.PREVIEW)
             }
 
             RenderSize.DISPLAY -> {
@@ -338,6 +347,8 @@ class RenderCache(
                     Region(p.x, p.y, p.width, p.height),
                     "$prefix$DISPLAY_MARK${p.key}.jpg",
                     displayKey(p),
+                    // The frame the playing video starts with, so the handover from the poster has no jump.
+                    PosterFrame.FIRST,
                 )
             }
         }
@@ -463,10 +474,24 @@ class RenderCache(
     }
 
     /**
+     * Whether the original of [entry] is on the frame: a video is shown only with it (design decision 6 of
+     * `video-support`). Asks the disk; never under the cache's lock.
+     */
+    fun hasOriginal(entry: PhotoEntry): Boolean = hasOriginal.invoke(entry)
+
+    /**
+     * The original of [entry] if it is on the frame, `null` if it would have to be fetched: the file a video plays from
+     * (design decision 5 of `video-support`). Asks the disk; never under the cache's lock.
+     */
+    fun original(entry: PhotoEntry): File? = onFrame(entry)
+
+    /**
      * The window of renderings ahead (design decision 6 of `library-performance`): the display sizes of [next] are
      * rendered with [RenderPriority.NEXT], those of [later] with [RenderPriority.PREFETCH], if they are missing. A
      * waiting job that is in neither and that nobody awaits is dropped before it starts, and so is a queued download
-     * for it; a running one is cancelled. [keep] are the files on screen and next up, which no trim removes.
+     * for it; a running one is cancelled. [keep] are the files on screen and next up, which no trim removes. A video
+     * whose display size is there but whose original is not gets its original fetched (spec `remote-sources`, "Original
+     * of a video before it is shown").
      */
     fun prefetchAhead(
         next: List<PhotoEntry>,
@@ -476,13 +501,15 @@ class RenderCache(
         val targets =
             next.filter { !it.quarantined }.map { Triple(it, target(it, RenderSize.DISPLAY), RenderPriority.NEXT) } +
                 later.filter { !it.quarantined }.map { Triple(it, target(it, RenderSize.DISPLAY), RenderPriority.PREFETCH) }
+        // Asked outside the lock: it reads the disk.
+        val withoutOriginal = targets.filter { it.first.isVideo && !hasOriginal(it.first) }.mapTo(HashSet()) { it.first.id }
         val queued = ArrayList<Job>()
         val dropped =
             synchronized(lock) {
                 wanted = targets.mapTo(HashSet()) { it.second.name }
                 this.keep = keep.mapTo(HashSet()) { it.name }
                 for ((entry, target, priority) in targets) {
-                    if (target.name in items) continue
+                    if (target.name in items && entry.id !in withoutOriginal) continue
                     enqueueLocked(entry, target, priority, awaited = false).second?.let(queued::add)
                 }
                 dropUnwantedDownloadsLocked()
@@ -658,6 +685,14 @@ class RenderCache(
             }
 
             Step.Existing -> {
+                if (needsOriginal(job)) {
+                    // The poster is there, the original of the video is not: it is fetched, and the job then finds the
+                    // poster again.
+                    if (handOver(job)) return
+                    job.result.completeExceptionally(RenderDroppedException("${job.entry.path} left the library"))
+                    job.finish()
+                    return
+                }
                 existing(job.key)?.let { file ->
                     synchronized(lock) { removeInFlight(job) }
                     job.result.complete(file)
@@ -707,6 +742,13 @@ class RenderCache(
             }
         }
     }
+
+    /**
+     * Whether [job], the display size of a video that is rendered already, waits for the video's original to be fetched
+     * (design decision 6 of `video-support`). Asks the disk; never under the lock.
+     */
+    private fun needsOriginal(job: Job): Boolean =
+        job.target.key != null && job.entry.isVideo && job.original == null && !hasOriginal(job.entry)
 
     /** A failure the cache expects is logged without its stack trace; a dropped job only for debugging. */
     private fun logFailure(
@@ -957,7 +999,7 @@ class RenderCache(
     ): File {
         val target = File(dir, job.key)
         val tmp = File(dir, ".${job.key}.tmp")
-        engine.render(original, tmp, job.target.size.width, job.target.size.height, job.target.region)
+        engine.render(original, tmp, job.target.size.width, job.target.size.height, job.target.region, frame = job.target.frame)
         val obsolete = ArrayList<File>()
         val outcome =
             synchronized(lock) {

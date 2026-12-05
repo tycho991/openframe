@@ -26,8 +26,14 @@ class PhotoDtos(
         clientId: String,
         presentation: Presentation = library.cache.presentation(entry),
     ): ImageUrlsDto {
-        val base = "/api/v1/photos/${entry.id}/image?v=${entry.version}&t=${signer.sign(entry.id, clientId)}"
-        return ImageUrlsDto("$base&size=thumb", "$base&size=display&p=${RenderCache.displayKey(presentation)}", "$base&size=full")
+        val query = "v=${entry.version}&t=${signer.sign(entry.id, clientId)}"
+        val base = "/api/v1/photos/${entry.id}/image?$query"
+        return ImageUrlsDto(
+            "$base&size=thumb",
+            "$base&size=display&p=${RenderCache.displayKey(presentation)}",
+            "$base&size=full",
+            if (entry.isVideo) "/api/v1/photos/${entry.id}/video?$query" else null,
+        )
     }
 
     /**
@@ -47,6 +53,8 @@ class PhotoDtos(
         val p = library.cache.presentation(entry)
         return PhotoDto(
             id = entry.id,
+            mediaType = if (entry.isVideo) "video" else "photo",
+            durationMs = entry.durationMs,
             source = entry.source,
             path = entry.path,
             album = entry.album,

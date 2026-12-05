@@ -6,9 +6,10 @@ import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.FileFacts
 import io.github.tycho991.openframe.core.platform.FolderLister
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.JvmFolderLister
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormats
+import io.github.tycho991.openframe.core.platform.MediaInfo
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.io.File
 
@@ -46,7 +47,7 @@ class LocalPhotoSource(
     private val mounted: (File) -> Boolean = { true },
     /** Times each scan, on [Clock.monotonicMillis]. */
     private val clock: Clock = Clock.System,
-    /** Lists the image files below [root] with their size and time (`PlatformInfo.folderLister`). */
+    /** Lists the image and video files below [root] with their size and time (`PlatformInfo.folderLister`). */
     private val lister: FolderLister = JvmFolderLister,
 ) : PhotoSource {
     override val id = SOURCE_ID
@@ -234,7 +235,7 @@ class LocalPhotoSource(
      */
     fun add(
         file: File,
-        info: ImageInfo? = null,
+        info: MediaInfo? = null,
     ): PhotoEntry {
         val path = relativePath(root, file)
         val entry = read(path, file, info)
@@ -245,10 +246,10 @@ class LocalPhotoSource(
     }
 
     /**
-     * Accepts several files created by the app itself in one edit, an upload of several files, with the [ImageInfo] of
+     * Accepts several files created by the app itself in one edit, an upload of several files, with the [MediaInfo] of
      * their checks. Throws [ImageException].
      */
-    fun addAll(files: List<Pair<File, ImageInfo>>): List<PhotoEntry> {
+    fun addAll(files: List<Pair<File, MediaInfo>>): List<PhotoEntry> {
         val read = files.map { (file, info) -> read(relativePath(root, file), file, info) }
         return index.edit { edit ->
             read.map { entry ->
@@ -267,9 +268,9 @@ class LocalPhotoSource(
     internal fun read(
         path: String,
         file: File,
-        known: ImageInfo? = null,
+        known: MediaInfo? = null,
     ): PhotoEntry {
-        val info = known ?: engine.probe(file)
+        val info = known ?: probe(file)
         val mtime = file.lastModified()
         return PhotoEntry(
             id = PhotoEntry.idFor(id, path),
@@ -285,7 +286,21 @@ class LocalPhotoSource(
             version = 0,
             gps = info.gps,
             metadataVersion = PhotoEntry.METADATA_VERSION,
+            mediaType = info.mediaType,
+            durationMs = info.durationMs,
+            rotation = info.rotation,
         )
+    }
+
+    /**
+     * Probes [file]. A video over [MediaEngine.MAX_VIDEO_BYTES] is [SkipReason.TOO_LARGE] by its size and its first bytes,
+     * before the decoder opens it (spec "Video size limit"; design decision 8 of `video-support`).
+     */
+    private fun probe(file: File): MediaInfo {
+        if (file.length() > MediaEngine.MAX_VIDEO_BYTES && MediaFormats.detect(file)?.isVideo == true) {
+            throw ImageException(SkipReason.TOO_LARGE, "The video is larger than ${MediaEngine.MAX_VIDEO_BYTES / (1L shl 30)} GiB")
+        }
+        return engine.probe(file)
     }
 
     companion object {

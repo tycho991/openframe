@@ -3,7 +3,7 @@ package io.github.tycho991.openframe.core.platform
 import io.github.tycho991.openframe.core.log.AppLog
 import java.io.File
 
-/** What a scan compares of one image file in the photo folder: its size and modification time, read with the listing. */
+/** What a scan compares of one image or video file in the photo folder: its size and modification time, read with the listing. */
 data class FileFacts(
     val file: File,
     val size: Long,
@@ -12,7 +12,7 @@ data class FileFacts(
 )
 
 /**
- * The image files below a folder by relative path ("a/b.jpg"), names starting with a dot and everything below folders
+ * The image and video files below a folder by relative path ("a/b.jpg"), names starting with a dot and everything below folders
  * starting with a dot left out, and how many entries could not be read.
  */
 data class FolderListing(
@@ -22,8 +22,8 @@ data class FolderListing(
 
 /**
  * Lists the photo folder for a scan (spec `photo-library`, "Cost of an unchanged scan"): whether an entry is a file,
- * its size and its time with as few queries as the platform allows. Image files are those with an image extension
- * ([ImageFormats.hasImageExtension]). An entry that is gone by the time it is read is left out.
+ * its size and its time with as few queries as the platform allows. Media files are those with an image or video
+ * extension ([MediaFormats.hasMediaExtension]). An entry that is gone by the time it is read is left out.
  */
 fun interface FolderLister {
     /** The listing of [root], or `null` if [root] itself cannot be listed. */
@@ -37,7 +37,7 @@ fun interface FolderLister {
  */
 inline fun walkFolder(
     root: File,
-    visit: (dir: File, name: String, image: Boolean) -> FolderEntry,
+    visit: (dir: File, name: String, media: Boolean) -> FolderEntry,
 ): FolderListing? {
     val rootNames = root.list() ?: return null
     val files = HashMap<String, FileFacts>()
@@ -48,8 +48,8 @@ inline fun walkFolder(
         val (dir, prefix, names) = stack.removeLast()
         for (name in names) {
             if (name.startsWith('.')) continue
-            when (val entry = visit(dir, name, ImageFormats.hasImageExtension(name))) {
-                is FolderEntry.ImageFile -> {
+            when (val entry = visit(dir, name, MediaFormats.hasMediaExtension(name))) {
+                is FolderEntry.MediaFile -> {
                     files[prefix + name] = entry.facts
                 }
 
@@ -72,7 +72,7 @@ inline fun walkFolder(
 
 /** One entry of the walk in [walkFolder]. */
 sealed class FolderEntry {
-    class ImageFile(
+    class MediaFile(
         val facts: FileFacts,
     ) : FolderEntry()
 
@@ -81,20 +81,20 @@ sealed class FolderEntry {
     /** Could not be read, for a reason other than being gone. */
     object Unreadable : FolderEntry()
 
-    /** Gone, not an image file, or neither file nor folder. */
+    /** Gone, not an image or video file, or neither file nor folder. */
     object Other : FolderEntry()
 }
 
 /**
- * The lister with `java.io` only: [File.isFile] only for image names, otherwise [File.isDirectory], then
+ * The lister with `java.io` only: [File.isFile] only for image and video names, otherwise [File.isDirectory], then
  * [File.length] and [File.lastModified]. The default on the JVM and the fallback of [CheckedFolderLister].
  */
 object JvmFolderLister : FolderLister {
     override fun list(root: File): FolderListing? =
-        walkFolder(root) { dir, name, image ->
+        walkFolder(root) { dir, name, media ->
             val file = File(dir, name)
             when {
-                image && file.isFile -> {
+                media && file.isFile -> {
                     val size = file.length()
                     val time = file.lastModified()
                     // Gone between the two calls: both are 0 for a missing file.
@@ -103,7 +103,7 @@ object JvmFolderLister : FolderLister {
                     ) {
                         FolderEntry.Other
                     } else {
-                        FolderEntry.ImageFile(FileFacts(file, size, time))
+                        FolderEntry.MediaFile(FileFacts(file, size, time))
                     }
                 }
 

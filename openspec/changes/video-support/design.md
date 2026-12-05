@@ -65,6 +65,10 @@ The Android probe of a video runs in `:decode`:
 - `MediaCodecList(REGULAR_CODECS).findDecoderForFormat` and `VideoCapabilities.areSizeAndRateSupported` (all API 21)
   decide whether a decoder plays the track. On API 21 `findDecoderForFormat` fails when the format holds
   `KEY_FRAME_RATE`, so the frame rate is removed from the format and checked through the capabilities.
+- The chosen decoder must also list the track's profile in its `profileLevels`: an H.264 High-profile clip is
+  `UNSUPPORTED` on a decoder that plays only Baseline, as the software decoder of the API 21 emulator does. The
+  profile comes from `KEY_PROFILE` or, for H.264, from the sequence parameter set in `csd-0`; without one, the check
+  is left out.
 
 A video with no decoder is `UNSUPPORTED`. A file with no video track, or with no length, is `CORRUPT`.
 
@@ -112,9 +116,11 @@ Alternatives:
 `MediaPlayer` decodes in Android's media server process. Its `MEDIA_ERROR_SERVER_DIED` is a playback error like any
 other.
 
-Rotation: on API 21+ the surface texture's transform carries the track's rotation, so the matrix works in rotated
-coordinates as the index does. If a device's `onVideoSizeChanged` reports the unrotated size, the layer adds the
-rotation to the matrix itself. This is a device test row.
+Rotation: the probe stores the track's rotation in the index (`PhotoEntry.rotation`, not part of the API), and the
+display gets it with the item. Some platforms rotate the video on the surface texture, others do not: on the API 21
+emulator `onVideoSizeChanged` reports the already rotated size while the texture's transform holds no rotation, so
+the video would play sideways. The layer therefore adds the stored rotation to the matrix unless the texture's
+transform already carries it. This is a device test row.
 
 ### 5. Item time in the controller
 
@@ -127,8 +133,9 @@ For a video item the controller sends `Tick` only when both hold:
 
 The watchdog counts only the time the video is playing, since `videoStarted` and without pauses, and fires at
 `durationMs + 30 s`. If `videoStarted` does not come within 30 s of the poster being on screen, that counts as a
-failure. `videoFailed` and a watchdog failure go the existing `reportUndecodable` way: the next item is shown and the
-error is logged.
+failure. `videoFailed` and a watchdog failure go the existing `reportUndecodable` way: the next item is shown at once,
+without waiting for the rest of the interval, and the error is logged. A hanging video is an error, not a photo that
+stays until the interval is over.
 
 Pause, rest and wake reuse the existing commands. The renderer collects `paused` and `resting` and pauses, stops or
 restarts the player. On wake, `Showing` is emitted again for the same item, which starts the video from its beginning
@@ -184,7 +191,10 @@ serve the dev server and the web UI's e2e tests.
 - `UploadPanel` accepts `video/mp4,video/quicktime,video/3gpp,video/webm,.mov,.m4v,.3gp`.
 - `VirtualGrid` draws a play symbol and the length on video tiles.
 - `PhotoDetail` puts a `<video muted controls playsinline preload="metadata">` with `poster` = display URL inside the
-  same presentation box as the image (`presentation.ts` window, overflow hidden), so it shows the frame's part.
+  same presentation box as the image (`presentation.ts` window, overflow hidden), with `object-fit: cover` and an
+  `object-position` from the section, so it shows the frame's part. CSS cannot zoom a `<video>` without scaling its
+  controls with it, so a section that zooms in further than `cover` shows the smallest part around it that fills the
+  frame's ratio; the section editor shows the zoom.
 - `SettingsView` gets the sound switch.
 - `StaticAssets` adds `media-src 'self'` to the CSP.
 - Texts in `en.json`/`de.json` say "photos and videos" where they mean both.

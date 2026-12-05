@@ -2,7 +2,7 @@ package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
-import io.github.tycho991.openframe.core.platform.ImageFormats
+import io.github.tycho991.openframe.core.platform.MediaFormats
 import io.github.tycho991.openframe.core.store.JsonStore
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -36,11 +36,11 @@ class TrashItem(
     val deletedAtMs: Long,
     /** The photo's path below the photo folder, from the tree; `null` for a damaged entry. */
     val path: String?,
-    /** The one image file of the entry; `null` for a damaged entry. */
+    /** The one image or video file of the entry; `null` for a damaged entry. */
     val file: File?,
     /** The bytes of every file of the entry, symbolic links not followed. */
     val bytes: Long,
-    /** None or several image files: listed, purged by age, never restored. */
+    /** None or several image or video files: listed, purged by age, never restored. */
     val damaged: Boolean,
     val record: TrashRecord?,
 ) {
@@ -420,7 +420,7 @@ class TrashStore(
     }
 
     /**
-     * One entry from its folder: its image files, its bytes and its record. `null` for a folder that holds no file any
+     * One entry from its folder: its image and video files, its bytes and its record. `null` for a folder that holds no file any
      * more, only empty folders: its file was deleted over USB, or the frame stopped between creating it and the move, or
      * a restore between the move and the clean-up. Such a folder is deleted (spec "Trash without its saved state").
      */
@@ -438,7 +438,7 @@ class TrashStore(
                     .invariantSeparatorsPath
                     .split('/')
                     .any { it.startsWith('.') }
-            if (!hidden && ImageFormats.hasImageExtension(file.name)) images += file
+            if (!hidden && MediaFormats.hasMediaExtension(file.name)) images += file
         }
         if (files == 0 && !holdsLink(folder)) {
             deleteTree(folder)

@@ -25,7 +25,7 @@ class JvmMediaEngineTest {
     @Test
     fun `Dimensions after rotation`() {
         assertEquals(
-            ImageInfo(ImageFormat.JPEG, 400, 300, Instant.parse("2024-07-14T12:30:00Z")),
+            MediaInfo(MediaFormat.JPEG, 400, 300, Instant.parse("2024-07-14T12:30:00Z")),
             engine.probe(Fixtures.file("landscape.jpg")),
         )
         assertEquals(300 to 400, engine.probe(Fixtures.file("rotated6.jpg")).let { it.width to it.height })
@@ -35,12 +35,12 @@ class JvmMediaEngineTest {
 
     @Test
     fun `Further formats`() {
-        assertEquals(ImageFormat.PNG to (200 to 100), engine.probe(Fixtures.file("image.png")).let { it.format to (it.width to it.height) })
+        assertEquals(MediaFormat.PNG to (200 to 100), engine.probe(Fixtures.file("image.png")).let { it.format to (it.width to it.height) })
         assertEquals(
-            ImageFormat.WEBP to (160 to 120),
+            MediaFormat.WEBP to (160 to 120),
             engine.probe(Fixtures.file("image.webp")).let { it.format to (it.width to it.height) },
         )
-        assertEquals(ImageFormat.GIF to (100 to 80), engine.probe(Fixtures.file("anim.gif")).let { it.format to (it.width to it.height) })
+        assertEquals(MediaFormat.GIF to (100 to 80), engine.probe(Fixtures.file("anim.gif")).let { it.format to (it.width to it.height) })
     }
 
     @Test
@@ -164,11 +164,151 @@ class JvmMediaEngineTest {
 
     @Test
     fun `Format detection by the first bytes`() {
-        assertEquals(ImageFormat.JPEG, ImageFormats.detect(Fixtures.file("landscape.jpg")))
-        assertEquals(ImageFormat.HEIF, ImageFormats.detect(Fixtures.file("photo.heic")))
-        assertNull(ImageFormats.detect(Fixtures.file("note.txt")))
-        assertEquals(true, ImageFormats.hasImageExtension("Urlaub/IMG_1.JPEG"))
-        assertEquals(false, ImageFormats.hasImageExtension("clip.mp4"))
+        assertEquals(MediaFormat.JPEG, MediaFormats.detect(Fixtures.file("landscape.jpg")))
+        assertEquals(MediaFormat.HEIF, MediaFormats.detect(Fixtures.file("photo.heic")))
+        assertNull(MediaFormats.detect(Fixtures.file("note.txt")))
+        assertEquals(true, MediaFormats.hasMediaExtension("Urlaub/IMG_1.JPEG"))
+        // Design decision 2 of `video-support`: an mp4 is a video now, no longer ignored.
+        assertEquals(true, MediaFormats.hasMediaExtension("clip.mp4"))
+        assertEquals(true, MediaFormats.hasVideoExtension("holiday/CLIP.MOV"))
+        assertEquals(false, MediaFormats.hasVideoExtension("a.jpg"))
+        assertEquals(false, MediaFormats.hasMediaExtension("note.txt"))
+    }
+
+    /** Design decision 2 of `video-support`: containers by their first bytes, independent of the name. */
+    @Test
+    fun `Every video fixture is detected by its content`() {
+        val expected =
+            mapOf(
+                "clip-720p.mp4" to MediaFormat.MP4,
+                "clip-rotated.mp4" to MediaFormat.MP4,
+                "clip-short.mp4" to MediaFormat.MP4,
+                "clip-hevc.mov" to MediaFormat.QUICKTIME,
+                "clip-vp8.webm" to MediaFormat.WEBM,
+                "audio-only.mp4" to MediaFormat.MP4,
+                "truncated.mp4" to MediaFormat.MP4,
+            )
+        for ((name, format) in expected) {
+            assertEquals(format, MediaFormats.detect(Fixtures.video(name)), name)
+            assertEquals(MediaType.VIDEO, format.kind)
+        }
+        val misnamed = Fixtures.video("clip-720p.mp4").copyTo(File(dir, "clip.jpg"))
+        assertEquals(MediaFormat.MP4, MediaFormats.detect(misnamed), "an MP4 named .jpg")
+        assertEquals(MediaFormat.HEIF, MediaFormats.detect(Fixtures.file("photo.heic")), "HEIC stays HEIF")
+        assertEquals(MediaType.PHOTO, MediaFormat.HEIF.kind)
+        assertNull(MediaFormats.detect(Fixtures.file("note.txt")))
+    }
+
+    @Test
+    fun `The ftyp brands and the EBML DocType tell the containers apart`() {
+        fun ftyp(brand: String) = byteArrayOf(0, 0, 0, 0x18) + "ftyp$brand".toByteArray(Charsets.US_ASCII) + ByteArray(12)
+        for (brand in listOf(
+            "isom",
+            "iso2",
+            "mp41",
+            "mp42",
+            "avc1",
+            "M4V ",
+        )) {
+            assertEquals(MediaFormat.MP4, MediaFormats.detect(ftyp(brand)), brand)
+        }
+        assertEquals(MediaFormat.QUICKTIME, MediaFormats.detect(ftyp("qt  ")))
+        for (brand in listOf("3gp4", "3gp5", "3g2a")) assertEquals(MediaFormat.THREE_GPP, MediaFormats.detect(ftyp(brand)), brand)
+        for (brand in listOf("heic", "mif1", "msf1")) assertEquals(MediaFormat.HEIF, MediaFormats.detect(ftyp(brand)), brand)
+        assertNull(MediaFormats.detect(ftyp("crx ")), "another ISO file")
+        assertNull(MediaFormats.detect(ftyp("M4A ")), "audio only by its brand")
+        val webm = Fixtures.video("clip-vp8.webm").readBytes().copyOf(MediaFormats.HEADER_BYTES)
+        assertEquals(MediaFormat.WEBM, MediaFormats.detect(webm))
+        // The same EBML header with the DocType `matroska`: not a WebM file.
+        val matroska =
+            byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0x88.toByte(), 0x42, 0x82.toByte(), 0x88.toByte()) +
+                "matroska".toByteArray(Charsets.US_ASCII)
+        assertNull(MediaFormats.detect(matroska))
+        assertNull(MediaFormats.detect(webm.copyOf(6)), "cut off before the DocType")
+    }
+
+    /** Spec `photo-library`: Supported videos › Phone clip. */
+    @Test
+    fun `Supported videos - Phone clip`() {
+        val info = engine.probe(Fixtures.video("clip-720p.mp4"))
+        assertEquals(
+            MediaInfo(MediaFormat.MP4, 1280, 720, Instant.parse("2025-07-14T16:20:00Z"), gps = null, durationMs = 2_000),
+            info,
+        )
+        assertEquals(MediaType.VIDEO, info.mediaType)
+        assertEquals(1_200L, engine.probe(Fixtures.video("clip-short.mp4")).durationMs)
+        assertNull(engine.probe(Fixtures.video("clip-short.mp4")).takenAt, "QuickTime's time 0 is no creation time")
+        assertEquals(
+            Triple(320, 240, 1_000L),
+            engine.probe(Fixtures.video("clip-vp8.webm")).let { Triple(it.width, it.height, it.durationMs) },
+        )
+        // Told by the content, also under another name.
+        val misnamed = Fixtures.video("clip-720p.mp4").copyTo(File(dir, "clip.jpg"))
+        assertEquals(MediaType.VIDEO, engine.probe(misnamed).mediaType)
+    }
+
+    /** Spec `photo-library`: Supported videos › Codec the device cannot play. */
+    @Test
+    fun `Supported videos - Codec the device cannot play`() {
+        val hevc = Fixtures.video("clip-hevc.mov")
+        assertEquals(
+            listOf(MediaFormat.QUICKTIME, 640, 360, 1_000L),
+            engine.probe(hevc).let { listOf(it.format, it.width, it.height, it.durationMs) },
+            "a device with a decoder for it",
+        )
+        val old = JvmMediaEngine(playableCodecs = setOf("h264", "vp8"))
+        assertEquals(SkipReason.UNSUPPORTED, assertThrows<ImageException> { old.probe(hevc) }.reason)
+        assertEquals(MediaType.VIDEO, old.probe(Fixtures.video("clip-720p.mp4")).mediaType)
+        assertEquals(true, old.canDecode(MediaFormat.QUICKTIME), "the container alone does not tell the codec")
+    }
+
+    /** Spec `photo-library`: Supported videos › Sound only, and a truncated file. */
+    @Test
+    fun `Supported videos - Sound only`() {
+        assertEquals(SkipReason.CORRUPT, assertThrows<ImageException> { engine.probe(Fixtures.video("audio-only.mp4")) }.reason)
+        assertEquals(SkipReason.CORRUPT, assertThrows<ImageException> { engine.probe(Fixtures.video("truncated.mp4")) }.reason)
+    }
+
+    /** Spec `photo-library`: Metadata of videos › Portrait clip. */
+    @Test
+    fun `Metadata of videos - Portrait clip`() {
+        val info = engine.probe(Fixtures.video("clip-rotated.mp4"))
+        assertEquals(720 to 1280, info.width to info.height, "dimensions after the rotation")
+        assertEquals(90, info.rotation, "clockwise, from the track header's matrix")
+        assertEquals(0, engine.probe(Fixtures.video("clip-720p.mp4")).rotation)
+        assertEquals(2_000L, info.durationMs)
+        assertEquals(Instant.parse("2025-07-14T16:20:00Z"), info.takenAt)
+    }
+
+    /** Spec `photo-library`: Metadata of videos › Clip with a location. */
+    @Test
+    fun `Metadata of videos - Clip with a location`() {
+        val clip = Fixtures.video("clip-rotated.mp4")
+        assertPosition(43.3188, 11.3308, engine.probe(clip).gps?.let { it.lat to it.lon })
+        assertPosition(43.3188, 11.3308, engine.readMetadata(clip).gps?.let { it.lat to it.lon })
+        assertNull(engine.probe(Fixtures.video("clip-720p.mp4")).gps)
+    }
+
+    /** Spec `photo-library`: Poster of a video; design decision 10 of `video-support`. */
+    @Test
+    fun `A poster is a grey JPEG of the requested size`() {
+        val out = File(dir, "poster.jpg")
+        engine.render(Fixtures.video("clip-rotated.mp4"), out, 225, 400, frame = PosterFrame.PREVIEW)
+        val img = ImageIO.read(out)
+        assertEquals(225 to 400, img.width to img.height)
+        assertEquals(JvmMediaEngine.POSTER_GREY.toDouble(), (img.getRGB(100, 200) and 0xff).toDouble(), 2.0)
+        assertEquals(listOf(PosterFrame.PREVIEW), engine.frames)
+        assertEquals(
+            SkipReason.CORRUPT,
+            assertThrows<ImageException> { engine.render(Fixtures.video("truncated.mp4"), File(dir, "t.jpg"), 10, 10) }.reason,
+        )
+    }
+
+    @Test
+    fun `The preview frame is at one second, or at half the length below two seconds`() {
+        assertEquals(1_000L, PosterFrame.previewAtMs(10_000))
+        assertEquals(1_000L, PosterFrame.previewAtMs(2_000))
+        assertEquals(600L, PosterFrame.previewAtMs(1_200))
     }
 
     /** Spec `photo-library`: Supported formats › Large progressive JPEG on an old device. */
@@ -183,13 +323,13 @@ class JvmMediaEngineTest {
             writer.write(null, IIOImage(image, null, null), param)
         }
         writer.dispose()
-        assertEquals(true, ImageFormats.isProgressiveJpeg(progressive))
+        assertEquals(true, MediaFormats.isProgressiveJpeg(progressive))
         // Baseline with EXIF segments before the frame header.
-        assertEquals(false, ImageFormats.isProgressiveJpeg(Fixtures.file("landscape.jpg")))
-        assertEquals(false, ImageFormats.isProgressiveJpeg(Fixtures.file("image.png")))
-        assertEquals(false, ImageFormats.isProgressiveJpeg(Fixtures.file("note.txt")))
+        assertEquals(false, MediaFormats.isProgressiveJpeg(Fixtures.file("landscape.jpg")))
+        assertEquals(false, MediaFormats.isProgressiveJpeg(Fixtures.file("image.png")))
+        assertEquals(false, MediaFormats.isProgressiveJpeg(Fixtures.file("note.txt")))
         // Cut off before the frame header.
         val cut = File(dir, "cut.jpg").apply { writeBytes(progressive.readBytes().copyOf(20)) }
-        assertEquals(false, ImageFormats.isProgressiveJpeg(cut))
+        assertEquals(false, MediaFormats.isProgressiveJpeg(cut))
     }
 }

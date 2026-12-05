@@ -7,6 +7,7 @@ import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.settings.SettingsRepository
 import io.github.tycho991.openframe.core.settings.StoredSettings
+import io.github.tycho991.openframe.core.settings.Transition
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.FakeAuth
 import io.github.tycho991.openframe.core.testing.TestClock
@@ -148,6 +149,42 @@ class SettingsRoutesTest {
         assertEquals(60, settings.intervalSeconds)
         assertEquals(500, settings.cacheBudgetMb)
         assertEquals(4, repo.version.value)
+    }
+
+    /** Spec `frame-settings`: Sound of videos setting › Read the setting. */
+    @Test
+    fun `Sound of videos is off by default and can be switched on`() {
+        val read = Json.parseToJsonElement(http.get("/api/v1/settings", auth.header).body()).jsonObject
+        assertEquals("false", read["videoSound"].toString())
+        val res = http.request("PATCH", "/api/v1/settings", """{"videoSound":true}""", auth.header)
+        assertEquals(200, res.statusCode(), res.body())
+        assertEquals("true", Json.parseToJsonElement(res.body()).jsonObject["videoSound"].toString())
+        assertEquals(true, repo.settings.value.videoSound)
+        val bad = http.request("PATCH", "/api/v1/settings", """{"videoSound":"on"}""", auth.header)
+        assertEquals(400, bad.statusCode())
+        assertEquals(true, repo.settings.value.videoSound)
+    }
+
+    /** Spec `frame-settings`: Sound of videos setting › Update from a version without the setting. */
+    @Test
+    fun `Stored settings without the sound setting play videos muted`() {
+        File(dir, "s.json").writeText(
+            """{"values":{"name":"Hallway","intervalSeconds":60,"transition":"slide","autoUpdateCheck":false},"version":7}""",
+        )
+        val res = http.get("/api/v1/settings", auth.header)
+        assertEquals(200, res.statusCode())
+        val settings = ApiJson.decodeFromString(Settings.serializer(), res.body())
+        assertEquals(false, settings.videoSound)
+        assertEquals(
+            Settings.defaults("PFF_1024").copy(
+                name = "Hallway",
+                intervalSeconds = 60,
+                transition = Transition.SLIDE,
+                autoUpdateCheck = false,
+            ),
+            settings,
+        )
+        assertEquals(7, repo.version.value)
     }
 
     @Test

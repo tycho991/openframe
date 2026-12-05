@@ -6,10 +6,12 @@ import android.os.Parcel
 import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormat
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.MediaType
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import org.junit.Assert.assertEquals
@@ -37,13 +39,43 @@ class RemoteMediaEngineTest {
     private class ScriptedEngine : MediaEngine {
         val renders: MutableList<List<Any>> = Collections.synchronizedList(mutableListOf())
 
-        override fun probe(file: File): ImageInfo =
+        override fun probe(file: File): MediaInfo =
             when (file.name) {
-                "heic.jpg" -> throw ImageException(SkipReason.UNSUPPORTED, "HEIC only from Android 9")
-                "io.jpg" -> throw IOException("disk")
-                "oom.jpg" -> throw OutOfMemoryError("heap")
-                "bare.jpg" -> ImageInfo(ImageFormat.PNG, 10, 20, null, null)
-                else -> ImageInfo(ImageFormat.JPEG, 4000, 3000, Instant.parse("2024-06-01T10:15:30.123Z"), GeoPoint(43.3188, 11.3308))
+                "heic.jpg" -> {
+                    throw ImageException(SkipReason.UNSUPPORTED, "HEIC only from Android 9")
+                }
+
+                "io.jpg" -> {
+                    throw IOException("disk")
+                }
+
+                "oom.jpg" -> {
+                    throw OutOfMemoryError("heap")
+                }
+
+                "bare.jpg" -> {
+                    MediaInfo(MediaFormat.PNG, 10, 20, null, null)
+                }
+
+                "clip.mp4" -> {
+                    MediaInfo(
+                        MediaFormat.MP4,
+                        1080,
+                        1920,
+                        Instant.parse("2024-06-01T10:15:30Z"),
+                        GeoPoint(43.3188, 11.3308),
+                        12_500,
+                        rotation = 90,
+                    )
+                }
+
+                "bare.webm" -> {
+                    MediaInfo(MediaFormat.WEBM, 640, 360, null, null, 1)
+                }
+
+                else -> {
+                    MediaInfo(MediaFormat.JPEG, 4000, 3000, Instant.parse("2024-06-01T10:15:30.123Z"), GeoPoint(43.3188, 11.3308))
+                }
             }
 
         override fun readMetadata(file: File): ImageMetadata =
@@ -62,9 +94,10 @@ class RemoteMediaEngineTest {
             height: Int,
             region: Region,
             quality: Int,
+            frame: PosterFrame,
         ) {
             if (source.name == "corrupt.jpg") throw ImageException(SkipReason.CORRUPT, "Not decodable")
-            renders += listOf(source.path, target.path, width, height, region, quality)
+            renders += listOf(source.path, target.path, width, height, region, quality, frame)
         }
     }
 
@@ -151,9 +184,9 @@ class RemoteMediaEngineTest {
         connector.available = false
         val old = RemoteMediaEngine(connector, sdkInt = 23)
         val new = RemoteMediaEngine(connector, sdkInt = 28)
-        assertFalse(old.canDecode(ImageFormat.HEIF))
-        assertTrue(old.canDecode(ImageFormat.JPEG))
-        assertTrue(new.canDecode(ImageFormat.HEIF))
+        assertFalse(old.canDecode(MediaFormat.HEIF))
+        assertTrue(old.canDecode(MediaFormat.JPEG))
+        assertTrue(new.canDecode(MediaFormat.HEIF))
         assertEquals(0, connector.decoders.size)
     }
 
@@ -171,14 +204,17 @@ class RemoteMediaEngineTest {
     fun everyCallAndItsErrorsGoThroughTheParcel() {
         val engine = engine()
         assertEquals(
-            ImageInfo(ImageFormat.JPEG, 4000, 3000, Instant.parse("2024-06-01T10:15:30.123Z"), GeoPoint(43.3188, 11.3308)),
+            MediaInfo(MediaFormat.JPEG, 4000, 3000, Instant.parse("2024-06-01T10:15:30.123Z"), GeoPoint(43.3188, 11.3308)),
             engine.probe(File("/photos/a.jpg")),
         )
-        assertEquals(ImageInfo(ImageFormat.PNG, 10, 20, null, null), engine.probe(File("/photos/bare.jpg")))
+        assertEquals(MediaInfo(MediaFormat.PNG, 10, 20, null, null), engine.probe(File("/photos/bare.jpg")))
         assertEquals(ImageMetadata(GeoPoint(-22.9, -43.2)), engine.readMetadata(File("/photos/a.jpg")))
         assertEquals(ImageMetadata.NONE, engine.readMetadata(File("/photos/none.jpg")))
         engine.render(File("/photos/a.jpg"), File("/cache/a.jpg"), 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80)
-        assertEquals(listOf("/photos/a.jpg", "/cache/a.jpg", 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80), scripted.renders.single())
+        assertEquals(
+            listOf("/photos/a.jpg", "/cache/a.jpg", 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80, PosterFrame.FIRST),
+            scripted.renders.single(),
+        )
 
         val unsupported =
             try {
@@ -196,13 +232,46 @@ class RemoteMediaEngineTest {
         assertEquals(1, connector.decoders.size)
     }
 
+    /**
+     * Design decisions 2, 3 and 4 of `video-support`: a video's length and rotation come back, and a render carries its
+     * poster frame.
+     */
+    @Test
+    fun `A video probe and a poster frame go through the parcel`() {
+        val engine = engine()
+        val clip =
+            MediaInfo(
+                MediaFormat.MP4,
+                1080,
+                1920,
+                Instant.parse("2024-06-01T10:15:30Z"),
+                GeoPoint(43.3188, 11.3308),
+                durationMs = 12_500,
+                rotation = 90,
+            )
+        assertEquals(clip, engine.probe(File("/photos/clip.mp4")))
+        assertEquals("a photo has no rotation of its own", 0, engine.probe(File("/photos/a.jpg")).rotation)
+        assertEquals(MediaType.VIDEO, engine.probe(File("/photos/clip.mp4")).mediaType)
+        assertEquals(MediaInfo(MediaFormat.WEBM, 640, 360, null, null, durationMs = 1), engine.probe(File("/photos/bare.webm")))
+        assertEquals("a photo has no length", null, engine.probe(File("/photos/a.jpg")).durationMs)
+        engine.render(File("/photos/clip.mp4"), File("/cache/t.jpg"), 320, 180, Region.FULL, 80, PosterFrame.PREVIEW)
+        engine.render(File("/photos/clip.mp4"), File("/cache/d.jpg"), 1024, 600, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.FIRST)
+        assertEquals(
+            listOf(
+                listOf("/photos/clip.mp4", "/cache/t.jpg", 320, 180, Region.FULL, 80, PosterFrame.PREVIEW),
+                listOf("/photos/clip.mp4", "/cache/d.jpg", 1024, 600, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.FIRST),
+            ),
+            scripted.renders.toList(),
+        )
+    }
+
     @Test
     fun aDeathWithOneCallInFlightIsACrashAndTheNextCallBindsAfresh() {
         val engine = engine()
         engine.probe(File("/photos/a.jpg"))
         assertEquals(SkipReason.CRASHED, reason { engine.probe(File("/photos/poison.jpg")) })
         assertEquals(1, connector.disconnects)
-        assertEquals(ImageFormat.JPEG, engine.probe(File("/photos/b.jpg")).format)
+        assertEquals(MediaFormat.JPEG, engine.probe(File("/photos/b.jpg")).format)
         assertEquals(2, connector.decoders.size, "a fresh decoder")
     }
 
@@ -211,11 +280,11 @@ class RemoteMediaEngineTest {
         waitsForPoison = "good.jpg"
         val engine = engine()
         val pool = Executors.newFixedThreadPool(2)
-        val good = pool.submit<ImageInfo> { engine.probe(File("/photos/good.jpg")) }
+        val good = pool.submit<MediaInfo> { engine.probe(File("/photos/good.jpg")) }
         assertTrue(inside.await(5, TimeUnit.SECONDS))
         val bad = pool.submit<SkipReason> { reason { engine.probe(File("/photos/poison.jpg")) } }
 
-        assertEquals(ImageFormat.JPEG, good.get(5, TimeUnit.SECONDS).format, "repeated alone and answered normally")
+        assertEquals(MediaFormat.JPEG, good.get(5, TimeUnit.SECONDS).format, "repeated alone and answered normally")
         assertEquals(SkipReason.CRASHED, bad.get(5, TimeUnit.SECONDS), "killed the decoder alone as well")
         assertEquals(2, connector.decoders.count { it.dead }, "the decoder died once with both calls and once on the repeated poison alone")
         pool.shutdown()

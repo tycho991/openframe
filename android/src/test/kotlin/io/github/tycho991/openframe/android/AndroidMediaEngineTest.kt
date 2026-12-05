@@ -8,8 +8,8 @@ import io.github.tycho991.openframe.core.library.PixelSize
 import io.github.tycho991.openframe.core.library.Presentation
 import io.github.tycho991.openframe.core.platform.ExifOrientation
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
 import io.github.tycho991.openframe.core.platform.ImageMetadata
+import io.github.tycho991.openframe.core.platform.MediaFormat
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.settings.FillMode
@@ -60,16 +60,16 @@ class AndroidMediaEngineTest {
     /** Design decision 14 of `nextcloud-hardening`: a HEIC download ends after its first bytes before Android 9. */
     @Test
     fun `HEIC can be decoded from SDK 28, not at SDK 23`() {
-        assertFalse(AndroidMediaEngine(sdkInt = 23).canDecode(ImageFormat.HEIF))
-        assertTrue(AndroidMediaEngine(sdkInt = 23).canDecode(ImageFormat.JPEG))
-        assertTrue(AndroidMediaEngine(sdkInt = 28).canDecode(ImageFormat.HEIF))
-        assertTrue(engine.canDecode(ImageFormat.HEIF))
+        assertFalse(AndroidMediaEngine(sdkInt = 23).canDecode(MediaFormat.HEIF))
+        assertTrue(AndroidMediaEngine(sdkInt = 23).canDecode(MediaFormat.JPEG))
+        assertTrue(AndroidMediaEngine(sdkInt = 28).canDecode(MediaFormat.HEIF))
+        assertTrue(engine.canDecode(MediaFormat.HEIF))
     }
 
     @Test
     fun dimensionsAfterRotationAndCaptureDate() {
         val landscape = engine.probe(fixture("landscape.jpg"))
-        assertEquals(ImageFormat.JPEG, landscape.format)
+        assertEquals(MediaFormat.JPEG, landscape.format)
         assertEquals(400 to 300, landscape.width to landscape.height)
         val expected =
             SimpleDateFormat(
@@ -159,7 +159,7 @@ class AndroidMediaEngineTest {
         assertEquals(200 to 100, engine.probe(fixture("image.png")).let { it.width to it.height })
         assertEquals(160 to 120, engine.probe(fixture("image.webp")).let { it.width to it.height })
         val gif = engine.probe(fixture("anim.gif"))
-        assertEquals(ImageFormat.GIF, gif.format)
+        assertEquals(MediaFormat.GIF, gif.format)
         val out = File(tmp.root, "gif.jpg")
         engine.render(fixture("anim.gif"), out, 100, 80)
         assertEquals(100, BitmapFactory.decodeFile(out.path).width)
@@ -322,10 +322,10 @@ class AndroidMediaEngineTest {
     /** Spec `photo-library`: Supported formats › Large progressive JPEG on an old device. */
     @Test
     fun aFailedProbeOfAProgressiveJpegIsNotSupportedNotDamaged() {
-        assertEquals(SkipReason.UNSUPPORTED, AndroidMediaEngine.probeFailure(ImageFormat.JPEG, progressiveJpeg = true).reason)
-        assertEquals(SkipReason.CORRUPT, AndroidMediaEngine.probeFailure(ImageFormat.JPEG, progressiveJpeg = false).reason)
-        assertEquals(SkipReason.UNSUPPORTED, AndroidMediaEngine.probeFailure(ImageFormat.HEIF, progressiveJpeg = false).reason)
-        assertEquals(SkipReason.CORRUPT, AndroidMediaEngine.probeFailure(ImageFormat.PNG, progressiveJpeg = false).reason)
+        assertEquals(SkipReason.UNSUPPORTED, AndroidMediaEngine.probeFailure(MediaFormat.JPEG, progressiveJpeg = true).reason)
+        assertEquals(SkipReason.CORRUPT, AndroidMediaEngine.probeFailure(MediaFormat.JPEG, progressiveJpeg = false).reason)
+        assertEquals(SkipReason.UNSUPPORTED, AndroidMediaEngine.probeFailure(MediaFormat.HEIF, progressiveJpeg = false).reason)
+        assertEquals(SkipReason.CORRUPT, AndroidMediaEngine.probeFailure(MediaFormat.PNG, progressiveJpeg = false).reason)
     }
 
     /** Spec `photo-library`: Image size limits. */

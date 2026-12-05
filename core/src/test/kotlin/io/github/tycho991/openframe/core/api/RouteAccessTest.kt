@@ -32,7 +32,10 @@ class RouteAccessTest {
         val public = routes.filter { it.access == Access.PUBLIC }.map { "${it.method} ${it.pattern}" }.toSet()
         assertEquals(allowedPublic, public)
         val signed = routes.filter { it.access == Access.TOKEN_OR_IMAGE_SIGNATURE }.map { "${it.method} ${it.pattern}" }
-        assertEquals(listOf("GET /api/v1/photos/{photoId}/image", "GET /api/v1/trash/{trashId}/thumb"), signed.sorted())
+        assertEquals(
+            listOf("GET /api/v1/photos/{photoId}/image", "GET /api/v1/photos/{photoId}/video", "GET /api/v1/trash/{trashId}/thumb"),
+            signed.sorted(),
+        )
     }
 
     @Test

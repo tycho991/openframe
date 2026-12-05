@@ -6,9 +6,9 @@ import io.github.tycho991.openframe.core.http.MultipartReader
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormats
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormats
+import io.github.tycho991.openframe.core.platform.MediaInfo
 import io.github.tycho991.openframe.core.platform.MediaStoreNotifier
 import io.github.tycho991.openframe.core.platform.PlatformInfo
 import io.github.tycho991.openframe.core.platform.SkipReason
@@ -325,7 +325,7 @@ class PhotoLibrary(
         )
 
     /**
-     * Upload by `multipart/form-data` with an optional field `album` and files
+     * Upload of photos and videos by `multipart/form-data` with an optional field `album` and files
      * in the field `file`. Streamed into a hidden folder inside the photo folder, moved
      * only after all files have been checked. All or nothing.
      */
@@ -358,8 +358,9 @@ class PhotoLibrary(
 
                     part.name == "file" && part.filename != null -> {
                         val tmp = File(staging, UUID.randomUUID().toString() + PART)
-                        staged += Staged(sanitizeName(part.filename), tmp)
-                        copyWithSpaceCheck(part.body, tmp, root)
+                        val name = sanitizeName(part.filename)
+                        staged += Staged(name, tmp)
+                        if (!copyWithSpaceCheck(part.body, tmp, root)) throw tooLarge(name, tmp)
                     }
 
                     else -> {
@@ -390,16 +391,23 @@ class PhotoLibrary(
         val name: String,
         val tmp: File,
     ) {
-        var info: ImageInfo? = null
+        var info: MediaInfo? = null
     }
 
-    private fun check(s: Staged): ImageInfo {
-        if (ImageFormats.detect(s.tmp) == null) throw unsupported(s.name)
+    private fun check(s: Staged): MediaInfo {
+        val format = MediaFormats.detect(s.tmp) ?: throw unsupported(s.name)
         return try {
             engine.probe(s.tmp)
         } catch (e: ImageException) {
-            if (e.reason == SkipReason.TOO_LARGE) throw HttpException(415, "image_too_large", "${s.name} is too large: ${e.message}")
+            if (e.reason == SkipReason.TOO_LARGE) {
+                if (format.isVideo) throw videoTooLarge(s.name)
+                throw HttpException(415, "image_too_large", "${s.name} is too large: ${e.message}")
+            }
             if (e.reason == SkipReason.CRASHED) log.w(TAG, "Upload of ${s.name} refused: it made the decoder crash")
+            // Spec `web-admin`, "Upload in the interface" › Video the frame cannot play: the interface says why.
+            if (format.isVideo && e.reason == SkipReason.UNSUPPORTED) {
+                throw HttpException(415, "unsupported_video", "${s.name} is a video this frame cannot play")
+            }
             throw unsupported(s.name)
         } catch (e: DecoderUnavailableException) {
             throw HttpException(503, "decoder_unavailable", "The decoder is not available; try again later")
@@ -427,7 +435,7 @@ class PhotoLibrary(
                 val taken = HashSet<String>()
                 val targets =
                     staged.map { s ->
-                        val name = if (ImageFormats.hasImageExtension(s.name)) s.name else "${s.name}.${s.info!!.format.extension}"
+                        val name = if (MediaFormats.hasMediaExtension(s.name)) s.name else "${s.name}.${s.info!!.format.extension}"
                         // Compared without letter case: the photo folder of the reference devices does not tell it apart.
                         uniqueFile(dir, name) { it.exists() || it.name.lowercase() in taken }.also { taken += it.name.lowercase() }
                     }
@@ -509,18 +517,27 @@ class PhotoLibrary(
             mapOf("album" to "A level of the album path is a file in the photo folder"),
         )
 
+    /**
+     * Copies one part to [target], checking the storage reserve on the way. Stops and returns `false` once the part has
+     * more than [maxPartBytes] (design decision 8 of `video-support`): no file the library takes is that large.
+     */
     private fun copyWithSpaceCheck(
         input: java.io.InputStream,
         target: File,
         root: File,
-    ) {
+    ): Boolean {
         val buf = ByteArray(64 * 1024)
         var sinceCheck = 0L
+        var total = 0L
+        val limit = maxPartBytes
         target.outputStream().use { out ->
             while (true) {
-                val n = input.read(buf)
+                // At most one byte over the limit is read, enough to know the part is too large.
+                val n = input.read(buf, 0, minOf(buf.size.toLong(), limit + 1 - total).toInt())
                 if (n < 0) break
                 out.write(buf, 0, n)
+                total += n
+                if (total > limit) return false
                 sinceCheck += n
                 if (sinceCheck >= SPACE_CHECK_BYTES) {
                     sinceCheck = 0
@@ -529,7 +546,30 @@ class PhotoLibrary(
             }
         }
         ensureRoom(root)
+        return true
     }
+
+    /** The most bytes one part of an upload may have; a test makes it smaller. */
+    @Volatile
+    internal var maxPartBytes: Long = MediaEngine.MAX_VIDEO_BYTES
+
+    /**
+     * The 415 for a part over [maxPartBytes], after its file [tmp] is removed: `image_too_large` if its first bytes are an
+     * image, which the pixel limit would refuse anyway, else `video_too_large` (spec "Video size limit" › Upload over the
+     * limit).
+     */
+    private fun tooLarge(
+        name: String,
+        tmp: File,
+    ): HttpException {
+        val format = runCatching { MediaFormats.detect(tmp) }.getOrNull()
+        tmp.delete()
+        if (format != null && !format.isVideo) return HttpException(415, "image_too_large", "$name is too large")
+        return videoTooLarge(name)
+    }
+
+    private fun videoTooLarge(name: String) =
+        HttpException(415, "video_too_large", "$name is larger than ${MediaEngine.MAX_VIDEO_BYTES / (1L shl 30)} GiB")
 
     /** Below the storage reserve, old trash entries make room if they free enough (design decision 9); else 507. */
     private fun ensureRoom(root: File) {
@@ -558,12 +598,12 @@ class PhotoLibrary(
 
         /**
          * File name without path and without characters that lead outside the target folder or upset file systems, at
-         * most [MAX_NAME_BYTES] bytes of UTF-8 with its image extension kept, cut at code point boundaries (design
+         * most [MAX_NAME_BYTES] bytes of UTF-8 with its image or video extension kept, cut at code point boundaries (design
          * decision 9 of `library-performance`). A long extension of another kind counts as part of the stem.
          */
         fun sanitizeName(raw: String): String {
             val base = cleanLevel(raw.substringAfterLast('/').substringAfterLast('\\'))
-            val extension = if (ImageFormats.hasImageExtension(base)) "." + base.substringAfterLast('.') else ""
+            val extension = if (MediaFormats.hasMediaExtension(base)) "." + base.substringAfterLast('.') else ""
             val stem = cutToBytes(base.dropLast(extension.length), MAX_NAME_BYTES - utf8Bytes(extension)).trimEnd()
             return if (stem.isEmpty()) "upload$extension" else stem + extension
         }

@@ -1,6 +1,9 @@
 package io.github.tycho991.openframe.core.api
 
 import io.github.tycho991.openframe.core.http.ApiJson
+import io.github.tycho991.openframe.core.library.PhotoLibrary
+import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.testing.FakePlatform
 import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.JvmMediaEngine
@@ -27,6 +30,7 @@ class UploadApiTest {
     private val platform = FakePlatform()
     private val frame by lazy { TestFrame(dir, JvmMediaEngine(supportsHeic = false), platform) }
     private val jpeg = Fixtures.file("landscape.jpg").readBytes()
+    private val clip = Fixtures.video("clip-720p.mp4").readBytes()
 
     @AfterEach
     fun tearDown() = frame.close()
@@ -295,6 +299,128 @@ class UploadApiTest {
         assertEquals(415, frame.upload(null, "photo.heic" to Fixtures.file("photo.heic").readBytes()).statusCode(), "HEIC on an old device")
         assertEquals(415, frame.upload(null, "damaged.jpg" to Fixtures.file("broken.jpg").readBytes()).statusCode())
         assertEquals(emptyList<String>(), files())
+    }
+
+    /** Spec `photo-library`: Upload › Upload of a video. */
+    @Test
+    fun `Upload of a video`() {
+        val res = frame.upload("family", "clip.mp4" to clip, "clip" to clip)
+        assertEquals(201, res.statusCode(), res.body())
+        assertEquals(listOf("family/clip.mp4", "family/clip (1).mp4"), result(res).photos.map { it.path }, "the extension is added")
+        assertEquals(listOf("family/clip (1).mp4", "family/clip.mp4"), files())
+        val entries = frame.core.library.index.library.value.photos.values
+        assertEquals(2, entries.size)
+        assertTrue(entries.all { it.mediaType == MediaType.VIDEO && it.durationMs == 2_000L }, "in the index immediately as videos")
+    }
+
+    /** Design decision 4 of `video-support`: an uploaded portrait clip keeps its rotation for the display. */
+    @Test
+    fun `Upload of a portrait clip stores its rotation`() {
+        val res = frame.upload(null, "portrait.mp4" to Fixtures.video("clip-rotated.mp4").readBytes())
+        assertEquals(201, res.statusCode(), res.body())
+        val entry =
+            frame.core.library.index.library.value.photos.values
+                .single()
+        assertEquals(720 to 1280, entry.width to entry.height)
+        assertEquals(90, entry.rotation)
+    }
+
+    /** Spec `photo-library`: Upload › Unsupported format, with a video the device cannot play. */
+    @Test
+    fun `Unsupported format - a video the device cannot play`() {
+        frame.engine.playableCodecs = setOf("h264")
+        val res = frame.upload("family", "a.jpg" to jpeg, "clip.mov" to Fixtures.video("clip-hevc.mov").readBytes())
+        assertEquals(415, res.statusCode())
+        assertEquals("unsupported_video", errorOf(res)["code"]!!.jsonPrimitive.content)
+        assertEquals(emptyList<String>(), files(), "nothing stored, not even the photo")
+        val sound = frame.upload(null, "sound.mp4" to Fixtures.video("audio-only.mp4").readBytes())
+        assertEquals(415, sound.statusCode())
+        assertEquals("unsupported_format", errorOf(sound)["code"]!!.jsonPrimitive.content, "no video track: not a video it could play")
+        assertEquals(emptyList<String>(), files())
+    }
+
+    /** Spec `photo-library`: Names of uploaded files, with a video extension. */
+    @Test
+    fun `A long name ending in mov keeps mov`() {
+        assertEquals("x".repeat(196) + ".mov", PhotoLibrary.sanitizeName("x".repeat(300) + ".mov"))
+        val res = frame.upload(null, "x".repeat(300) + ".mov" to Fixtures.video("clip-hevc.mov").readBytes())
+        assertEquals(201, res.statusCode(), res.body())
+        val path = result(res).photos.single().path
+        assertEquals("x".repeat(196) + ".mov", path)
+        assertTrue(utf8Bytes(path) <= 200)
+    }
+
+    /** A streamed body of [head] followed by null bytes, [length] bytes of part content in all, as one file named [name]. */
+    private fun streamed(
+        name: String,
+        head: ByteArray,
+        length: Long,
+    ): io.github.tycho991.openframe.core.testing.Res {
+        val boundary = "----large"
+        val start = "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n\r\n".toByteArray()
+        val tail = "\r\n--$boundary--\r\n".toByteArray()
+        val total = start.size + length + tail.size
+        return frame.http.stream("POST", "/api/v1/photos", "multipart/form-data; boundary=$boundary", total, frame.auth) {
+            val zeros =
+                object : InputStream() {
+                    var left = length - head.size
+
+                    override fun read(): Int = if (left-- > 0) 0 else -1
+
+                    override fun read(
+                        b: ByteArray,
+                        off: Int,
+                        len: Int,
+                    ): Int {
+                        if (left <= 0) return -1
+                        val n = minOf(len.toLong(), left).toInt()
+                        b.fill(0, off, off + n)
+                        left -= n
+                        return n
+                    }
+                }
+            SequenceInputStream(
+                java.util.Collections.enumeration(
+                    listOf(ByteArrayInputStream(start), ByteArrayInputStream(head), zeros, ByteArrayInputStream(tail)),
+                ),
+            )
+        }
+    }
+
+    private fun noPartLeft() =
+        assertTrue(
+            frame.photos
+                .resolve(".upload")
+                .listFiles()
+                .orEmpty()
+                .isEmpty(),
+            "no part of it kept",
+        )
+
+    /** Spec `photo-library`: Video size limit › Upload over the limit, with a streamed body of 1 GiB + 1 byte. */
+    @Test
+    fun `Video size limit - Upload over the limit`() {
+        val res = streamed("large.mp4", clip, MediaEngine.MAX_VIDEO_BYTES + 1)
+        assertEquals(415, res.statusCode(), res.body())
+        assertEquals("video_too_large", errorOf(res)["code"]!!.jsonPrimitive.content)
+        assertEquals(emptyList<String>(), files(), "the photo folder holds no part of it")
+        noPartLeft()
+        assertEquals(0, frame.engine.probes.get(), "never probed")
+    }
+
+    /** Design decision 8 of `video-support`: a part over the limit whose header is an image is `image_too_large`. */
+    @Test
+    fun `A part over the limit with an image header is image_too_large`() {
+        frame.core.library.maxPartBytes = 1024 * 1024
+        val image = streamed("large.jpg", jpeg, 2L * 1024 * 1024)
+        assertEquals(415, image.statusCode(), image.body())
+        assertEquals("image_too_large", errorOf(image)["code"]!!.jsonPrimitive.content)
+        val video = streamed("large.mov", Fixtures.video("clip-hevc.mov").readBytes(), 2L * 1024 * 1024)
+        assertEquals("video_too_large", errorOf(video)["code"]!!.jsonPrimitive.content)
+        val unknown = streamed("large.bin", ByteArray(16), 2L * 1024 * 1024)
+        assertEquals("video_too_large", errorOf(unknown)["code"]!!.jsonPrimitive.content, "neither image nor video header")
+        assertEquals(emptyList<String>(), files())
+        noPartLeft()
     }
 
     @Test

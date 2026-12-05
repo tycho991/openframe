@@ -15,6 +15,7 @@ import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.PhotoLibrary
 import io.github.tycho991.openframe.core.library.RenderSize
 import io.github.tycho991.openframe.core.platform.Clock
+import io.github.tycho991.openframe.core.platform.MediaFormats
 import io.github.tycho991.openframe.core.platform.PlatformInfo
 import io.github.tycho991.openframe.core.settings.SettingsRepository
 import io.github.tycho991.openframe.core.slideshow.TransitionGovernor
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import java.io.IOException
 import java.time.Instant
 import java.util.Base64
 
@@ -34,6 +36,8 @@ data class ImageUrlsDto(
     val thumb: String,
     val display: String,
     val full: String,
+    /** The signed URL of the video file, `null` for a photo. */
+    val video: String?,
 )
 
 @Serializable
@@ -48,6 +52,10 @@ data class PresentationDto(
 @Serializable
 data class PhotoDto(
     val id: String,
+    /** `photo` or `video`. */
+    val mediaType: String,
+    /** The length of a video in milliseconds, `null` for a photo. */
+    val durationMs: Long?,
     val source: String,
     val path: String,
     val album: String?,
@@ -365,6 +373,33 @@ fun Router.libraryRoutes(
                 throw HttpException(503, "render_failed", "The image could not be rendered")
             }
         HttpResponse.FileBody(200, file, "image/jpeg", headers)
+    }
+
+    // The original of a video, for the browser's player (design decision 9 of `video-support`). Byte ranges come from
+    // the server for every file body.
+    get("/api/v1/photos/{photoId}/video", Access.TOKEN_OR_IMAGE_SIGNATURE) { req ->
+        refuseInSafeMode()
+        val entry = entryOrThrow(req.pathParam("photoId"))
+        if (!entry.isVideo) throw HttpException(404, "not_a_video", "The photo is not a video")
+        // A remote video's original may have left the frame's budget; the API never downloads it for a client.
+        val file = library.cache.original(entry) ?: throw HttpException.notFound("The video is not on the frame")
+        val format =
+            try {
+                MediaFormats.detect(file)?.takeIf { it.isVideo }
+            } catch (e: IOException) {
+                null
+            } ?: throw HttpException.notFound("The video is not on the frame")
+        val etag = "\"${entry.id}-v${entry.version}-video\""
+        val current = req.queryParam("v") == entry.version.toString()
+        val cacheControl =
+            if (current) {
+                "private, max-age=31536000, immutable"
+            } else {
+                "private, no-cache"
+            }
+        val headers = mapOf("ETag" to etag, "Cache-Control" to cacheControl)
+        if (req.header("if-none-match") == etag) return@get HttpResponse.Empty(304, headers)
+        HttpResponse.FileBody(200, file, format.mimeType, headers)
     }
 
     get("/api/v1/skipped-files") {

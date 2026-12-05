@@ -10,8 +10,8 @@ import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormats
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormats
 import io.github.tycho991.openframe.core.platform.SkipReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * The photos of the folder of one remote source, read only. One [scan] is one sync: it lists the folder, downloads
+ * The photos and videos of the folder of one remote source, read only. One [scan] is one sync: it lists the folder, downloads
  * what is new or changed (an unchanged ETag means no download), works out the result outside any lock and applies it
  * to the index in one step. A sync that fails removes nothing; what was downloaded before the failure may stay.
  */
@@ -63,7 +63,7 @@ class RemoteSource(
     ) = DownloadLimits(
         roomBytes = { originals.roomOnDisk(onDemand) },
         cancelled = ended,
-        acceptHeader = { header -> ImageFormats.detect(header)?.let(engine::canDecode) ?: true },
+        acceptHeader = { header -> MediaFormats.detect(header)?.let(engine::canDecode) ?: true },
         unknownSizeBytes = unknownSizeBytes,
     )
 
@@ -185,7 +185,7 @@ class RemoteSource(
             } catch (e: SourceException) {
                 throw if (overTime() && config() != null) tooLong(e) else e
             }.filter {
-                ImageFormats.hasImageExtension(it.path)
+                MediaFormats.hasMediaExtension(it.path)
             }.sortedBy { it.path }
         val library = index.library.value
         val known =
@@ -204,6 +204,20 @@ class RemoteSource(
         try {
             for (file in listing) {
                 currentCoroutineContext().ensureActive()
+                if (tooLargeVideo(file)) {
+                    // Spec "Videos from sources" › Large video on a share: remembered by size and time, never downloaded.
+                    val skip = skippedKnown[file.path]
+                    if (skip == null || skip.fileSize != file.size || skip.modifiedMs != file.modifiedMs) {
+                        results[file.path] =
+                            Result.failure(
+                                ImageException(
+                                    SkipReason.TOO_LARGE,
+                                    "${file.path} is larger than ${MediaEngine.MAX_VIDEO_BYTES shr 30} GiB",
+                                ),
+                            )
+                    }
+                    continue
+                }
                 if (!needsDownload(file, known[file.path], skippedKnown[file.path], budget)) continue
                 if (overTime()) throw tooLong(null)
                 val result =
@@ -286,6 +300,12 @@ class RemoteSource(
         failure?.let { throw it }
         return result
     }
+
+    /**
+     * Whether [file] is a video by its name whose listed size is over [MediaEngine.MAX_VIDEO_BYTES] (design decision 8 of
+     * `video-support`): it is skipped as too large without a download.
+     */
+    private fun tooLargeVideo(file: RemoteFile) = file.size > MediaEngine.MAX_VIDEO_BYTES && MediaFormats.hasVideoExtension(file.path)
 
     /** Whether [file] has to be downloaded now. */
     private fun needsDownload(
@@ -396,13 +416,16 @@ class RemoteSource(
 
     private fun fresh(
         draft: PhotoEntry,
-        info: io.github.tycho991.openframe.core.platform.ImageInfo,
+        info: io.github.tycho991.openframe.core.platform.MediaInfo,
         file: RemoteFile,
     ) = draft.copy(
         width = info.width,
         height = info.height,
         takenAtMs = CaptureDates.plausible(info.takenAt)?.toEpochMilli() ?: file.modifiedMs,
         gps = info.gps,
+        mediaType = info.mediaType,
+        durationMs = info.durationMs,
+        rotation = info.rotation,
     )
 
     private fun tooLong(cause: SourceException?) =

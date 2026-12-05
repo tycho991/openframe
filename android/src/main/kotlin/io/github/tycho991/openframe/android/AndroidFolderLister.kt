@@ -46,7 +46,7 @@ class AndroidFolderLister : FolderLister {
         ): FolderEntry =
             when (mode and S_IFMT) {
                 S_IFDIR -> FolderEntry.Folder
-                S_IFREG -> if (image) FolderEntry.ImageFile(FileFacts(file, size, modifiedMs)) else FolderEntry.Other
+                S_IFREG -> if (image) FolderEntry.MediaFile(FileFacts(file, size, modifiedMs)) else FolderEntry.Other
                 else -> FolderEntry.Other
             }
 

@@ -4,6 +4,7 @@
   import type { Photo } from "../lib/api/client";
   import { gridLayout, reservedLayout } from "../lib/grid";
   import { t } from "../lib/i18n/i18n.svelte";
+  import { formatDuration } from "../lib/video";
   import Icon from "./Icon.svelte";
 
   // Controlled by the photo overview, which owns the one measurement of the page (design decision 2 of
@@ -128,6 +129,13 @@
           onerror={() => onimageerror(photo)}
         />
       {/if}
+      {#if photo.mediaType === "video"}
+        <span class="video">
+          <Icon name="playArrow" filled size={16} />
+          <span class="sr-only">{t("photos.video")}</span>
+          {#if photo.durationMs !== null}<span>{formatDuration(photo.durationMs)}</span>{/if}
+        </span>
+      {/if}
       {#if !photo.visible}<span class="badge">{t("photos.hiddenBadge")}</span>{/if}
       {#if selecting}<span class="check" aria-hidden="true">
           {#if selected.has(photo.id)}<Icon name="check" size={18} />{/if}
@@ -172,6 +180,21 @@
     bottom: 6px;
     font-size: var(--text-caption);
     padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--photo-badge);
+    color: var(--on-photo);
+  }
+  /* Bottom right, clear of the hidden badge (bottom left) and the selection check (top right). */
+  .video {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    padding: 2px 6px 2px 2px;
     border-radius: 999px;
     background: var(--photo-badge);
     color: var(--on-photo);

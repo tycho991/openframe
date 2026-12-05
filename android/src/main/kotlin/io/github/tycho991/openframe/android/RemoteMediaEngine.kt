@@ -10,10 +10,11 @@ import android.os.Process
 import android.os.RemoteException
 import io.github.tycho991.openframe.core.platform.DecoderUnavailableException
 import io.github.tycho991.openframe.core.platform.ImageException
-import io.github.tycho991.openframe.core.platform.ImageFormat
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaFormat
+import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.io.File
@@ -95,9 +96,9 @@ internal class RemoteMediaEngine(
      * Answered here from the SDK level, without a call to the decoder process: it can never throw
      * [DecoderUnavailableException] (design decision 14 of `nextcloud-hardening`).
      */
-    override fun canDecode(format: ImageFormat): Boolean = AndroidMediaEngine.canDecode(format, sdkInt)
+    override fun canDecode(format: MediaFormat): Boolean = AndroidMediaEngine.canDecode(format, sdkInt)
 
-    override fun probe(file: File): ImageInfo = call { DecoderProtocol.probe(it, file) }
+    override fun probe(file: File): MediaInfo = call { DecoderProtocol.probe(it, file) }
 
     override fun readMetadata(file: File): ImageMetadata = call { DecoderProtocol.readMetadata(it, file) }
 
@@ -108,7 +109,8 @@ internal class RemoteMediaEngine(
         height: Int,
         region: Region,
         quality: Int,
-    ) = call { DecoderProtocol.render(it, source, target, width, height, region, quality) }
+        frame: PosterFrame,
+    ) = call { DecoderProtocol.render(it, source, target, width, height, region, quality, frame) }
 
     /** Debug builds only: the decoder crashes at its next render (`DEBUG_DECODE_CRASH`). Binds if needed. */
     fun crashNextRender() {

@@ -9,24 +9,83 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 
-enum class ImageFormat(
-    val extension: String,
-) {
-    JPEG("jpg"),
-    PNG("png"),
-    WEBP("webp"),
-    GIF("gif"),
-    HEIF("heic"),
+/** Whether an item of the library is a still image or a video (design decision 1 of `video-support`). */
+@Serializable
+enum class MediaType {
+    PHOTO,
+    VIDEO,
 }
 
-/** Dimensions after EXIF rotation, and capture date and GPS position from EXIF, if present. */
-data class ImageInfo(
-    val format: ImageFormat,
+/**
+ * A format the library knows, told by the content ([MediaFormats.detect]): the image formats, and the containers of
+ * videos, whose codec only a probe tells (design decision 2 of `video-support`).
+ */
+enum class MediaFormat(
+    /** The extension an uploaded file without one gets. */
+    val extension: String,
+    val kind: MediaType,
+    val mimeType: String,
+) {
+    JPEG("jpg", MediaType.PHOTO, "image/jpeg"),
+    PNG("png", MediaType.PHOTO, "image/png"),
+    WEBP("webp", MediaType.PHOTO, "image/webp"),
+    GIF("gif", MediaType.PHOTO, "image/gif"),
+    HEIF("heic", MediaType.PHOTO, "image/heic"),
+    MP4("mp4", MediaType.VIDEO, "video/mp4"),
+    QUICKTIME("mov", MediaType.VIDEO, "video/quicktime"),
+    THREE_GPP("3gp", MediaType.VIDEO, "video/3gpp"),
+    WEBM("webm", MediaType.VIDEO, "video/webm"),
+    ;
+
+    val isVideo: Boolean get() = kind == MediaType.VIDEO
+}
+
+/**
+ * What a probe found: for a photo its dimensions after EXIF rotation, and capture date and GPS position from EXIF, if
+ * present; for a video its dimensions after the stored rotation, its creation time and location, and its length.
+ */
+data class MediaInfo(
+    val format: MediaFormat,
     val width: Int,
     val height: Int,
     val takenAt: Instant?,
     val gps: GeoPoint? = null,
-)
+    /** The length of a video in milliseconds, `null` for a photo. */
+    val durationMs: Long? = null,
+    /**
+     * The rotation stored in a video, clockwise in degrees: 0, 90, 180 or 270 ([normalizedRotation]). [width] and
+     * [height] already include it; the display needs it to turn the playing video where the platform does not. 0 for a
+     * photo, whose EXIF orientation the rendering applies.
+     */
+    val rotation: Int = 0,
+) {
+    val mediaType: MediaType get() = format.kind
+
+    companion object {
+        /** [degrees] as the container stores it (also negative, or not a multiple of 90) as 0, 90, 180 or 270. */
+        fun normalizedRotation(degrees: Int): Int {
+            val quarter = Math.round(degrees / 90.0).toInt() % 4
+            return (quarter + 4) % 4 * 90
+        }
+    }
+}
+
+/**
+ * Which frame of a video [MediaEngine.render] renders (design decision 3 of `video-support`); ignored for a photo.
+ */
+enum class PosterFrame {
+    /** The first frame, for the display size: the poster hands over to the playing video without a jump. */
+    FIRST,
+
+    /** The frame at one second, or at half the length below two seconds, for the thumbnail and the full size. */
+    PREVIEW,
+    ;
+
+    companion object {
+        /** Where [PREVIEW] is taken in a video of [durationMs], in milliseconds. */
+        fun previewAtMs(durationMs: Long): Long = if (durationMs < 2_000) durationMs / 2 else 1_000
+    }
+}
 
 /** What [MediaEngine.readMetadata] reads from EXIF without decoding the image. */
 data class ImageMetadata(
@@ -60,20 +119,23 @@ data class GeoPoint(
 }
 
 /**
- * Why a file with an image extension cannot be accepted. Reasons that are not [legacy] are stored as [CORRUPT] with
+ * Why a file with an image or video extension cannot be accepted. Reasons that are not [legacy] are stored as [CORRUPT] with
  * a detail, so that an older build still reads the index (see `SkippedFile`).
  */
 enum class SkipReason(
     val apiName: String,
     val legacy: Boolean = false,
 ) {
-    /** Format cannot be decoded on this device, for example HEIC before API 28. */
+    /** Format cannot be decoded on this device, for example HEIC before API 28, or a video no decoder plays. */
     UNSUPPORTED("unsupported", legacy = true),
 
-    /** File damaged or not an image. */
+    /** File damaged, not an image, or a video without a video track or without a length. */
     CORRUPT("corrupt", legacy = true),
 
-    /** Over [MediaEngine.MAX_PIXELS] or with an aspect ratio over [MediaEngine.MAX_ASPECT]:1, or too big for the heap. */
+    /**
+     * Over [MediaEngine.MAX_PIXELS] or with an aspect ratio over [MediaEngine.MAX_ASPECT]:1, too big for the heap, or a
+     * video over [MediaEngine.MAX_VIDEO_BYTES].
+     */
     TOO_LARGE("too_large"),
 
     /** The decoder process died or hung on the file (spec `photo-library`, "Skipped after a decoder crash"). */
@@ -101,7 +163,8 @@ class DecoderUnavailableException(
 ) : IOException(message, cause)
 
 /**
- * Image operations of the platform. In :android through `BitmapFactory`, in tests as a JVM fake. All methods block,
+ * Image and video operations of the platform. In :android through `BitmapFactory` and the media framework, in tests as
+ * a JVM fake. All methods block,
  * and they are called from several threads at once: the render worker, scans, syncs, the metadata backfill and
  * uploads.
  *
@@ -113,9 +176,11 @@ class DecoderUnavailableException(
 interface MediaEngine {
     /**
      * Reads format, dimensions and capture date and checks by a probe decode of at most about [PROBE_PIXELS] that
-     * the file is decodable. Throws [ImageException].
+     * the file is decodable. For a video it reads dimensions after rotation, creation time, location and length, and
+     * checks that a decoder of the device plays its video track ([SkipReason.UNSUPPORTED] if none does,
+     * [SkipReason.CORRUPT] without a video track or a length). Throws [ImageException].
      */
-    fun probe(file: File): ImageInfo
+    fun probe(file: File): MediaInfo
 
     /**
      * Reads the metadata of [file] from its EXIF data only, without a probe decode, for photos already in the index
@@ -126,13 +191,14 @@ interface MediaEngine {
     /**
      * Whether this device can decode [format] at all, such as HEIC only from Android 9. Answered without the decoder and
      * without a file, so that a download can end after the first bytes of a file (spec `remote-sources`, "Undecodable
-     * formats are not downloaded"). Never throws.
+     * formats are not downloaded"). True for every video container, whose header does not tell the codec. Never throws.
      */
-    fun canDecode(format: ImageFormat): Boolean = true
+    fun canDecode(format: MediaFormat): Boolean = true
 
     /**
      * Renders [region] of [source], EXIF-rotated and in rotated coordinates, to exactly [width]×[height]
-     * pixels as JPEG with quality [quality] to [target]. The caller determines the aspect ratio.
+     * pixels as JPEG with quality [quality] to [target]. The caller determines the aspect ratio. For a video it renders
+     * its [frame], rotated as stored; for a photo [frame] is ignored.
      */
     fun render(
         source: File,
@@ -141,6 +207,7 @@ interface MediaEngine {
         height: Int,
         region: Region = Region.FULL,
         quality: Int = JPEG_QUALITY,
+        frame: PosterFrame = PosterFrame.FIRST,
     )
 
     companion object {
@@ -149,6 +216,12 @@ interface MediaEngine {
         /** 100 megapixels: a 48 MP photo passes, a 200 MP one does not. */
         const val MAX_PIXELS = 100_000_000L
         const val MAX_ASPECT = 32
+
+        /**
+         * The largest video file the library takes (design decision 8 of `video-support`): 1 GiB, also in
+         * `api/fixtures/limits.json`. The length of a video is not limited.
+         */
+        const val MAX_VIDEO_BYTES = 1L shl 30
 
         /** About what a probe decodes at most. */
         const val PROBE_PIXELS = 1_000_000L
@@ -168,15 +241,30 @@ interface MediaEngine {
     }
 }
 
-/** Recognizes image formats by their first bytes, independent of the file extension. */
-object ImageFormats {
-    val EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+/** Recognizes image and video formats by their first bytes, independent of the file extension. */
+object MediaFormats {
+    val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+    val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "3gp", "webm")
+
+    /** The extensions of the files the library looks at. */
+    val EXTENSIONS = IMAGE_EXTENSIONS + VIDEO_EXTENSIONS
+
+    /** How many first bytes [detect] needs at most. */
+    const val HEADER_BYTES = 32
 
     private val HEIF_BRANDS = setOf("heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "heif")
+    private val MP4_BRANDS = setOf("isom", "iso2", "mp41", "mp42", "avc1", "M4V ")
+    private const val QUICKTIME_BRAND = "qt  "
 
-    fun hasImageExtension(name: String) = name.substringAfterLast('.', "").lowercase() in EXTENSIONS
+    private fun extensionOf(name: String) = name.substringAfterLast('.', "").lowercase()
 
-    fun detect(header: ByteArray): ImageFormat? {
+    /** Whether the library looks at a file of this name: one with an image or video extension. */
+    fun hasMediaExtension(name: String) = extensionOf(name) in EXTENSIONS
+
+    /** Whether [name] has a video extension, before its content is known, as for a listed file of a source. */
+    fun hasVideoExtension(name: String) = extensionOf(name) in VIDEO_EXTENSIONS
+
+    fun detect(header: ByteArray): MediaFormat? {
         fun at(
             i: Int,
             vararg bytes: Int,
@@ -187,18 +275,63 @@ object ImageFormats {
             s: String,
         ) = at(i, *s.map { it.code }.toIntArray())
         return when {
-            at(0, 0xFF, 0xD8, 0xFF) -> ImageFormat.JPEG
-            at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> ImageFormat.PNG
-            ascii(0, "GIF87a") || ascii(0, "GIF89a") -> ImageFormat.GIF
-            ascii(0, "RIFF") && ascii(8, "WEBP") -> ImageFormat.WEBP
-            ascii(4, "ftyp") && header.size >= 12 && String(header, 8, 4, Charsets.US_ASCII) in HEIF_BRANDS -> ImageFormat.HEIF
+            at(0, 0xFF, 0xD8, 0xFF) -> MediaFormat.JPEG
+            at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> MediaFormat.PNG
+            ascii(0, "GIF87a") || ascii(0, "GIF89a") -> MediaFormat.GIF
+            ascii(0, "RIFF") && ascii(8, "WEBP") -> MediaFormat.WEBP
+            ascii(4, "ftyp") && header.size >= 12 -> isoBrand(String(header, 8, 4, Charsets.US_ASCII))
+            at(0, 0x1A, 0x45, 0xDF, 0xA3) -> if (ebmlDocType(header) == "webm") MediaFormat.WEBM else null
             else -> null
         }
     }
 
-    fun detect(file: File): ImageFormat? =
+    /** The format of an ISO base media file by the major brand of its `ftyp` box. */
+    private fun isoBrand(brand: String): MediaFormat? =
+        when {
+            brand in HEIF_BRANDS -> MediaFormat.HEIF
+            brand == QUICKTIME_BRAND -> MediaFormat.QUICKTIME
+            brand.startsWith("3gp") || brand.startsWith("3g2") -> MediaFormat.THREE_GPP
+            brand in MP4_BRANDS -> MediaFormat.MP4
+            else -> null
+        }
+
+    /**
+     * The `DocType` of the EBML header at the start of [header], `null` if it is not within these bytes. Elements are an
+     * ID and a size, each a variable-length integer; the header's children are read one after the other.
+     */
+    private fun ebmlDocType(header: ByteArray): String? {
+        /** The length of the variable-length integer whose first byte is [first], 1 to 8; 0 for an invalid one. */
+        fun length(first: Int): Int = if (first == 0) 0 else Integer.numberOfLeadingZeros(first) - 23
+
+        fun unsigned(i: Int) = header[i].toInt() and 0xff
+        var i = 4
+        if (i >= header.size) return null
+        val sizeLength = length(unsigned(i))
+        if (sizeLength == 0) return null
+        i += sizeLength
+        while (i < header.size) {
+            val idLength = length(unsigned(i))
+            if (idLength == 0 || idLength > 4 || i + idLength >= header.size) return null
+            var id = 0
+            for (k in 0 until idLength) id = (id shl 8) or unsigned(i + k)
+            i += idLength
+            val lengthOfSize = length(unsigned(i))
+            if (lengthOfSize == 0 || i + lengthOfSize > header.size) return null
+            var size = (unsigned(i) and (0xff shr lengthOfSize)).toLong()
+            for (k in 1 until lengthOfSize) size = (size shl 8) or unsigned(i + k).toLong()
+            i += lengthOfSize
+            if (size < 0 || i + size > header.size) return null
+            if (id == EBML_DOCTYPE) return String(header, i, size.toInt(), Charsets.US_ASCII).trimEnd('\u0000')
+            i += size.toInt()
+        }
+        return null
+    }
+
+    private const val EBML_DOCTYPE = 0x4282
+
+    fun detect(file: File): MediaFormat? =
         file.inputStream().use { input ->
-            val header = ByteArray(32)
+            val header = ByteArray(HEADER_BYTES)
             val n = input.readFully(header)
             detect(header.copyOf(n))
         }

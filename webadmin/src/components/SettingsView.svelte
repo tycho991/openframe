@@ -406,6 +406,16 @@
             </option>{/each}
         </select>
       </div>
+      <label class="check">
+        <input
+          type="checkbox"
+          bind:checked={form.videoSound}
+          aria-invalid={!!errors.videoSound}
+          aria-describedby="s-video-sound-hint"
+        />
+        <span>{t("settings.videoSound")}</span>
+      </label>
+      <span class="hint" id="s-video-sound-hint">{t("settings.videoSoundHint")}</span>
     </fieldset>
 
     <fieldset class="card">

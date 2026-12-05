@@ -7,8 +7,10 @@ import QuarantinedPlaceholder from "./QuarantinedPlaceholder.svelte";
 
 /** Spec web-admin, "Quarantined photos in the interface". */
 describe("Quarantined photos", () => {
-  const photo = {
+  const photo: Photo = {
     id: "local-1",
+    mediaType: "photo",
+    durationMs: null,
     source: "local",
     path: "holiday/poison.jpg",
     album: "holiday",
@@ -22,10 +24,10 @@ describe("Quarantined photos", () => {
     version: 1,
     crop: null,
     presentation: { x: 0, y: 0, width: 1, height: 1, zoom: 1 },
-    urls: { thumb: "/api/v1/photos/local-1/image?size=thumb", display: "/d", full: "/f" },
+    urls: { thumb: "/api/v1/photos/local-1/image?size=thumb", display: "/d", full: "/f", video: null },
     comment: null,
     location: null,
-  } as unknown as Photo;
+  };
 
   const props = {
     photo,

@@ -112,6 +112,29 @@ class OriginalsStoreTest {
         assertFalse(store.has(entry(1)))
     }
 
+    /** Design decision 6 of `video-support`: the originals of the videos on screen and next up survive a budget purge. */
+    @Test
+    fun `The originals of the videos on screen and next up survive a trim below the budget`() {
+        val folder = File(dir, "shown").apply { mkdirs() }
+        val store = OriginalsStore(folder)
+        val videos = (1..4).map { PhotoEntry("nextcloud-$it", "nextcloud", "c$it.mp4", 1, 1, 0, 0, 0, 1) }
+        for ((n, video) in videos.withIndex()) {
+            store.fileOf(video).writeBytes(ByteArray(1000))
+            store.fileOf(video).setLastModified(10_000L + n * 1000L)
+        }
+        // On screen and next up: the two oldest, which a trim would remove first.
+        store.keepShown(listOf(videos[0], videos[1]))
+        assertEquals(2, store.trim(0))
+        assertTrue(store.has(videos[0]) && store.has(videos[1]), "playing and about to play")
+        assertFalse(store.has(videos[2]) || store.has(videos[3]))
+        assertEquals(2000L, store.totalBytes())
+        // The next item comes on screen: the one before is no longer kept.
+        store.keepShown(listOf(videos[1]))
+        assertEquals(1, store.trim(0))
+        assertFalse(store.has(videos[0]))
+        assertTrue(store.has(videos[1]))
+    }
+
     @Test
     fun `The total follows commits, replacements and removals`() {
         val store = OriginalsStore(File(dir, "total"))

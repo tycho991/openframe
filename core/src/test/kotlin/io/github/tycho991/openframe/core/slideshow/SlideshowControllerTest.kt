@@ -6,6 +6,8 @@ import io.github.tycho991.openframe.core.library.Crop
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.RenderPriority
 import io.github.tycho991.openframe.core.log.AppLog
+import io.github.tycho991.openframe.core.log.LogLevel
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.settings.FillMode
 import io.github.tycho991.openframe.core.settings.Order
 import io.github.tycho991.openframe.core.settings.Orientation
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.time.Duration
 
 /** Spec `slideshow-display` with virtual time. */
 class SlideshowControllerTest {
@@ -74,6 +77,12 @@ class SlideshowControllerTest {
             check(!failing) { "failing" }
             return if (entry.id in readyIds) file(entry, shownVariant(entry), shownCrop(entry)) else null
         }
+
+        /** Videos whose original is not on the frame. */
+        val missingOriginals = mutableSetOf<String>()
+
+        override fun video(entry: PhotoEntry): File? =
+            if (entry.isVideo && entry.id !in missingOriginals) File(entry.path + ".original") else null
 
         override fun current(entry: PhotoEntry): File? =
             if (entry.id in readyIds && shownVariant(entry) == variant && shownCrop(entry) == entry.crop) {
@@ -130,13 +139,27 @@ class SlideshowControllerTest {
                 }
                 configure()
             }
+        val clock = TestClock()
+        val log = AppLog(clock)
         val controller =
-            SlideshowController(visible, { it in library }, this.settings, images, scope.backgroundScope, AppLog(TestClock())).also {
+            SlideshowController(
+                visible,
+                { it in library },
+                this.settings,
+                images,
+                scope.backgroundScope,
+                log,
+                clock = clock,
+            ).also {
                 it.start()
                 scope.runCurrent()
             }
 
         fun shown(): PhotoEntry? = (controller.state.value as? SlideState.Showing)?.photo
+
+        fun showing(): SlideState.Showing = controller.state.value as SlideState.Showing
+
+        fun errors(): List<String> = log.recent(1000).filter { it.level == LogLevel.ERROR }.map { it.message }
     }
 
     private val photos = (1..5).map(::photo)
@@ -991,5 +1014,292 @@ class SlideshowControllerTest {
             s.images.failing = false
             s.controller.control(SlideshowAction.NEXT)
             assertTrue(s.shown() != photos[0], "the slideshow goes on after the error")
+        }
+
+    private fun video(
+        n: Int,
+        durationMs: Long,
+    ): PhotoEntry {
+        val path = "v%02d.mp4".format(n)
+        return PhotoEntry(
+            PhotoEntry.idFor("local", path),
+            "local",
+            path,
+            16,
+            9,
+            n * 1000L,
+            1,
+            1,
+            1,
+            mediaType = MediaType.VIDEO,
+            durationMs = durationMs,
+        )
+    }
+
+    /** A video first, then photos, in a [Setup] with [intervalSeconds]. */
+    private fun TestScope.videoSetup(
+        durationMs: Long,
+        intervalSeconds: Int = 30,
+    ): Setup =
+        Setup(
+            this,
+            listOf(video(1, durationMs), photo(2), photo(3)),
+            settings = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = intervalSeconds),
+        )
+
+    /**
+     * Moves the virtual time and the clock the watchdog measures with together, after the reports sent so far are
+     * handled. Timers that run out meanwhile do not read the clock.
+     */
+    private fun TestScope.play(
+        s: Setup,
+        ms: Long,
+    ) {
+        runCurrent()
+        s.clock.advance(Duration.ofMillis(ms))
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    private val v1 = video(1, 0).id
+
+    @Test
+    fun `A video slide carries its original, a photo slide none`() =
+        runTest {
+            val s = videoSetup(20_000)
+            assertEquals(v1, s.shown()?.id)
+            assertEquals(File("v01.mp4.original"), s.showing().video)
+            s.controller.next()
+            runCurrent()
+            assertEquals(photo(2), s.shown())
+            assertEquals(null, s.showing().video)
+        }
+
+    /** Spec `video-playback`: Length of a video item › Long video. */
+    @Test
+    fun `A video of three minutes stays until its end with an interval of 30 seconds`() =
+        runTest {
+            val s = videoSetup(180_000)
+            val seq = s.showing().seq
+            play(s, 1_000)
+            s.controller.videoStarted(seq)
+            runCurrent()
+            play(s, 31_000)
+            assertEquals(v1, s.shown()?.id, "the interval alone does not end the video")
+            play(s, 148_000)
+            assertEquals(v1, s.shown()?.id, "still playing after 3 minutes")
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "the next item when the video ends")
+            assertEquals(1, s.showing().step)
+        }
+
+    /** Spec `video-playback`: Length of a video item › Short clip. */
+    @Test
+    fun `The last frame of a short clip stays until the interval is over`() =
+        runTest {
+            val s = videoSetup(4_000)
+            val seq = s.showing().seq
+            play(s, 500)
+            s.controller.videoStarted(seq)
+            play(s, 4_000)
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(v1, s.shown()?.id, "ended after 4.5 seconds, the item stays")
+            play(s, 25_499)
+            assertEquals(v1, s.shown()?.id)
+            play(s, 2)
+            assertEquals(photo(2), s.shown(), "30 seconds after the video item appeared")
+        }
+
+    /** Spec `slideshow-display`: Change photos in fullscreen › Video longer than the interval. */
+    @Test
+    fun `A video of 90 seconds is followed by the next item when it has ended`() =
+        runTest {
+            val s = videoSetup(90_000)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 89_000)
+            assertEquals(v1, s.shown()?.id)
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown())
+        }
+
+    /** Spec `video-playback`: Pause during playback › Pause and resume. */
+    @Test
+    fun `A pause holds the video and a resume starts the interval over`() =
+        runTest {
+            val s = videoSetup(30_000, intervalSeconds = 5)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 10_000)
+            s.controller.control(SlideshowAction.PAUSE)
+            play(s, 60_000)
+            assertEquals(v1, s.shown()?.id, "held through the minute")
+            s.controller.control(SlideshowAction.RESUME)
+            play(s, 19_000)
+            assertEquals(v1, s.shown()?.id, "the interval of 5 seconds has passed, the video plays its last 20 seconds")
+            play(s, 1_000)
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown())
+            assertEquals(emptyList<String>(), s.errors(), "the watchdog did not count the pause")
+        }
+
+    /** Spec `video-playback`: Next and previous during playback › Next in the middle of a video (the core side). */
+    @Test
+    fun `Next and previous during playback switch at once and late reports of the video are ignored`() =
+        runTest {
+            val s = videoSetup(60_000)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 10_000)
+            s.controller.control(SlideshowAction.NEXT)
+            assertEquals(photo(2), s.shown(), "the next item at once")
+            s.controller.videoEnded(seq)
+            s.controller.videoFailed(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "reports of the video that left are stale")
+            s.controller.previous()
+            runCurrent()
+            assertEquals(v1, s.shown()?.id)
+            val again = s.showing().seq
+            s.controller.videoStarted(again)
+            play(s, 5_000)
+            s.controller.next()
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "also with the gesture")
+        }
+
+    /** Spec `video-playback`: Playback errors › Damaged video. */
+    @Test
+    fun `A failed video is skipped and logged`() =
+        runTest {
+            val s = videoSetup(20_000)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 1_000)
+            s.controller.videoFailed(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "the next item at once")
+            assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
+            play(s, 30_001)
+            assertEquals(photo(3), s.shown(), "the slideshow keeps running")
+        }
+
+    /**
+     * Spec `video-playback`: Playback errors › Playback hangs. The watchdog fires at the video's length plus 30 seconds
+     * of playing time, as the requirement says.
+     */
+    @Test
+    fun `A video whose end is not reported is ended by the watchdog`() =
+        runTest {
+            val s = videoSetup(20_000)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 49_999)
+            assertEquals(v1, s.shown()?.id)
+            play(s, 2)
+            assertEquals(photo(2), s.shown(), "20 seconds of length plus 30 seconds")
+            assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
+        }
+
+    /** Spec `video-playback`: Playback errors › Hang with a long interval. */
+    @Test
+    fun `After the watchdog the next item follows at once, also with a long interval`() =
+        runTest {
+            val s = videoSetup(20_000, intervalSeconds = 300)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 49_999)
+            assertEquals(v1, s.shown()?.id)
+            play(s, 2)
+            assertEquals(photo(2), s.shown(), "long before the interval of 5 minutes")
+            assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "a late end of the video that left is stale")
+        }
+
+    /** Spec `video-playback`: Playback errors › Playback hangs, with a pause: the watchdog counts only playing time. */
+    @Test
+    fun `The watchdog does not count a pause`() =
+        runTest {
+            val s = videoSetup(20_000)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 5_000)
+            s.controller.control(SlideshowAction.PAUSE)
+            play(s, 100_000)
+            s.controller.control(SlideshowAction.RESUME)
+            play(s, 44_999)
+            assertEquals(v1, s.shown()?.id, "45 of the 50 seconds of playing time")
+            play(s, 2)
+            assertEquals(photo(2), s.shown())
+        }
+
+    /** Spec `video-playback`: Playback errors: a video that does not start within 30 seconds counts as failed. */
+    @Test
+    fun `A video that does not start within 30 seconds is skipped`() =
+        runTest {
+            val s = videoSetup(20_000, intervalSeconds = 300)
+            play(s, 29_999)
+            assertEquals(v1, s.shown()?.id)
+            play(s, 2)
+            assertEquals(photo(2), s.shown(), "long before the interval of 5 minutes")
+            assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
+        }
+
+    @Test
+    fun `A video whose original is not on the frame is not shown`() =
+        runTest {
+            val s = Setup(this, listOf(video(1, 20_000), photo(2))) { missingOriginals += video(1, 0).id }
+            assertEquals(photo(2), s.shown())
+        }
+
+    @Test
+    fun `The only item of the order, a video, plays again`() =
+        runTest {
+            val s = Setup(this, listOf(video(1, 10_000)))
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 10_000)
+            s.controller.videoEnded(seq)
+            play(s, 20_001)
+            assertEquals(v1, s.shown()?.id)
+            assertTrue(s.showing().seq > seq, "a new slide, so the display plays it from its start")
+        }
+
+    /** Spec `display-schedule`: Slideshow rests while the display is off › Video in the evening. */
+    @Test
+    fun `A video playing when the display goes off plays from its start in the morning`() =
+        runTest {
+            val s = videoSetup(20_000)
+            val evening = s.showing()
+            s.controller.videoStarted(evening.seq)
+            play(s, 10_000)
+            s.controller.setResting(true)
+            runCurrent()
+            play(s, 9 * 3600_000L)
+            assertEquals(v1, s.shown()?.id, "no change and no watchdog through the night")
+            s.controller.setResting(false)
+            runCurrent()
+            val morning = s.showing()
+            assertEquals(evening.photo, morning.photo, "the same video")
+            assertEquals(evening.video, morning.video)
+            assertTrue(morning.seq > evening.seq, "a new slide, so the display plays it from its start")
+            assertEquals(0, morning.step)
+            s.controller.videoEnded(evening.seq)
+            runCurrent()
+            assertEquals(morning, s.showing(), "a report from the evening is stale")
+            s.controller.videoStarted(morning.seq)
+            play(s, 20_000)
+            s.controller.videoEnded(morning.seq)
+            runCurrent()
+            assertEquals(v1, s.shown()?.id, "ended, but a full interval has not passed yet")
+            play(s, 10_001)
+            assertEquals(photo(2), s.shown(), "ended and one full interval passed")
+            assertEquals(emptyList<String>(), s.errors())
         }
 }

@@ -9,6 +9,7 @@
   import { drafts } from "../lib/drafts.svelte";
   import { screenFor, shownArea } from "../lib/presentation";
   import { session } from "../lib/session.svelte";
+  import { formatDuration, videoObjectPosition } from "../lib/video";
   import { viewport } from "../lib/viewport.svelte";
   import Icon from "./Icon.svelte";
   import QuarantinedPlaceholder from "./QuarantinedPlaceholder.svelte";
@@ -141,6 +142,8 @@
     session.info && settings ? screenFor(session.info.screen, settings.orientation) : null,
   );
   const area = $derived(screen ? shownArea(photo, screen, photo.presentation) : null);
+  /** The file of a video, `null` for a photo: played muted in the frame's part (design decision 11 of video-support). */
+  const videoUrl = $derived(photo.mediaType === "video" ? photo.urls.video : null);
   const position = $derived(photo.location ? coordinates(photo.location, i18n.lang) : null);
 </script>
 
@@ -160,16 +163,47 @@
         style:aspect-ratio="{screen.width} / {screen.height}"
         style:max-width="calc(70dvh * {screen.width} / {screen.height})"
       >
-        <img
-          class="shown"
-          src={photo.urls.display}
-          alt={photo.path}
-          style:left="{((1 - area.width) / 2) * 100}%"
-          style:top="{((1 - area.height) / 2) * 100}%"
-          style:width="{area.width * 100}%"
-          style:height="{area.height * 100}%"
-        />
+        {#if videoUrl}
+          <!-- Placed like the display image, which is its poster: the controls stay inside the visible box, and the
+               object position shows the frame's part. -->
+          <video
+            class="shown"
+            src={videoUrl}
+            poster={photo.urls.display}
+            aria-label={photo.path}
+            muted
+            controls
+            playsinline
+            preload="metadata"
+            style:left="{((1 - area.width) / 2) * 100}%"
+            style:top="{((1 - area.height) / 2) * 100}%"
+            style:width="{area.width * 100}%"
+            style:height="{area.height * 100}%"
+            style:object-position={videoObjectPosition(photo.presentation)}
+          ></video>
+        {:else}
+          <img
+            class="shown"
+            src={photo.urls.display}
+            alt={photo.path}
+            style:left="{((1 - area.width) / 2) * 100}%"
+            style:top="{((1 - area.height) / 2) * 100}%"
+            style:width="{area.width * 100}%"
+            style:height="{area.height * 100}%"
+          />
+        {/if}
       </div>
+    {:else if videoUrl}
+      <video
+        class="plain"
+        src={videoUrl}
+        poster={photo.urls.display}
+        aria-label={photo.path}
+        muted
+        controls
+        playsinline
+        preload="metadata"
+      ></video>
     {:else}
       <img class="plain" src={photo.urls.display} alt={photo.path} />
     {/if}
@@ -179,6 +213,10 @@
         <dd>{photo.album ? displayPath(photo.album) : t("photos.detailNoAlbum")}</dd>
         <dt>{t("photos.detailTaken")}</dt>
         <dd>{taken}</dd>
+        {#if photo.mediaType === "video" && photo.durationMs !== null}
+          <dt>{t("photos.detailLength")}</dt>
+          <dd>{formatDuration(photo.durationMs)}</dd>
+        {/if}
         <dt>{t("photos.detailSize")}</dt>
         <dd>{photo.width} × {photo.height}</dd>
         <dt>{t("photos.detailFile")}</dt>
@@ -384,6 +422,9 @@
   .shown {
     position: absolute;
     display: block;
+  }
+  video.shown {
+    object-fit: cover;
   }
   .plain {
     width: 100%;

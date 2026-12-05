@@ -2,6 +2,7 @@ package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.GeoPoint
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.store.StoreJson
@@ -186,6 +187,52 @@ class PhotoIndexStoreTest {
                     .library.value.photos.values
                     .single(),
             )
+        }
+
+    /** Design decision 1 of `video-support`; its migration plan: an index of a build before videos holds only photos. */
+    @Test
+    fun `An index from before videos loads as photos`() {
+        val photo = entry("a.jpg")
+        File(dir, "index.json").writeText(
+            """
+            {"photos":[{"id":"${photo.id}","source":"local","path":"a.jpg","width":4,"height":3,
+            "takenAtMs":0,"fileSize":10,"modifiedMs":1,"version":1,"hidden":false,"metadataVersion":1}],
+            "skipped":[],"libraryVersion":3}
+            """.trimIndent(),
+        )
+        val loaded =
+            store()
+                .library.value.photos.values
+                .single()
+        assertEquals(MediaType.PHOTO, loaded.mediaType)
+        assertEquals(null, loaded.durationMs)
+        assertEquals(0, loaded.rotation)
+        assertFalse(loaded.isVideo)
+    }
+
+    @Test
+    fun `A video with its length and rotation survives a restart, and the stored entry names it`() =
+        runBlocking {
+            val s = store()
+            val clip = entry("clip.mp4").copy(mediaType = MediaType.VIDEO, durationMs = 12_500, rotation = 90, metadataVersion = 1)
+            s.edit { it.put(clip) }
+            s.flush()
+            assertEquals(
+                clip,
+                store()
+                    .library.value.photos.values
+                    .single(),
+            )
+            val stored =
+                Json
+                    .parseToJsonElement(File(dir, "index.json").readText())
+                    .jsonObject["photos"]!!
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals("VIDEO", stored["mediaType"]!!.jsonPrimitive.content)
+            assertEquals("12500", stored["durationMs"]!!.jsonPrimitive.content)
+            assertEquals("90", stored["rotation"]!!.jsonPrimitive.content)
         }
 
     /** An index as the build before nested albums stored it: no `albumStates`, `holiday` hidden. */

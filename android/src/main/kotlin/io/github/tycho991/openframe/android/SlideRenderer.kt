@@ -24,6 +24,10 @@ import java.util.concurrent.Executors
  * with it, 2 to 4 % without).
  * Every swap is reported to [onSwap] the moment it starts, so that what belongs to a photo (its caption) changes
  * with it and not when the state changes, which can come before the photo is decoded.
+ *
+ * A video item shows its poster the same way; when its transition has ended, [video] plays it over the poster. When
+ * it leaves the screen or has ended, the frame on screen is copied into the poster's bitmap (decoded mutable for
+ * that), so the next transition starts from it and there are still at most two bitmaps.
  */
 class SlideRenderer(
     private var front: ImageView,
@@ -33,9 +37,18 @@ class SlideRenderer(
     /** Decodes the bitmaps; a test passes one that runs at once or when it says. */
     private val decoder: ExecutorService =
         Executors.newSingleThreadExecutor { r -> Thread(r, "decode").apply { priority = Thread.NORM_PRIORITY - 1 } },
+    /** Plays videos over their posters; `null` shows only the posters. */
+    private val video: VideoLayer? = null,
     /** The swap to the slide `seq` starts: animated over `durationMs`, or at once. */
     private val onSwap: (seq: Long, animated: Boolean, durationMs: Long) -> Unit = { _, _, _ -> },
 ) {
+    /** The video to play when the transition to its poster has ended. */
+    private class VideoStart(
+        val photo: PhotoEntry,
+        val file: File,
+        val seq: Long,
+    )
+
     private class Decoded(
         val photo: PhotoEntry,
         val file: File,
@@ -52,6 +65,7 @@ class SlideRenderer(
     private var animating = false
     private var pendingOld: Decoded? = null
     private var lastNext: Pair<PhotoEntry, File>? = null
+    private var videoStart: VideoStart? = null
 
     /** A [preload] or a [refit] came during a transition; [done] runs it afterwards, instead of polling. */
     private var preloadPending = false
@@ -85,11 +99,13 @@ class SlideRenderer(
             }
         front.addOnLayoutChangeListener(onResize)
         back.addOnLayoutChangeListener(onResize)
+        video?.frameHolder = ::holdFrame
     }
 
     /**
      * Shows [photo], the slide [seq], with the transition [transition]. [step] +1 comes from the right, -1 from the
-     * left.
+     * left. For a video, [file] is its poster and [video] the file to play after the transition; a new display size
+     * of the video playing ([VideoLayer.continues]) changes the poster below it and does not play it again.
      */
     fun show(
         photo: PhotoEntry,
@@ -98,13 +114,24 @@ class SlideRenderer(
         seq: Long,
         transition: Transition,
         durationMs: Long,
+        video: File? = null,
     ) {
         if (released) return
+        val layer = this.video
+        val start =
+            if (layer != null && video != null && layer.continues(photo, video, step)) {
+                layer.update(photo, seq)
+                null
+            } else {
+                // Next, previous or a new item: the video ends at once, its frame on screen stays for the transition.
+                leaveVideo()
+                video?.let { VideoStart(photo, it, seq) }
+            }
         val gen = ++generation
         val ready = preloaded?.takeIf { it.photo.id == photo.id && it.photo.version == photo.version && it.file == file }
         if (ready != null) {
             preloaded = null
-            swapTo(ready, step, seq, transition, durationMs)
+            swapTo(ready, step, seq, transition, durationMs, start)
             return
         }
         // Not decoded ahead, for example after swiping back: decode now.
@@ -112,14 +139,14 @@ class SlideRenderer(
         preloaded = null
         val target = target()
         decoder.execute {
-            val bitmap = decode(file, target)
+            val bitmap = decode(file, target, photo.isVideo)
             main.post {
                 if (gen != generation || released) {
                     bitmap?.recycle()
                 } else if (bitmap == null) {
                     onUndecodable(photo)
                 } else {
-                    swapTo(Decoded(photo, file, bitmap, target), step, seq, transition, durationMs)
+                    swapTo(Decoded(photo, file, bitmap, target), step, seq, transition, durationMs, start)
                 }
             }
         }
@@ -143,7 +170,7 @@ class SlideRenderer(
         val target = target()
         val clearsAtStart = clears
         decoder.execute {
-            val bitmap = decode(file, target)
+            val bitmap = decode(file, target, photo.isVideo)
             main.post {
                 if (released || clears != clearsAtStart) {
                     bitmap?.recycle()
@@ -179,7 +206,7 @@ class SlideRenderer(
         preloaded = null
         preloading = null
         decoder.execute {
-            val bitmap = decode(shown.file, target)
+            val bitmap = decode(shown.file, target, shown.photo.isVideo)
             main.post {
                 if (bitmap == null || released || current !== shown || animating) {
                     bitmap?.recycle()
@@ -202,6 +229,8 @@ class SlideRenderer(
     fun clear() {
         generation++
         clears++
+        videoStart = null
+        video?.clear()
         // cancel() does not run withEndAction, so what done() would do happens here.
         front.animate().cancel()
         back.animate().cancel()
@@ -231,6 +260,7 @@ class SlideRenderer(
     fun release() {
         released = true
         clear()
+        video?.release()
         main.removeCallbacksAndMessages(null)
         decoder.shutdown()
     }
@@ -241,6 +271,7 @@ class SlideRenderer(
         seq: Long,
         transition: Transition,
         durationMs: Long,
+        start: VideoStart?,
     ) {
         // A running transition is completed before the next one begins. cancel() does not trigger withEndAction.
         if (animating) {
@@ -248,6 +279,8 @@ class SlideRenderer(
             back.animate().cancel()
             done(pendingOld)
         }
+        // Set after completing the running transition, which starts the video of its own item.
+        if (start != null) videoStart = start
         back.setImageBitmap(next.bitmap)
         back.translationX = 0f
         back.alpha = 1f
@@ -260,6 +293,7 @@ class SlideRenderer(
             raiseBack()
             exchangeViews()
             finishSwap(old)
+            startVideo()
             return
         }
         animating = true
@@ -304,6 +338,7 @@ class SlideRenderer(
         pendingOld = null
         exchangeViews()
         finishSwap(old)
+        startVideo()
         // What came during the transition, posted: a swapTo that ends the transition itself finishes first, so the photo
         // it shows is not decoded twice.
         if (preloadPending || refitPending) {
@@ -316,6 +351,38 @@ class SlideRenderer(
                 if (preloading) preload(lastNext)
             }
         }
+    }
+
+    /** The transition to a video's poster has ended: the video plays over it. */
+    private fun startVideo() {
+        val start = videoStart ?: return
+        videoStart = null
+        if (current?.photo?.id == start.photo.id) video?.play(start.photo, start.file, start.seq)
+    }
+
+    /** The video ends at once; the frame on screen stays in the current view. */
+    private fun leaveVideo() {
+        videoStart = null
+        video?.leave()
+    }
+
+    /**
+     * Lets [capture] copy the frame on screen into the bitmap of the current photo (the video's poster). A new bitmap
+     * from it replaces the poster's, which is recycled.
+     */
+    private fun holdFrame(capture: (Bitmap) -> Bitmap?) {
+        val shown = current ?: return
+        if (shown.bitmap.isRecycled) return
+        // During a transition the current photo is in the back view, which becomes the front at its end.
+        val view = if (animating) back else front
+        val bitmap = capture(shown.bitmap) ?: return
+        if (bitmap === shown.bitmap) {
+            view.invalidate()
+            return
+        }
+        current = Decoded(shown.photo, shown.file, bitmap, shown.target)
+        view.setImageBitmap(bitmap)
+        shown.bitmap.recycle()
     }
 
     /** The back view to the front, but below the overlays (their translationZ is higher). */
@@ -340,15 +407,24 @@ class SlideRenderer(
         if (old != null && old !== current) old.bitmap.recycle()
     }
 
-    /** The photo from [file], scaled down for [target]. `null` if it cannot be decoded. */
+    /**
+     * The photo from [file], scaled down for [target]. `null` if it cannot be decoded. A video's poster is [mutable], so
+     * that the frame on screen can be drawn into it at the end ([holdFrame]).
+     */
     private fun decode(
         file: File,
         target: Target,
+        mutable: Boolean,
     ): Bitmap? =
         try {
             BitmapFactory
-                .decodeFile(file.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 })
-                ?.let { BitmapFit.forView(it, target.width, target.height) }
+                .decodeFile(
+                    file.path,
+                    BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                        inMutable = mutable
+                    },
+                )?.let { BitmapFit.forView(it, target.width, target.height) }
         } catch (e: OutOfMemoryError) {
             null
         }

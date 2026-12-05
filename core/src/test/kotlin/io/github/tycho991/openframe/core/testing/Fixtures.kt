@@ -10,6 +10,9 @@ import java.util.zip.Deflater
 object Fixtures {
     fun file(name: String): File = File(requireNotNull(javaClass.getResource("/fixtures/$name")) { "Fixture $name is missing" }.toURI())
 
+    /** A clip from `src/test/resources/video`, generated with the commands in its README (`video-support`, task 2.1). */
+    fun video(name: String): File = File(requireNotNull(javaClass.getResource("/video/$name")) { "Video fixture $name is missing" }.toURI())
+
     /**
      * The signed test APK (`update-0.4.0.apk`) with [comment] as its archive comment: a valid archive whose bytes, and so
      * whose checksum, differ for each comment.

@@ -7,11 +7,12 @@ import io.github.tycho991.openframe.core.platform.ApkVerdict
 import io.github.tycho991.openframe.core.platform.AppInstaller
 import io.github.tycho991.openframe.core.platform.AssetSource
 import io.github.tycho991.openframe.core.platform.DisplayPower
-import io.github.tycho991.openframe.core.platform.ImageInfo
 import io.github.tycho991.openframe.core.platform.ImageMetadata
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import io.github.tycho991.openframe.core.platform.MediaInfo
 import io.github.tycho991.openframe.core.platform.MediaStoreNotifier
 import io.github.tycho991.openframe.core.platform.PlatformInfo
+import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.Region
 import io.github.tycho991.openframe.core.update.FetchedRelease
 import io.github.tycho991.openframe.core.update.OfficialCertificate
@@ -93,7 +94,7 @@ internal object TestCore {
     }
 
     private object NoEngine : MediaEngine {
-        override fun probe(file: File): ImageInfo = throw IOException("no images in this test")
+        override fun probe(file: File): MediaInfo = throw IOException("no images in this test")
 
         override fun readMetadata(file: File) = ImageMetadata.NONE
 
@@ -104,6 +105,7 @@ internal object TestCore {
             height: Int,
             region: Region,
             quality: Int,
+            frame: PosterFrame,
         ) = throw IOException("no images in this test")
     }
 

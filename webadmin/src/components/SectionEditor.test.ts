@@ -22,7 +22,7 @@ describe("Warning for an enlarged section", () => {
       width,
       height,
       crop,
-      urls: { thumb: "/t", display: "/d", full: "/f" },
+      urls: { thumb: "/t", display: "/d", full: "/f", video: null },
     } as unknown as Photo;
     return render(SectionEditor, {
       props: { photo, screen, fillMode, onsave: async () => {}, oncancel: () => {} },

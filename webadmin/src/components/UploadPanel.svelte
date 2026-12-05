@@ -14,7 +14,7 @@
     /** Gets the focus when the dialog closes and no control opened it, as after a drop (spec "Keyboard operation"). */
     returnFocus?: HTMLElement;
     onclose: () => void;
-    /** After the uploads, with the albums the photos went to as the frame answered (`null`: no album). */
+    /** After the uploads, with the albums the photos and videos went to as the frame answered (`null`: no album). */
     onuploaded: (albums: (string | null)[]) => void;
   }
 
@@ -24,6 +24,8 @@
     if (e instanceof ApiError) {
       if (e.code === "network") return t("upload.network");
       if (e.code === "image_too_large") return t("upload.tooLarge");
+      if (e.code === "unsupported_video") return t("upload.unsupportedVideo");
+      if (e.code === "video_too_large") return t("upload.videoTooLarge");
       if (e.status === 415) return t("upload.unsupported");
       if (e.status === 507) return t("upload.storage");
       return t("upload.failed", { message: errorMessage(e) });
@@ -126,7 +128,7 @@
       bind:this={input}
       type="file"
       multiple
-      accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif"
+      accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif,video/mp4,video/quicktime,video/3gpp,video/webm,.mov,.m4v,.3gp"
       class="sr-only"
       data-testid="upload-input"
       onchange={() => {

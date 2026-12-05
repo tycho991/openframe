@@ -56,6 +56,25 @@ The pairing code on the frame is a text view, so `adb shell uiautomator dump /sd
 `123 456`. Pair with `POST /api/v1/pairing` (`code`, `deviceName`) and use the returned token. The empty state shows
 the code only while no device is paired, the hint (tap) shows it always.
 
+## Sample library
+
+The photo folder of the app is its external files folder; it exists after the first start, and the next scan finds
+new files. The sample library is one photo and two video clips from the test fixtures:
+
+- `core/src/test/resources/fixtures/landscape.jpg`
+- `core/src/test/resources/video/clip-720p.mp4` (H.264 1280×720, 2 s, with sound)
+- `core/src/test/resources/video/clip-rotated.mp4` (the same clip with a rotation of 90°, a portrait clip)
+
+```bash
+dir=/sdcard/Android/data/io.github.tycho991.openframe/files/photos
+for f in core/src/test/resources/fixtures/landscape.jpg core/src/test/resources/video/clip-720p.mp4 \
+  core/src/test/resources/video/clip-rotated.mp4; do adb -s emulator-5554 push "$f" "$dir/"; done
+```
+
+The clips are H.264 constrained Baseline, level 3.1, so the software decoder of the API 21 image plays them; they
+play there with their transitions, and the rotated clip plays upright in `fit`. A track whose profile the chosen
+decoder does not list (for example High profile on that decoder) is reported as unsupported and never shown.
+
 ## What was checked
 
 The author's results are kept in a private companion repository together with the findings; the

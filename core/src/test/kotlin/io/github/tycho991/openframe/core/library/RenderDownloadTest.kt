@@ -2,19 +2,31 @@ package io.github.tycho991.openframe.core.library
 
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.ImageException
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.settings.FillMode
+import io.github.tycho991.openframe.core.settings.Order
+import io.github.tycho991.openframe.core.settings.Settings
+import io.github.tycho991.openframe.core.slideshow.CachedDisplayImages
+import io.github.tycho991.openframe.core.slideshow.SlideState
+import io.github.tycho991.openframe.core.slideshow.SlideshowController
 import io.github.tycho991.openframe.core.sources.SourceException
 import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.JvmMediaEngine
 import io.github.tycho991.openframe.core.testing.TestClock
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -362,4 +374,78 @@ class RenderDownloadTest {
             assertFalse(closing.isAlive, "close() returned")
         }
     }
+
+    /** A video of a remote source whose original is not on the frame. */
+    private fun remoteVideo(name: String): PhotoEntry {
+        Fixtures.video("clip-720p.mp4").copyTo(File(photos, name), overwrite = true)
+        return PhotoEntry(PhotoEntry.idFor("s1", name), "s1", name, 1280, 720, 0, 1, 1, 1)
+            .copy(mediaType = MediaType.VIDEO, durationMs = 2_000)
+    }
+
+    /** Design decision 6 of `video-support`: a video is ready only with its display poster and its original. */
+    @Test
+    fun `A video is ready only with its poster and its original on the frame`() {
+        val images = CachedDisplayImages(cache)
+        val video = remoteVideo("clip.mp4")
+        assertNull(images.ready(video), "neither poster nor original")
+        runBlocking { cache.get(video, RenderSize.DISPLAY) }
+        assertNotNull(images.ready(video), "the rendering fetched the original, which stays after it")
+        onFrame.remove(video.id)
+        assertNull(images.ready(video), "the poster alone is not enough")
+        // A photo needs only its display size.
+        val photo = remote("a.jpg")
+        runBlocking { cache.get(photo, RenderSize.DISPLAY) }
+        onFrame.remove(photo.id)
+        assertNotNull(images.ready(photo))
+    }
+
+    /** Spec `remote-sources`: Original of a video before it is shown › Original removed by the budget. */
+    @Test
+    fun `Original of a video before it is shown - Original removed by the budget`() {
+        val images = CachedDisplayImages(cache)
+        val before = local("before.jpg").copy(takenAtMs = 1)
+        val video = remoteVideo("clip.mp4").copy(takenAtMs = 2)
+        val after = local("after.jpg").copy(takenAtMs = 3)
+        runBlocking { for (e in listOf(before, video, after)) cache.get(e, RenderSize.DISPLAY) }
+        val renders = engine.renders.get()
+        // The budget of the source removed the original; the poster stays.
+        onFrame.remove(video.id)
+        fetched.clear()
+        released.clear()
+        fetching = CountDownLatch(1)
+        gate = CountDownLatch(1)
+        val scope = CoroutineScope(Dispatchers.Default)
+        try {
+            val settings = MutableStateFlow(Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 3600))
+            val controller =
+                SlideshowController(
+                    MutableStateFlow(listOf(before, video, after)),
+                    { true },
+                    settings,
+                    images,
+                    scope,
+                    AppLog(TestClock()),
+                )
+            controller.start()
+            waitUntil("the first photo") { shown(controller) == before.id }
+            controller.next()
+            waitUntil("the item after the video") { shown(controller) == after.id }
+            // Rendering ahead fetches the video's original, not its poster again.
+            waitUntil("the download of the original") { fetching.count == 0L }
+            assertNull(images.ready(video), "not ready while the download runs")
+            gate.countDown()
+            waitUntil("the original on the frame") { images.ready(video) != null }
+            assertEquals(listOf(video.id), fetched)
+            controller.next()
+            waitUntil("the first photo again") { shown(controller) == before.id }
+            controller.next()
+            waitUntil("the video in its turn") { shown(controller) == video.id }
+            assertEquals(renders, engine.renders.get(), "the poster was not rendered again")
+            waitUntil("the fetched original released") { video.id in released }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun shown(controller: SlideshowController) = (controller.state.value as? SlideState.Showing)?.photo?.id
 }

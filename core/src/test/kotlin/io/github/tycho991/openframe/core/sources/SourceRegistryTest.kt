@@ -271,4 +271,27 @@ class SourceRegistryTest {
         assertEquals("/", configs.get("sb")!!.folder)
         assertEquals(setOf("b.jpg"), pathsOf("sb"))
     }
+
+    /** Design decision 6 of `video-support`: each source keeps the originals of its own videos on screen and next up. */
+    @Test
+    fun `The videos on screen and next up are kept by their own source, also one added later`() {
+        registry.add(FakeKind.source("sa"))
+        val clip = Fixtures.video("clip-720p.mp4").readBytes()
+        remote("sa").put("a.mp4", clip, "e1")
+        remote("sa").put("b.mp4", clip, "e2")
+        sync("sa")
+        val videos =
+            index.library.value.photos.values
+                .sortedBy { it.path }
+        val shownInB = PhotoEntry(PhotoEntry.idFor("sb", "c.mp4"), "sb", "c.mp4", 1, 1, 0, 0, 0, 1)
+        registry.keepShown(listOf(videos[0], shownInB))
+        val store = registry.source("sa")!!.originals
+        assertEquals(1, store.trim(0), "only the original that is not on screen goes")
+        assertTrue(store.has(videos[0]))
+        assertFalse(store.has(videos[1]))
+        registry.add(FakeKind.source("sb"))
+        val later = registry.source("sb")!!.originals
+        later.fileOf(shownInB).writeBytes(ByteArray(10))
+        assertEquals(0, later.trim(0), "a source started afterwards keeps it as well")
+    }
 }

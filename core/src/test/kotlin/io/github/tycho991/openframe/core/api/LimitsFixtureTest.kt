@@ -4,6 +4,7 @@ import io.github.tycho991.openframe.core.auth.PairingManager
 import io.github.tycho991.openframe.core.library.Comments
 import io.github.tycho991.openframe.core.library.PhotoLibrary
 import io.github.tycho991.openframe.core.places.PlaceIndex
+import io.github.tycho991.openframe.core.platform.MediaEngine
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
 import io.github.tycho991.openframe.core.settings.FramePlace
@@ -102,6 +103,8 @@ class LimitsFixtureTest {
                     contract = listOf(queryParameter("/places", "q")),
                 ),
             "places.limit" to range(PlaceIndex.LIMIT, queryParameter("/places", "limit")),
+            // Design decision 8 of `video-support`; the contract names it only in the upload's description.
+            "media.videoBytes" to Limit(max = Math.toIntExact(MediaEngine.MAX_VIDEO_BYTES)),
         )
     }
 

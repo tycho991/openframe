@@ -26,8 +26,8 @@ class AndroidFolderListerTest {
     fun `A folder, an image file, another file and other types`() {
         assertSame(FolderEntry.Folder, AndroidFolderLister.entryOf(file, 0x4000 or 0x1ED, 4096, 0, image = true))
         val image = AndroidFolderLister.entryOf(file, 0x8000 or 0x1A4, 1234, 5_000, image = true)
-        assertTrue(image is FolderEntry.ImageFile)
-        val facts = (image as FolderEntry.ImageFile).facts
+        assertTrue(image is FolderEntry.MediaFile)
+        val facts = (image as FolderEntry.MediaFile).facts
         assertEquals(1234L, facts.size)
         assertEquals(5_000L, facts.modifiedMs)
         assertSame(FolderEntry.Other, AndroidFolderLister.entryOf(file, 0x8000, 10, 0, image = false))

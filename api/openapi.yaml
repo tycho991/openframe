@@ -258,7 +258,7 @@ paths:
     get:
       tags: [photos]
       operationId: listPhotos
-      summary: Photos page by page, filtered and sorted.
+      summary: Photos and videos page by page, filtered and sorted.
       parameters:
         - name: album
           in: query
@@ -305,13 +305,15 @@ paths:
     post:
       tags: [photos]
       operationId: uploadPhotos
-      summary: Upload one or more files, optionally into an album.
+      summary: Upload one or more photos or videos, optionally into an album.
       description: |
         Streamed to disk. On any error nothing of the request is stored, also when
         several files were sent and only one of them fails. If the request contains a
         file without a supported format, nothing is stored (415, `unsupported_format`);
         the same holds for an image over 100 megapixels or with an aspect ratio over
-        32:1 (415, `image_too_large`). If less free storage than the frame's storage
+        32:1 (415, `image_too_large`), for a video no decoder of the frame plays
+        (415, `unsupported_video`) and for a video file over 1 GiB (415,
+        `video_too_large`). If less free storage than the frame's storage
         reserve would remain after the upload (10 % of the data volume, at most
         500 MiB, plus 100 MiB), nothing is stored (507). While the photo folder is
         unavailable, for example because the storage is not mounted, nothing is stored
@@ -320,8 +322,8 @@ paths:
         an unsupported format (415). An album path longer than 255 characters after
         sanitizing, or one with a level that exists as a file in the photo folder, is
         refused with 400 and the error code `invalid_album`, naming the field `album`.
-        File names are shortened to at most 200 bytes of UTF-8, keeping their image
-        extension.
+        File names are shortened to at most 200 bytes of UTF-8, keeping their image or
+        video extension.
       requestBody:
         required: true
         content:
@@ -449,7 +451,9 @@ paths:
       summary: Rendered image size as JPEG.
       description: |
         Retrievable with a token or with the signature `t` from the photo list. If `v`
-        matches the current image version, the response is `immutable`.
+        matches the current image version, the response is `immutable`. For a video
+        the sizes are taken from a frame of it (its poster): `display` from the first
+        frame, `thumb` and `full` from the frame at one second.
       security:
         - bearerAuth: []
         - imageSignature: []
@@ -503,6 +507,73 @@ paths:
         "500": { $ref: "#/components/responses/InternalError" }
         "503":
           description: "The image could not be rendered (`render_failed`), also for a quarantined photo without a rendering attempt, or the frame is in safe mode (`safe_mode`)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /photos/{photoId}/video:
+    parameters:
+      - $ref: "#/components/parameters/PhotoId"
+    get:
+      tags: [photos]
+      operationId: getPhotoVideo
+      summary: The file of a video, with byte ranges.
+      description: |
+        Retrievable with a token or with the image signature `t` of the same item from
+        the photo list. If `v` matches the current image version, the response is
+        `immutable`. For an item that is a photo the answer is 404 `not_a_video`.
+      security:
+        - bearerAuth: []
+        - imageSignature: []
+      parameters:
+        - name: v
+          in: query
+          description: Image version, for caches only.
+          schema: { type: integer }
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: The video file.
+          headers:
+            ETag: { schema: { type: string } }
+            Cache-Control: { schema: { type: string } }
+            Accept-Ranges: { schema: { type: string, enum: [bytes] } }
+          content:
+            video/mp4: { schema: { type: string, format: binary } }
+            video/quicktime: { schema: { type: string, format: binary } }
+            video/3gpp: { schema: { type: string, format: binary } }
+            video/webm: { schema: { type: string, format: binary } }
+        "206":
+          description: "The part of the video a `Range` header asked for (one range of bytes)."
+          headers:
+            Content-Range: { required: true, schema: { type: string, pattern: "^bytes [0-9]+-[0-9]+/[0-9]+$" } }
+            Accept-Ranges: { schema: { type: string, enum: [bytes] } }
+            ETag: { schema: { type: string } }
+            Cache-Control: { schema: { type: string } }
+          content:
+            video/mp4: { schema: { type: string, format: binary } }
+            video/quicktime: { schema: { type: string, format: binary } }
+            video/3gpp: { schema: { type: string, format: binary } }
+            video/webm: { schema: { type: string, format: binary } }
+        "304": { description: Not modified. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: "No such item (`not_found`), the item is a photo (`not_a_video`), or the original of a remote video is not on the frame (`not_found`)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "416":
+          description: "The `Range` lies outside the video. `Content-Range` gives its length."
+          headers:
+            Content-Range: { required: true, schema: { type: string, pattern: "^bytes \\*/[0-9]+$" } }
+            Accept-Ranges: { schema: { type: string, enum: [bytes] } }
+        "421": { $ref: "#/components/responses/MisdirectedHost" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503":
+          description: "The frame is in safe mode (`safe_mode`)."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1204,7 +1275,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     UnsupportedMedia:
-      description: "Unsupported format (`unsupported_format`) or an image over the size limits (`image_too_large`), or a body that is not JSON where JSON is expected (`unsupported_media_type`)."
+      description: "Unsupported format (`unsupported_format`), an image over the size limits (`image_too_large`), a video the frame cannot play (`unsupported_video`), a video file over 1 GiB (`video_too_large`), or a body that is not JSON where JSON is expected (`unsupported_media_type`)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1751,7 +1822,7 @@ components:
       additionalProperties: false
       required:
         [name, intervalSeconds, order, transition, transitionDurationMs, fillMode, orientation, clock, caption,
-         language, cacheBudgetMb, displaySchedule, autoUpdateCheck, brightness]
+         language, cacheBudgetMb, displaySchedule, autoUpdateCheck, brightness, videoSound]
       properties:
         name:
           type: string
@@ -1773,6 +1844,9 @@ components:
           type: boolean
           description: The frame checks GitHub for a new version by itself, every 6 hours.
         brightness: { $ref: "#/components/schemas/Brightness" }
+        videoSound:
+          type: boolean
+          description: Videos play their sound, at Android's media volume; off by default. Never while the display is off or dark.
 
     SettingsPatch:
       type: object
@@ -1830,6 +1904,7 @@ components:
           properties:
             mode: { $ref: "#/components/schemas/BrightnessMode" }
             level: { type: integer, minimum: 1, maximum: 100 }
+        videoSound: { type: boolean }
 
     DisplayWindowPatch:
       type: object
@@ -1845,11 +1920,16 @@ components:
     ImageUrls:
       type: object
       additionalProperties: false
-      required: [thumb, display, full]
+      required: [thumb, display, full, video]
       properties:
-        thumb: { type: string, description: "Signed URL of the thumbnail." }
-        display: { type: string, description: "Signed URL of the display size. It changes whenever the part it shows changes." }
-        full: { type: string, description: "Signed URL of the uncropped photo, longest edge at most 2048 px." }
+        thumb: { type: string, description: "Signed URL of the thumbnail; of a video, a JPEG of its frame at one second." }
+        display: { type: string, description: "Signed URL of the display size. It changes whenever the part it shows changes. Of a video, a JPEG of its first frame." }
+        full: { type: string, description: "Signed URL of the uncropped photo, longest edge at most 2048 px; of a video, a JPEG of its frame at one second." }
+        video: { type: [string, "null"], description: "Signed URL of the video file, `null` for a photo." }
+
+    MediaType:
+      type: string
+      enum: [photo, video]
 
     Crop:
       type: object
@@ -1881,10 +1961,16 @@ components:
       type: object
       additionalProperties: false
       required:
-        [id, source, path, album, hidden, visible, quarantined, width, height, takenAt, fileSize, version, crop, presentation,
-         urls, comment, location]
+        [id, mediaType, durationMs, source, path, album, hidden, visible, quarantined, width, height, takenAt, fileSize,
+         version, crop, presentation, urls, comment, location]
+      description: An item of the library, a photo or a video. Every item is called a photo in names and paths.
       properties:
         id: { type: string }
+        mediaType: { $ref: "#/components/schemas/MediaType" }
+        durationMs:
+          type: [integer, "null"]
+          minimum: 1
+          description: Length of a video in milliseconds, `null` for a photo.
         source:
           type: string
           pattern: "^[a-z][a-z0-9]*$"
@@ -1899,9 +1985,9 @@ components:
             The decoder crashed while rendering this version of the photo. It is never rendered or shown in the
             slideshow, and its image URLs answer 503; it keeps its comment, section and visibility. `PATCH` with
             `quarantined: false` tries it again, and a new version of the file lifts it.
-        width: { type: integer, description: "Width after EXIF rotation." }
-        height: { type: integer, description: "Height after EXIF rotation." }
-        takenAt: { type: string, format: date-time, description: "Capture date from EXIF, falling back to the file date." }
+        width: { type: integer, description: "Width after EXIF rotation, or after the rotation stored in a video." }
+        height: { type: integer, description: "Height after EXIF rotation, or after the rotation stored in a video." }
+        takenAt: { type: string, format: date-time, description: "Capture date from EXIF or the creation time of a video, falling back to the file date." }
         fileSize: { type: integer }
         version: { type: integer, description: "Image version: changes with every change of the file and is never reused for another file at the same path." }
         crop:
@@ -1918,7 +2004,7 @@ components:
           maxLength: 500
           description: The photo's comment, `null` without one; at most 500 characters, counted as Unicode code points.
         location:
-          description: Where the photo was taken, from its EXIF data; `null` without a valid position.
+          description: Where the photo was taken, from its EXIF data or the location of a video; `null` without a valid position.
           oneOf:
             - $ref: "#/components/schemas/Location"
             - type: "null"
@@ -2078,7 +2164,7 @@ components:
         reason:
           type: string
           enum: [unsupported, corrupt, too_large, crashed]
-          description: "`unsupported`: format cannot be decoded on this device; `corrupt`: file damaged; `too_large`: over 100 megapixels or an aspect ratio over 32:1; `crashed`: the decoder crashed or hung while checking the file, which is not checked again until its size or modification time changes."
+          description: "`unsupported`: format cannot be decoded on this device, or a video no decoder of the device plays at its size and frame rate; `corrupt`: file damaged, or a video without a video track or length; `too_large`: over 100 megapixels or an aspect ratio over 32:1, or a video file over 1 GiB; `crashed`: the decoder crashed or hung while checking the file, which is not checked again until its size or modification time changes."
         fileSize: { type: integer }
         modifiedAt: { type: string, format: date-time }
 
