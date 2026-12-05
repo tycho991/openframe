@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/tycho991/openframe/compare/v0.17.0...v0.18.0) (2026-12-05)
+
+
+### Features
+
+* play videos in the slideshow ([#169](https://github.com/tycho991/openframe/issues/169)) ([dac5056](https://github.com/tycho991/openframe/commit/dac50564fdf8f2c06727e044d15c65e55a9fb948))
+
 ## [0.17.0](https://github.com/tycho991/openframe/compare/v0.16.2...v0.17.0) (2026-12-02)
 
 
