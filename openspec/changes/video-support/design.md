@@ -133,8 +133,9 @@ For a video item the controller sends `Tick` only when both hold:
 
 The watchdog counts only the time the video is playing, since `videoStarted` and without pauses, and fires at
 `durationMs + 30 s`. If `videoStarted` does not come within 30 s of the poster being on screen, that counts as a
-failure. `videoFailed` and a watchdog failure go the existing `reportUndecodable` way: the next item is shown and the
-error is logged.
+failure. `videoFailed` and a watchdog failure go the existing `reportUndecodable` way: the next item is shown at once,
+without waiting for the rest of the interval, and the error is logged. A hanging video is an error, not a photo that
+stays until the interval is over.
 
 Pause, rest and wake reuse the existing commands. The renderer collects `paused` and `resting` and pauses, stops or
 restarts the player. On wake, `Showing` is emitted again for the same item, which starts the video from its beginning
@@ -190,7 +191,10 @@ serve the dev server and the web UI's e2e tests.
 - `UploadPanel` accepts `video/mp4,video/quicktime,video/3gpp,video/webm,.mov,.m4v,.3gp`.
 - `VirtualGrid` draws a play symbol and the length on video tiles.
 - `PhotoDetail` puts a `<video muted controls playsinline preload="metadata">` with `poster` = display URL inside the
-  same presentation box as the image (`presentation.ts` window, overflow hidden), so it shows the frame's part.
+  same presentation box as the image (`presentation.ts` window, overflow hidden), with `object-fit: cover` and an
+  `object-position` from the section, so it shows the frame's part. CSS cannot zoom a `<video>` without scaling its
+  controls with it, so a section that zooms in further than `cover` shows the smallest part around it that fills the
+  frame's ratio; the section editor shows the zoom.
 - `SettingsView` gets the sound switch.
 - `StaticAssets` adds `media-src 'self'` to the CSP.
 - Texts in `en.json`/`de.json` say "photos and videos" where they mean both.

@@ -749,11 +749,10 @@ class SlideshowController(
             show(+1)
             return
         }
-        // Counts as its end: the next item follows once the interval has passed as well.
-        log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, going on: ${shown.path}")
-        videoDone = true
-        playingSince = null
-        if (intervalDone) show(+1)
+        // As a failed video (spec `video-playback`, "Playback errors"): the next item at once, also before the
+        // interval is over.
+        log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, skipped: ${shown.path}")
+        show(+1)
     }
 
     /** A pause holds the video and its watchdog; a resume goes on with the playing time left (or a new start wait). */

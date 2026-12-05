@@ -13,12 +13,18 @@ photos.
 
 ### Requirement: Video in the detail view
 The detail view of a video SHALL play it muted with the browser's controls, in the frame's aspect ratio with the same
-part and the same black borders as the frame. Its data SHALL include the length.
+black borders as the frame. It SHALL show the frame's part; where a section zooms in further than filling the frame's
+aspect ratio needs, it SHALL show the smallest part around it that fills that ratio. Its data SHALL include the length.
 
 #### Scenario: Open a clip
 - **WHEN** the user opens a video in the detail view
 - **THEN** the video can be played there without sound until the user turns it up, and the part shown is the one the
   frame shows
+
+#### Scenario: Clip with a zoomed section
+- **WHEN** the user opens a video whose section has the zoom 1.5
+- **THEN** the detail view shows a larger part of the video than the frame, centred on the frame's part, and the
+  section editor shows the zoom
 
 ### Requirement: Sound of videos in the interface
 The settings SHALL offer "Sound of videos" as a switch for `videoSound`, with the note that the frame plays at

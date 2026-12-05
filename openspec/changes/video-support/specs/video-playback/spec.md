@@ -80,7 +80,7 @@ the configured transition, starting from the frame on screen. The video SHALL NO
 ### Requirement: Playback errors
 If the device cannot play a video, or playback fails part way, the frame SHALL show the next item as it does for a
 photo that cannot be decoded, and the slideshow SHALL keep running. If the end of a video is not reported within its
-length plus 30 seconds of playing time, the slideshow SHALL go on with the next item.
+length plus 30 seconds of playing time, the frame SHALL show the next item at once, also before the interval is over.
 
 #### Scenario: Damaged video
 - **WHEN** the next item is a video whose data are damaged after its first second
@@ -89,6 +89,11 @@ length plus 30 seconds of playing time, the slideshow SHALL go on with the next 
 #### Scenario: Playback hangs
 - **WHEN** a video of 20 seconds stops playing after 5 seconds without reporting an error
 - **THEN** the next item follows at the latest 50 seconds after the video started playing
+
+#### Scenario: Hang with a long interval
+- **WHEN** the interval is 5 minutes and a video of 20 seconds stops playing after 5 seconds without reporting an error
+- **THEN** the next item follows 50 seconds after the video started playing, without waiting for the interval, and the
+  error is logged
 
 ### Requirement: Resources of playback
 The frame SHALL play at most one video at a time and SHALL release the player when the video leaves the screen or has

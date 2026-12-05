@@ -1205,6 +1205,23 @@ class SlideshowControllerTest {
             assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
         }
 
+    /** Spec `video-playback`: Playback errors › Hang with a long interval. */
+    @Test
+    fun `After the watchdog the next item follows at once, also with a long interval`() =
+        runTest {
+            val s = videoSetup(20_000, intervalSeconds = 300)
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 49_999)
+            assertEquals(v1, s.shown()?.id)
+            play(s, 2)
+            assertEquals(photo(2), s.shown(), "long before the interval of 5 minutes")
+            assertTrue(s.errors().any { "v01.mp4" in it }, s.errors().toString())
+            s.controller.videoEnded(seq)
+            runCurrent()
+            assertEquals(photo(2), s.shown(), "a late end of the video that left is stale")
+        }
+
     /** Spec `video-playback`: Playback errors › Playback hangs, with a pause: the watchdog counts only playing time. */
     @Test
     fun `The watchdog does not count a pause`() =
