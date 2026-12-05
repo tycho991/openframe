@@ -65,6 +65,10 @@ The Android probe of a video runs in `:decode`:
 - `MediaCodecList(REGULAR_CODECS).findDecoderForFormat` and `VideoCapabilities.areSizeAndRateSupported` (all API 21)
   decide whether a decoder plays the track. On API 21 `findDecoderForFormat` fails when the format holds
   `KEY_FRAME_RATE`, so the frame rate is removed from the format and checked through the capabilities.
+- Both checks take the track's size rounded up to the decoder's `widthAlignment` and `heightAlignment`: a decoder
+  rejects sizes off its alignment (8 × 8 on the Frameo's H.264 decoder), but an H.264 or HEVC stream is coded in
+  whole blocks and cropped, so the decoder plays 1066 × 800 as 1072 × 800. If `findDecoderForFormat` finds no
+  decoder for the size itself, it is asked again with the size rounded up for each decoder of the type in turn.
 - The chosen decoder must also list the track's profile in its `profileLevels`: an H.264 High-profile clip is
   `UNSUPPORTED` on a decoder that plays only Baseline, as the software decoder of the API 21 emulator does. The
   profile comes from `KEY_PROFILE` or, for H.264, from the sequence parameter set in `csd-0`; without one, the check
