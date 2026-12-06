@@ -32,7 +32,7 @@ checked again for an update.
 ## MODIFIED Requirements
 
 ### Requirement: Skipped after a decoder crash
-If the decoding process crashes or hangs while a file from the photo folder or from a source is being checked, the file SHALL appear in the list of skipped files with the reason `crashed`, like any file that cannot be read; a changed file of a photo in the library loses its entry this way. It SHALL NOT be checked or downloaded again until its size or modification time changes, or once after the app has changed its version (requirement "Skipped files after an update").
+If the decoding process crashes or hangs while a file from the photo folder or from a source is being checked, the file SHALL appear in the list of skipped files with the reason `crashed`, like any file that cannot be read; a changed file of a photo in the library loses its entry this way. It SHALL NOT be checked or downloaded again until its size or modification time changes, except once after an update ("Skipped files after an update") or at a sync on request (`remote-sources`).
 
 #### Scenario: Poisoned file copied over USB
 - **WHEN** a file is copied into the photo folder whose check crashes the decoder

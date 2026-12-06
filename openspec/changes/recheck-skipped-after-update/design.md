@@ -24,6 +24,7 @@ The platform reports its version code as `PlatformInfo.appVersionCode` (`Long?`,
 **Goals:**
 
 - A file skipped because the device or the app could not handle it gets one more check after each update.
+- A sync the user asks for checks these files of its source once more, without an update.
 - One rule, decided in one place, for the scan and for the sync.
 - No extra cost while the version stays the same: an unchanged scan still opens nothing.
 - An index written by a build with this change stays readable by older builds, and the reverse.
@@ -31,7 +32,9 @@ The platform reports its version code as `PlatformInfo.appVersionCode` (`Long?`,
 **Non-Goals:**
 
 - A button in the web UI to check a single skipped file again.
-- Noticing an update of Android or of its decoders without an update of the app.
+- Noticing an update of Android or of its decoders without an update of the app. "Sync now" covers this for
+  sources.
+- Checking the photo folder again on request. It has no "Sync now"; a file there can be copied again.
 - Checking `corrupt` or `too_large` files again. Damage belongs to the file, and the limits are fixed numbers. Any
   change to the limits would come with its own change and can decide then.
 - Quarantined photos (spec "Quarantined photos"). They already have a retry through the API.
@@ -58,12 +61,11 @@ Alternatives considered:
 `PhotoIndexStore` takes `appVersionCode: Long?` in its constructor. `FrameCore` passes `platform.appVersionCode`.
 
 - **Stamp:** `LibraryEdit.skip` stores every entry with that version, so the sources do not have to know it.
-- **Decide:** `PhotoIndexStore.skipHolds(skip, size, modifiedMs)` is true when all of these hold:
+- **Decide:** `PhotoIndexStore.skipHolds(skip, size, modifiedMs, recheck = false)` is true when all of these hold:
   - size and time are equal;
   - and one of these:
     - the reason is not one that is checked again after an update;
-    - the running version is unknown;
-    - the entry carries the running version.
+    - or `recheck` is false, and the running version is unknown or the entry carries the running version.
 
 The three places of Context call `skipHolds` in place of their own comparison. For the large video in
 `RemoteSource.sync` the answer is the same as today, because `too_large` is not checked again.
@@ -83,7 +85,26 @@ The first scan or sync that checks entries again because of the version logs onc
 checked again after the update". Without it, a scan that suddenly opens files would be hard to explain in the log.
 The line names the count, not the files.
 
-### 5. Remote sources use their normal path
+### 5. "Sync now" checks again
+
+`PhotoSource.scan` gets `recheckSkipped: Boolean = false`. `SourceScheduler` passes `true` when the sync answers a
+request (`Wakes.request`, set by `requestSync`) and `false` for one on the schedule, after a change, after a network
+change or as a retry. `RemoteSource` passes it to `skipHolds` as `recheck`. The entries it writes carry the current
+version, so the next scheduled sync leaves them alone (`remote-sources` › Sync on request › Scheduled sync).
+`LocalPhotoSource` ignores the parameter.
+
+A request that finds a sync of the source already running starts nothing and checks nothing (`started` false). The
+client can ask again when that sync has ended.
+
+Alternatives considered:
+
+- **Every sync checks again.** A frame that cannot play a 30 MB clip would download it every 20 minutes. Rejected.
+- **Every sync, at most once a day per file.** It needs a time with each entry and still costs traffic without any
+  sign that something changed. Rejected in favour of a check the user asks for.
+- **A separate endpoint or a flag on `POST /sources/{id}/sync`.** It would need the contract, the web UI and Home
+  Assistant to change. "Sync now" is already what a user presses when a file does not show.
+
+### 6. Remote sources use their normal path
 
 A file whose skip no longer holds is fetched like a changed file. It counts toward the sync's time limit, the budget
 and the storage reserve as before. Files the sync does not reach in this run keep their old entry, are still stale,
@@ -96,6 +117,8 @@ are not downloaded).
   skipped as `unsupported`, by the sync's time limit and by the storage reserve. On the reference frames it is a few
   clips of about 30 MB. If this becomes costly, a later change can store a fingerprint of the probe and the decoders
   with each entry and check again only when that changes (decision 1, alternatives).
+- [The user presses "Sync now" often] → Each press downloads these files once. That cost is what the user asks for,
+  and the description of `syncSource` says so.
 - [A scan after the update takes longer] → Only the first one, only for these files. The decoder process limits each
   check as for a new file.
 - [A downgrade drops the field, and the next upgrade checks the entries once more] → That costs only one more check
