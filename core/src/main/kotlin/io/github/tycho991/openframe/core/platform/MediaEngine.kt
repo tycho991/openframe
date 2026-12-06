@@ -125,9 +125,14 @@ data class GeoPoint(
 enum class SkipReason(
     val apiName: String,
     val legacy: Boolean = false,
+    /**
+     * A file skipped for this reason is checked once more after an update of the app, because the reason depends on the
+     * decoders and the checks of the app, not on the file alone (spec `photo-library` › Skipped files after an update).
+     */
+    val recheckedAfterUpdate: Boolean = false,
 ) {
     /** Format cannot be decoded on this device, for example HEIC before API 28, or a video no decoder plays. */
-    UNSUPPORTED("unsupported", legacy = true),
+    UNSUPPORTED("unsupported", legacy = true, recheckedAfterUpdate = true),
 
     /** File damaged, not an image, or a video without a video track or without a length. */
     CORRUPT("corrupt", legacy = true),
@@ -139,7 +144,7 @@ enum class SkipReason(
     TOO_LARGE("too_large"),
 
     /** The decoder process died or hung on the file (spec `photo-library`, "Skipped after a decoder crash"). */
-    CRASHED("crashed"),
+    CRASHED("crashed", recheckedAfterUpdate = true),
     ;
 
     companion object {

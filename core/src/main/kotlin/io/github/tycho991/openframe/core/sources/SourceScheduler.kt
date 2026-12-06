@@ -185,7 +185,8 @@ class SourceScheduler(
         while (scope.isActive) {
             val wakes = takeWakes()
             if (wakes.request) {
-                deadline = syncAndPlan()
+                // Only a sync the user asked for checks skipped files again (design decision 5 of `recheck-skipped-after-update`).
+                deadline = syncAndPlan(requested = true)
                 continue
             }
             if (wakes.config) {
@@ -207,14 +208,14 @@ class SourceScheduler(
         }
     }
 
-    /** Syncs and returns the deadline of the next one. */
-    private suspend fun syncAndPlan(): Long {
-        val wait = sync()
+    /** Syncs and returns the deadline of the next one. [requested]: the sync answers [requestSync]. */
+    private suspend fun syncAndPlan(requested: Boolean = false): Long {
+        val wait = sync(requested)
         return clock.monotonicMillis() + wait
     }
 
     /** Runs one sync and returns the wait until the next one. */
-    private suspend fun sync(): Long {
+    private suspend fun sync(requested: Boolean): Long {
         val interval = (config()?.intervalMinutes ?: StoredSource.DEFAULT_INTERVAL_MINUTES) * 60_000L
         if (config()?.ready != true) {
             _status.value = _status.value.copy(syncing = false)
@@ -236,7 +237,7 @@ class SourceScheduler(
                 // A failure leaves the lock at once, so a source that cannot be reached does not hold the others up.
                 val counts =
                     try {
-                        source.scan()
+                        source.scan(recheckSkipped = requested)
                     } catch (e: SourceException) {
                         if (e.kind in SourceErrorCodes.REJECTED && !e.fileOnly && config()?.connection == connection) {
                             throw Rejected(e)

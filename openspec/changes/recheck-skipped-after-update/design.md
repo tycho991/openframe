@@ -125,3 +125,14 @@ are not downloaded).
   each, which is acceptable.
 - [Debug builds share the version code of their release] → Installing a debug build of the same version does not
   check again. Developers can change the file to get it checked.
+
+## After implementation
+
+- `PhotoIndexStore` takes `appVersionCode` before `onRemoved`, not as the last parameter, so the existing calls that pass
+  `onRemoved` as a trailing lambda stay as they are. `FrameCore` passes both by position.
+- Besides `skipHolds`, the index offers `staleByVersion(skip)`. The scan and the sync use it to count, for the log line of
+  decision 4, the unchanged files that are checked again only because of the version. A remote source names itself in
+  that line ("N skipped files of `<source>` are checked again after the update").
+- The test "An undecodable HEIC is fetched only up to its first bytes after an update" sits in `HostileServerTest`, not
+  in `RemoteSourceTest`. Only there does a real WebDAV server show how many bytes a download read.
+- `npm run gen:api` changed nothing in `webadmin/src/lib/api/`: the generated types do not carry this description.

@@ -334,4 +334,106 @@ class PhotoIndexStoreTest {
                     .map { it.reason },
             )
         }
+
+    private fun versioned(version: Long?) =
+        PhotoIndexStore(JsonStore(File(dir, "index.json"), StoredIndex.serializer(), TestScope(), log), log, version).also { it.load() }
+
+    /** Design decision 1 of `recheck-skipped-after-update`. */
+    @Test
+    fun `A skip keeps the version that made it, and one without it loads with none`() =
+        runBlocking {
+            val s = versioned(1801)
+            s.edit { it.skip(SkippedFile("local", "clip.mp4", SkipReason.UNSUPPORTED, 10, 1, appVersionCode = 5)) }
+            assertEquals(
+                1801L,
+                s.library.value.skipped
+                    .single()
+                    .appVersionCode,
+                "stamped with the running version",
+            )
+            s.flush()
+            assertEquals(
+                1801L,
+                versioned(1801)
+                    .library.value.skipped
+                    .single()
+                    .appVersionCode,
+            )
+
+            File(dir, "index.json").writeText(
+                """{"skipped":[{"source":"local","path":"a.mp4","reason":"UNSUPPORTED","fileSize":1,"modifiedMs":1}]}""",
+            )
+            assertEquals(
+                null,
+                versioned(1801)
+                    .library.value.skipped
+                    .single()
+                    .appVersionCode,
+            )
+        }
+
+    /** The index stays readable by a build before `recheck-skipped-after-update` (proposal, Impact). */
+    @Test
+    fun `An older build reads a skip with a version`() =
+        runBlocking {
+            val s = versioned(1801)
+            s.edit {
+                it.skip(SkippedFile("local", "clip.mp4", SkipReason.UNSUPPORTED, 10, 1))
+                it.skip(SkippedFile("local", "big.png", SkipReason.TOO_LARGE, 20, 2))
+            }
+            s.flush()
+            val stored = File(dir, "index.json").readText()
+            assertTrue(""""appVersionCode":1801""" in stored, stored)
+            val older = StoreJson.decodeFromString(PreviousSkipIndex.serializer(), stored)
+            assertEquals(
+                listOf(
+                    PreviousSkippedFile("local", "big.png", "CORRUPT", "too_large", 20, 2),
+                    PreviousSkippedFile("local", "clip.mp4", "UNSUPPORTED", null, 10, 1),
+                ),
+                older.skipped,
+            )
+        }
+
+    /** The stored skipped files of a build before `recheck-skipped-after-update`. */
+    @Serializable
+    private data class PreviousSkipIndex(
+        val skipped: List<PreviousSkippedFile> = emptyList(),
+    )
+
+    @Serializable
+    private data class PreviousSkippedFile(
+        val source: String,
+        val path: String,
+        val reason: String,
+        val detail: String? = null,
+        val fileSize: Long,
+        val modifiedMs: Long,
+    )
+
+    /** Design decisions 2 and 3 of `recheck-skipped-after-update`. */
+    @Test
+    fun `A skip holds by size and time, and once more by version for unsupported and crashed`() {
+        fun skip(
+            reason: SkipReason,
+            version: Long?,
+        ) = SkippedFile("local", "f", reason, 10, 1, version)
+        val running = versioned(1801)
+        val unknown = versioned(null)
+        for (reason in SkipReason.entries) {
+            val rechecked = reason == SkipReason.UNSUPPORTED || reason == SkipReason.CRASHED
+            assertEquals(rechecked, reason.recheckedAfterUpdate, "$reason")
+            assertTrue(running.skipHolds(skip(reason, 1801), 10, 1), "$reason, same version")
+            assertEquals(!rechecked, running.skipHolds(skip(reason, 1800), 10, 1), "$reason, another version")
+            assertEquals(!rechecked, running.skipHolds(skip(reason, null), 10, 1), "$reason, entry without a version")
+            assertTrue(unknown.skipHolds(skip(reason, 1800), 10, 1), "$reason, running version unknown")
+            assertTrue(unknown.skipHolds(skip(reason, null), 10, 1), "$reason, both unknown")
+            assertFalse(running.skipHolds(skip(reason, 1801), 11, 1), "$reason, other size")
+            assertFalse(running.skipHolds(skip(reason, 1801), 10, 2), "$reason, other time")
+            assertEquals(!rechecked, running.skipHolds(skip(reason, 1801), 10, 1, recheck = true), "$reason, on request")
+            assertEquals(!rechecked, unknown.skipHolds(skip(reason, null), 10, 1, recheck = true), "$reason, on request, unknown")
+            assertEquals(rechecked, running.staleByVersion(skip(reason, 1800)), "$reason, stale by version")
+            assertFalse(running.staleByVersion(skip(reason, 1801)), "$reason, current")
+            assertFalse(unknown.staleByVersion(skip(reason, 1800)), "$reason, running version unknown")
+        }
+    }
 }

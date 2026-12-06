@@ -1086,7 +1086,8 @@ paths:
       description: >-
         Answers at once. If a sync of this source is already running, nothing is started and `started` is false. An
         account without a folder is refused with `source_no_folder`, and in safe mode the frame answers 503 with
-        `safe_mode`.
+        `safe_mode`. The sync also checks the files of this source that were skipped as `unsupported` or `crashed`
+        once more, downloading them again.
       responses:
         "202":
           description: A sync was started or is already running.

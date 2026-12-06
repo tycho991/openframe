@@ -20,8 +20,11 @@ import java.io.File
 interface PhotoSource {
     val id: String
 
-    /** Reconciles the index with the source. */
-    suspend fun scan(): ScanResult
+    /**
+     * Reconciles the index with the source. [recheckSkipped]: the user asked for this sync, so files skipped for a reason
+     * that depends on the device are checked once more (spec `remote-sources` › Sync on request).
+     */
+    suspend fun scan(recheckSkipped: Boolean = false): ScanResult
 }
 
 data class ScanResult(
@@ -61,9 +64,9 @@ class LocalPhotoSource(
     /**
      * Reconciles the index with the folder. A scan without a change does not edit the index (design decision 7 of
      * `library-performance`); one that takes longer than [SLOW_SCAN_MS] is reported at most once an hour, since the frame
-     * scans every 15 s and the log files are small.
+     * scans every 15 s and the log files are small. The folder has no sync on request, so [recheckSkipped] is ignored.
      */
-    override suspend fun scan(): ScanResult {
+    override suspend fun scan(recheckSkipped: Boolean): ScanResult {
         val started = clock.monotonicMillis()
         try {
             return scanFolder()
@@ -105,6 +108,13 @@ class LocalPhotoSource(
         // that vanish during a scan"), so its known entry is removed like that of any missing file.
         val present = HashMap(listing.files)
         val errors = ReadErrors()
+        val rechecked =
+            listing.files.count { (path, facts) ->
+                val skip = skippedKnown[path]
+                // Unchanged, so checked again only because another version skipped it (design decision 4).
+                skip != null && skip.fileSize == facts.size && skip.modifiedMs == facts.modifiedMs && index.staleByVersion(skip)
+            }
+        if (rechecked > 0) log.i(TAG, "$rechecked skipped files are checked again after the update")
 
         // Read outside the lock, compared with the listed facts only (spec "Cost of an unchanged scan"), and applied
         // in steps of at most STEP_MS (spec "Many new photos at once").
@@ -115,7 +125,7 @@ class LocalPhotoSource(
             val entry = known[path]
             if (entry != null && entry.fileSize == facts.size && entry.modifiedMs == facts.modifiedMs) continue
             val skip = skippedKnown[path]
-            if (skip != null && skip.fileSize == facts.size && skip.modifiedMs == facts.modifiedMs) continue
+            if (skip != null && index.skipHolds(skip, facts.size, facts.modifiedMs)) continue
             // A file the index did not know when the scan began may have been put in place since (a restore, an
             // upload): asked once more before it is opened, so a restored quarantined photo is not decoded.
             if (entry == null && placedFor(index.library.value.photos[PhotoEntry.idFor(id, path)], path, facts)) continue

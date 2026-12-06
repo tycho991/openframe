@@ -479,6 +479,49 @@ class HostileServerTest {
         assertTrue(nextcloud.requests.none { it.startsWith("GET") }, "${nextcloud.requests}")
     }
 
+    /** Spec `remote-sources` › Undecodable formats are not downloaded › HEIC after an update. */
+    @Test
+    fun `An undecodable HEIC is fetched only up to its first bytes after an update`() {
+        engine.canDecodeHeif = false
+        nextcloud.put("Photos/a.heic", Fixtures.file("photo.heic").readBytes() + ByteArray(1024 * 1024), "e1")
+
+        fun syncAs(
+            version: Long,
+            previous: PhotoIndexStore?,
+        ): PhotoIndexStore {
+            previous?.let { runBlocking { it.flush() } }
+            val index =
+                PhotoIndexStore(
+                    JsonStore(File(dir, "index.json"), StoredIndex.serializer(), TestScope(), log),
+                    log,
+                    version,
+                ).also { it.load() }
+            runBlocking {
+                RemoteSource(
+                    "nextcloud",
+                    { configs.get("nextcloud") },
+                    FakeKind { folder },
+                    index,
+                    engine,
+                    originals,
+                    log,
+                ).scan()
+            }
+            return index
+        }
+        val old = syncAs(1800, null)
+        nextcloud.requests.clear()
+        downloadedBytes.set(0)
+        val updated = syncAs(1801, old)
+        assertEquals(1, nextcloud.requests.count { it.startsWith("GET") }, "fetched once more: ${nextcloud.requests}")
+        assertEquals(32, folder.lastDownloadBytes, "only the first bytes")
+        assertTrue(downloadedBytes.get() <= 8192, "${downloadedBytes.get()} bytes")
+        val skip =
+            updated.library.value.skipped
+                .single()
+        assertEquals(SkipReason.UNSUPPORTED to 1801L, skip.reason to skip.appVersionCode, "still not supported")
+    }
+
     @Test
     fun `A JPEG named heic is downloaded and shown`() {
         engine.canDecodeHeif = false
