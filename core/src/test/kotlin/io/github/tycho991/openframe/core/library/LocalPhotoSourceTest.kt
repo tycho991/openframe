@@ -13,6 +13,7 @@ import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.JvmMediaEngine
 import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestFrame
+import io.github.tycho991.openframe.core.testing.VideoFiles
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -580,6 +581,151 @@ class LocalPhotoSourceTest {
                 .firstOrNull(),
         )
         assertNotEquals(0, index.library.value.version)
+    }
+
+    /** The index as a build with [version] loads it, after the previous one has stored its own. */
+    private fun indexOf(
+        version: Long?,
+        previous: PhotoIndexStore? = null,
+    ): PhotoIndexStore {
+        previous?.let { runBlocking { it.flush() } }
+        return PhotoIndexStore(
+            JsonStore(File(dir, "index.json"), StoredIndex.serializer(), TestScope(), log),
+            log,
+            version,
+        ).also { it.load() }
+    }
+
+    private fun scanWith(index: PhotoIndexStore) = runBlocking { LocalPhotoSource(photos, engine, index, log).scan() }
+
+    private fun rechecks() = log.recent(100).count { it.message.endsWith("skipped files are checked again after the update") }
+
+    /** Spec `photo-library` › Skipped files after an update › Clip the new version plays. */
+    @Test
+    fun `After an update a clip skipped as unsupported is checked again and joins the library`() {
+        Fixtures.video("clip-hevc.mov").copyTo(File(photos, "clip.mov"))
+        Fixtures.copy("broken.jpg", File(photos, "x.jpg"))
+        engine.playableCodecs = VideoFiles.CODECS - "hevc"
+        val old = indexOf(1800)
+        scanWith(old)
+        assertEquals(
+            mapOf("clip.mov" to SkipReason.UNSUPPORTED, "x.jpg" to SkipReason.CORRUPT),
+            old.library.value.skipped
+                .associate { it.path to it.reason },
+        )
+        assertEquals(
+            1800L,
+            old.library.value.skipped
+                .first()
+                .appVersionCode,
+        )
+
+        engine.playableCodecs = VideoFiles.CODECS
+        val updated = indexOf(1801, old)
+        val probes = engine.probes.get()
+        scanWith(updated)
+        assertEquals(
+            listOf("clip.mov"),
+            updated.library.value.photos.values
+                .map { it.path },
+        )
+        assertEquals(
+            listOf("x.jpg"),
+            updated.library.value.skipped
+                .map { it.path },
+            "the damaged file stays",
+        )
+        assertEquals(1, engine.probes.get() - probes, "only the clip is opened")
+        assertEquals(1, rechecks())
+        scanWith(updated)
+        assertEquals(1, rechecks(), "logged once")
+    }
+
+    /** Spec `photo-library` › Skipped files after an update › Still not supported. */
+    @Test
+    fun `Still unsupported after an update - checked once, then left alone`() {
+        Fixtures.video("clip-hevc.mov").copyTo(File(photos, "clip.mov"))
+        engine.playableCodecs = VideoFiles.CODECS - "hevc"
+        val old = indexOf(1800)
+        scanWith(old)
+        val updated = indexOf(1801, old)
+        var probes = engine.probes.get()
+        scanWith(updated)
+        assertEquals(1, engine.probes.get() - probes, "checked once more")
+        val skip =
+            updated.library.value.skipped
+                .single()
+        assertEquals(SkipReason.UNSUPPORTED to 1801L, skip.reason to skip.appVersionCode)
+        probes = engine.probes.get()
+        val version = updated.library.value.version
+        scanWith(updated)
+        assertEquals(probes, engine.probes.get(), "not again with the same version")
+        assertEquals(version, updated.library.value.version)
+    }
+
+    /** Spec `photo-library` › Skipped files after an update › Damaged file. */
+    @Test
+    fun `A corrupt file is not checked again after an update`() {
+        Fixtures.copy("broken.jpg", File(photos, "x.jpg"))
+        val old = indexOf(1800)
+        scanWith(old)
+        val updated = indexOf(1801, old)
+        val probes = engine.probes.get()
+        scanWith(updated)
+        assertEquals(probes, engine.probes.get())
+        assertEquals(
+            1800L,
+            updated.library.value.skipped
+                .single()
+                .appVersionCode,
+        )
+        assertEquals(0, rechecks())
+    }
+
+    /** Spec `photo-library` › Skipped files after an update › Entries from before this change. */
+    @Test
+    fun `An entry without a version is checked once after the update`() {
+        Fixtures.video("clip-hevc.mov").copyTo(File(photos, "clip.mov"))
+        engine.playableCodecs = VideoFiles.CODECS - "hevc"
+        val old = indexOf(null)
+        scanWith(old)
+        assertNull(
+            old.library.value.skipped
+                .single()
+                .appVersionCode,
+        )
+        val updated = indexOf(1801, old)
+        val probes = engine.probes.get()
+        scanWith(updated)
+        scanWith(updated)
+        assertEquals(1, engine.probes.get() - probes, "once")
+        assertEquals(
+            1801L,
+            updated.library.value.skipped
+                .single()
+                .appVersionCode,
+        )
+    }
+
+    /** Spec `photo-library` › Skipped files after an update › Own version not known. */
+    @Test
+    fun `Without a known version nothing is checked again`() {
+        Fixtures.video("clip-hevc.mov").copyTo(File(photos, "clip.mov"))
+        engine.playableCodecs = VideoFiles.CODECS - "hevc"
+        val old = indexOf(1800)
+        scanWith(old)
+        engine.playableCodecs = VideoFiles.CODECS
+        val unknown = indexOf(null, old)
+        val probes = engine.probes.get()
+        scanWith(unknown)
+        assertEquals(probes, engine.probes.get())
+        assertEquals(
+            SkipReason.UNSUPPORTED,
+            unknown.library.value.skipped
+                .single()
+                .reason,
+        )
+        assertEquals(0, rechecks())
     }
 
     private var mounted = true

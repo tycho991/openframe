@@ -110,6 +110,11 @@ data class SkippedFile(
     val reason: SkipReason,
     val fileSize: Long,
     val modifiedMs: Long,
+    /**
+     * The version code of the build that skipped the file; `null` for an entry from before `recheck-skipped-after-update`
+     * or an unknown version. [LibraryEdit.skip] sets it (design decision 1 of `recheck-skipped-after-update`).
+     */
+    val appVersionCode: Long? = null,
 )
 
 @Serializable
@@ -120,6 +125,7 @@ private class StoredSkippedFile(
     val detail: String? = null,
     val fileSize: Long,
     val modifiedMs: Long,
+    val appVersionCode: Long? = null,
 )
 
 internal object SkippedFileSerializer : KSerializer<SkippedFile> {
@@ -134,7 +140,7 @@ internal object SkippedFileSerializer : KSerializer<SkippedFile> {
         val (name, detail) = if (reason.legacy) reason.name to null else SkipReason.CORRUPT.name to reason.apiName
         encoder.encodeSerializableValue(
             stored,
-            StoredSkippedFile(value.source, value.path, name, detail, value.fileSize, value.modifiedMs),
+            StoredSkippedFile(value.source, value.path, name, detail, value.fileSize, value.modifiedMs, value.appVersionCode),
         )
     }
 
@@ -144,7 +150,7 @@ internal object SkippedFileSerializer : KSerializer<SkippedFile> {
             s.detail?.let(SkipReason::ofApiName)
                 ?: SkipReason.entries.firstOrNull { it.legacy && it.name == s.reason }
                 ?: SkipReason.CORRUPT
-        return SkippedFile(s.source, s.path, reason, s.fileSize, s.modifiedMs)
+        return SkippedFile(s.source, s.path, reason, s.fileSize, s.modifiedMs, s.appVersionCode)
     }
 }
 
@@ -354,6 +360,8 @@ class Library(
  */
 class LibraryEdit internal constructor(
     from: Library,
+    /** The version code every entry of [skip] is stored with, see [PhotoIndexStore]. */
+    private val appVersionCode: Long? = null,
 ) {
     private val photos = from.photos.toMutableMap()
     internal val albumStates = from.albumStates.toMutableMap()
@@ -393,10 +401,11 @@ class LibraryEdit internal constructor(
 
     fun remove(id: String): PhotoEntry? = photos.remove(id)?.also { takenOut += id }
 
+    /** Takes the file out of the library and remembers it as skipped by the running version. */
     fun skip(file: SkippedFile) {
         val id = PhotoEntry.idFor(file.source, file.path)
         if (photos.remove(id) != null) takenOut += id
-        skipped[file.source to file.path] = file
+        skipped[file.source to file.path] = file.copy(appVersionCode = appVersionCode)
     }
 
     fun unskip(
@@ -433,6 +442,11 @@ class PhotoIndexStore(
     /** Reports a failure of [onRemoved], which must not make an edit that is applied look failed. */
     private val log: io.github.tycho991.openframe.core.log.AppLog? = null,
     /**
+     * The version code of the running build (`PlatformInfo.appVersionCode`), stored with every skipped file; `null` if
+     * unknown, and then no skip is checked again because of the version.
+     */
+    private val appVersionCode: Long? = null,
+    /**
      * Photos left the index (design decision 4 of `library-performance`): called after the new state is published,
      * inside the edit's lock, so reports come in the order of the edits, with the entries as they were. It only changes
      * memory and hands file work to a background thread; never called with an empty list.
@@ -461,12 +475,36 @@ class PhotoIndexStore(
             )
     }
 
+    /**
+     * Whether [skip] still holds for a file with [size] and [modifiedMs], so the file is neither opened nor downloaded
+     * (design decision 2 of `recheck-skipped-after-update`). It holds while size and time are the same, unless its reason
+     * is checked again ([SkipReason.recheckedAfterUpdate]) and either [recheck] asks for that (a sync on request) or the
+     * entry was made by another version than the running one, which must be known.
+     */
+    fun skipHolds(
+        skip: SkippedFile,
+        size: Long,
+        modifiedMs: Long,
+        recheck: Boolean = false,
+    ): Boolean {
+        if (skip.fileSize != size || skip.modifiedMs != modifiedMs) return false
+        if (!skip.reason.recheckedAfterUpdate) return true
+        return !recheck && !staleByVersion(skip)
+    }
+
+    /**
+     * Whether [skip] is checked again only because another version made it, for the log line of
+     * `recheck-skipped-after-update` (design decision 4).
+     */
+    fun staleByVersion(skip: SkippedFile): Boolean =
+        skip.reason.recheckedAfterUpdate && appVersionCode != null && skip.appVersionCode != appVersionCode
+
     /** Runs [block] and applies the result if something has changed. */
     @Synchronized
     fun <R> edit(block: (LibraryEdit) -> R): R {
         edits++
         val current = _library.value
-        val edit = LibraryEdit(current)
+        val edit = LibraryEdit(current, appVersionCode)
         val result = block(edit)
         val skipped = edit.skipped.values.sortedWith(compareBy({ it.source }, { it.path }))
         val photos = edit.photoMap()

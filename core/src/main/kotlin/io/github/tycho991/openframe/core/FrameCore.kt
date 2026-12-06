@@ -231,6 +231,7 @@ class FrameCore(
         PhotoIndexStore(
             JsonStore(File(dirs.state, "index.json"), StoredIndex.serializer(), scope, log, backupOnLoad = true),
             log,
+            platform.appVersionCode,
             ::photosRemoved,
         )
     internal val localSource =

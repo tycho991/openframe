@@ -42,8 +42,12 @@ class SourceSchedulerTest {
         var gate: CompletableDeferred<Unit>? = null
         var result = ScanResult(2, 1, 0, 0)
 
-        override suspend fun scan(): ScanResult {
+        /** The `recheckSkipped` of each scan, in order. */
+        val rechecks = ArrayList<Boolean>()
+
+        override suspend fun scan(recheckSkipped: Boolean): ScanResult {
             scans++
+            rechecks += recheckSkipped
             running++
             maxRunning = maxOf(maxRunning, running)
             try {
@@ -298,6 +302,22 @@ class SourceSchedulerTest {
         advance(30_000)
         assertEquals(1 to 1, source.scans to other.scans, "the other one ran after the failure")
         assertFalse(syncLock.isLocked)
+    }
+
+    @Test
+    fun `Only a sync on request checks skipped files again`() {
+        scheduler
+        advance(30_000)
+        assertEquals(listOf(false), source.rechecks, "the first sync on the schedule")
+        assertTrue(scheduler.requestSync())
+        scope.runCurrent()
+        assertEquals(listOf(false, true), source.rechecks, "the sync on request")
+        scheduler.configChanged()
+        scope.runCurrent()
+        advance(2_000)
+        assertEquals(listOf(false, true, false), source.rechecks, "the sync after a change")
+        advance(20 * 60_000L)
+        assertEquals(listOf(false, true, false, false), source.rechecks, "the next sync on the schedule")
     }
 
     @Test

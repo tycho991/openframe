@@ -747,6 +747,156 @@ class RemoteSourceTest {
         assertEquals(emptyList<String>(), remote.downloads, "not downloaded again")
     }
 
+    /** The index as a build with [version] loads it, after the previous one has stored its own. */
+    private fun indexOf(
+        version: Long?,
+        previous: PhotoIndexStore? = null,
+    ): PhotoIndexStore {
+        previous?.let { runBlocking { it.flush() } }
+        return PhotoIndexStore(
+            JsonStore(File(dir, "index.json"), StoredIndex.serializer(), TestScope(), log),
+            log,
+            version,
+        ).also { it.load() }
+    }
+
+    private fun syncOn(
+        index: PhotoIndexStore,
+        recheck: Boolean = false,
+    ): ScanResult =
+        runBlocking { RemoteSource("nextcloud", { configs.get("nextcloud") }, kind, index, engine, originals, log).scan(recheck) }
+
+    private fun rechecks() = log.recent(100).count { it.message.endsWith("are checked again after the update") }
+
+    /** Spec `photo-library` › Skipped files after an update › Clip the new version plays, for a source. */
+    @Test
+    fun `After an update a file skipped as unsupported is downloaded once more and joins the library`() {
+        engine.playableCodecs = setOf("h264", "vp8")
+        remote.put("clip.mov", clip("clip-hevc.mov"), "e1")
+        remote.put("broken.jpg", Fixtures.file("broken.jpg").readBytes(), "e2")
+        val old = indexOf(1800)
+        assertEquals(ScanResult(0, 0, 0, 2), syncOn(old))
+        engine.playableCodecs = setOf("h264", "vp8", "hevc")
+        val updated = indexOf(1801, old)
+        remote.downloads.clear()
+        assertEquals(ScanResult(1, 0, 0, 0), syncOn(updated))
+        assertEquals(listOf("clip.mov"), remote.downloads, "the damaged file is not downloaded again")
+        assertEquals(
+            MediaType.VIDEO,
+            updated.library.value.photos.values
+                .single()
+                .mediaType,
+        )
+        assertEquals(
+            listOf("broken.jpg"),
+            updated.library.value.skipped
+                .map { it.path },
+        )
+        assertEquals(1, rechecks())
+        remote.downloads.clear()
+        syncOn(updated)
+        assertEquals(emptyList<String>(), remote.downloads)
+        assertEquals(1, rechecks(), "logged once")
+    }
+
+    /** Spec `photo-library` › Skipped after a decoder crash › Crash again after an update. */
+    @Test
+    fun `A file that crashed is fetched once after an update and stays crashed if it crashes again`() {
+        engine.probeFailure = {
+            if (it.name.contains(PhotoEntry.idFor("nextcloud", "b.jpg"))) ImageException(SkipReason.CRASHED, "died") else null
+        }
+        remote.put("b.jpg", jpg(), "e2")
+        val old = indexOf(1800)
+        syncOn(old)
+        val updated = indexOf(1801, old)
+        remote.downloads.clear()
+        assertEquals(ScanResult(0, 0, 0, 1), syncOn(updated))
+        assertEquals(listOf("b.jpg"), remote.downloads, "fetched once more")
+        val skip =
+            updated.library.value.skipped
+                .single()
+        assertEquals(SkipReason.CRASHED to 1801L, skip.reason to skip.appVersionCode)
+        remote.downloads.clear()
+        syncOn(updated)
+        assertEquals(emptyList<String>(), remote.downloads, "not again until the next update")
+    }
+
+    /** Design decision 2 of `recheck-skipped-after-update`: `too_large` is not checked again. */
+    @Test
+    fun `A large video is not fetched after an update`() {
+        remote.put("large.mp4", clip(), "e1", listedSize = 2L * 1024 * 1024 * 1024)
+        val old = indexOf(1800)
+        syncOn(old)
+        val updated = indexOf(1801, old)
+        assertEquals(ScanResult(0, 0, 0, 0), syncOn(updated))
+        assertEquals(ScanResult(0, 0, 0, 0), syncOn(updated, recheck = true), "nor on request")
+        assertEquals(emptyList<String>(), remote.downloads)
+        assertEquals(
+            1800L,
+            updated.library.value.skipped
+                .single()
+                .appVersionCode,
+        )
+    }
+
+    /** Spec `remote-sources` › Sync on request › Clip checked again on request. */
+    @Test
+    fun `A sync on request downloads a clip skipped as unsupported once more and adds it when the frame plays it`() {
+        engine.playableCodecs = setOf("h264", "vp8")
+        remote.put("clip.mov", clip("clip-hevc.mov"), "e1")
+        val index = indexOf(1801)
+        syncOn(index)
+        assertEquals(
+            SkipReason.UNSUPPORTED,
+            index.library.value.skipped
+                .single()
+                .reason,
+        )
+        engine.playableCodecs = setOf("h264", "vp8", "hevc")
+        remote.downloads.clear()
+        assertEquals(ScanResult(0, 0, 0, 0), syncOn(index), "a scheduled sync leaves it alone")
+        assertEquals(emptyList<String>(), remote.downloads)
+        assertEquals(ScanResult(1, 0, 0, 0), syncOn(index, recheck = true))
+        assertEquals(listOf("clip.mov"), remote.downloads)
+        assertTrue(
+            index.library.value.skipped
+                .isEmpty(),
+        )
+        assertEquals(0, rechecks(), "no update, so no line about one")
+    }
+
+    /** Spec `remote-sources` › Sync on request › Scheduled sync. */
+    @Test
+    fun `A sync on request keeps a clip that still cannot be played, and the next scheduled sync does not download it`() {
+        engine.playableCodecs = setOf("h264", "vp8")
+        remote.put("clip.mov", clip("clip-hevc.mov"), "e1")
+        val index = indexOf(1801)
+        syncOn(index)
+        remote.downloads.clear()
+        assertEquals(ScanResult(0, 0, 0, 1), syncOn(index, recheck = true))
+        assertEquals(listOf("clip.mov"), remote.downloads)
+        assertEquals(
+            SkipReason.UNSUPPORTED,
+            index.library.value.skipped
+                .single()
+                .reason,
+        )
+        remote.downloads.clear()
+        syncOn(index)
+        assertEquals(emptyList<String>(), remote.downloads)
+    }
+
+    /** Spec `remote-sources` › Sync on request: `corrupt` is not checked again. */
+    @Test
+    fun `A sync on request does not download a corrupt file again`() {
+        remote.put("broken.jpg", Fixtures.file("broken.jpg").readBytes(), "e1")
+        val index = indexOf(1801)
+        syncOn(index)
+        remote.downloads.clear()
+        assertEquals(ScanResult(0, 0, 0, 0), syncOn(index, recheck = true))
+        assertEquals(emptyList<String>(), remote.downloads)
+    }
+
     /** Spec `kiosk-host`: Decoding in a separate process › Decoder cannot be started. */
     @Test
     fun `A decoder that cannot be started leaves no skip entry, and the next sync adds the files`() {

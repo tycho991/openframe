@@ -7,21 +7,21 @@ and no `:android`. The new `PhotoIndexStore` parameter defaults to `null`, and t
 
 ## 1. Stored version of a skip
 
-- [ ] 1.1 In `core/.../library/PhotoIndex.kt`, add `appVersionCode: Long? = null` as the last field of `SkippedFile`
+- [x] 1.1 In `core/.../library/PhotoIndex.kt`, add `appVersionCode: Long? = null` as the last field of `SkippedFile`
   (line 107) and of `StoredSkippedFile` (line 116). `SkippedFileSerializer` passes it both ways (design decision 1).
   Verify: in `PhotoIndexStoreTest`, a new test "A skip keeps the version that made it, and one without it loads with
   none" is green. It saves a skip with 1801, reloads it with 1801, and loads a stored entry without the field with
   `null`.
-- [ ] 1.2 In the same test class, add "An older build reads a skip with a version". Decode an index that holds the
+- [x] 1.2 In the same test class, add "An older build reads a skip with a version". Decode an index that holds the
   new field with a `StoredIndex` copy that does not know it, the way `JsonStore` decodes (`ignoreUnknownKeys`).
   Verify: it loads, and source, path, reason, size and time are kept.
 
 ## 2. One rule in the index
 
-- [ ] 2.1 In `core/.../platform/MediaEngine.kt`, give `SkipReason` (line 125) `val recheckedAfterUpdate: Boolean =
+- [x] 2.1 In `core/.../platform/MediaEngine.kt`, give `SkipReason` (line 125) `val recheckedAfterUpdate: Boolean =
   false`, true for `UNSUPPORTED` and `CRASHED`, with KDoc naming spec `photo-library` › Skipped files after an
   update (design decision 3). Verify: `:core:compileKotlin` is green.
-- [ ] 2.2 In `PhotoIndexStore` (line 431), add the constructor parameter `appVersionCode: Long? = null`.
+- [x] 2.2 In `PhotoIndexStore` (line 431), add the constructor parameter `appVersionCode: Long? = null`.
   - `LibraryEdit.skip` stores each entry with it.
   - Add `fun skipHolds(skip: SkippedFile, size: Long, modifiedMs: Long, recheck: Boolean = false): Boolean` as
     design decision 2 defines it, with KDoc.
@@ -34,7 +34,7 @@ and no `:android`. The new `PhotoIndexStore` parameter defaults to `null`, and t
 
 ## 3. The scan and the sync use the rule
 
-- [ ] 3.1 `LocalPhotoSource.scan` (line 118) uses `index.skipHolds(skip, facts.size, facts.modifiedMs)`.
+- [x] 3.1 `LocalPhotoSource.scan` (line 118) uses `index.skipHolds(skip, facts.size, facts.modifiedMs)`.
   - Count the files whose skip no longer holds only because of the version.
   - If there are any, log once per scan: "N skipped files are checked again after the update" (design decision 4).
 
@@ -46,7 +46,7 @@ and no `:android`. The new `PhotoIndexStore` parameter defaults to `null`, and t
   - "A corrupt file is not checked again after an update".
   - "An entry without a version is checked once after the update".
   - "Without a known version nothing is checked again".
-- [ ] 3.2 `RemoteSource.needsDownload` (line 323) and the large-video branch of `sync` (line 210) use `skipHolds`.
+- [x] 3.2 `RemoteSource.needsDownload` (line 323) and the large-video branch of `sync` (line 210) use `skipHolds`.
   `sync` logs the same line once per sync.
 
   Verify: `RemoteSourceTest` gets these tests:
@@ -61,7 +61,7 @@ and no `:android`. The new `PhotoIndexStore` parameter defaults to `null`, and t
 
 ## 4. "Sync now" checks again
 
-- [ ] 4.1 `PhotoSource.scan` (`LocalPhotoSource.kt`, line 20) gets `recheckSkipped: Boolean = false`.
+- [x] 4.1 `PhotoSource.scan` (`LocalPhotoSource.kt`, line 20) gets `recheckSkipped: Boolean = false`.
   - `LocalPhotoSource.scan` ignores it.
   - `RemoteSource.scan` passes it to `skipHolds` as `recheck` in both places of 3.2.
   - `SourceScheduler` passes `true` only for the sync that answers `Wakes.request` (line 187, `syncAndPlan`), not for
@@ -69,23 +69,23 @@ and no `:android`. The new `PhotoIndexStore` parameter defaults to `null`, and t
 
   Verify: `SourceSchedulerTest` › "Only a sync on request checks skipped files again" is green. A recording source
   sees `true` after `requestSync()` and `false` for the first scheduled sync and after `configChanged()`.
-- [ ] 4.2 `RemoteSourceTest` gets these tests:
+- [x] 4.2 `RemoteSourceTest` gets these tests:
   - "A sync on request downloads a clip skipped as unsupported once more and adds it when the frame plays it". The
     version is unchanged, and the engine accepts the clip the second time.
   - "A sync on request keeps a clip that still cannot be played, and the next scheduled sync does not download it".
   - "A sync on request does not download a corrupt file again".
 
   They cover `remote-sources` › Sync on request › Clip checked again on request and › Scheduled sync.
-- [ ] 4.3 In `api/openapi.yaml`, add to the description of `syncSource` (line 1087): "The sync also checks the files of
+- [x] 4.3 In `api/openapi.yaml`, add to the description of `syncSource` (line 1087): "The sync also checks the files of
   this source that were skipped as `unsupported` or `crashed` once more, downloading them again." Run `npm run
   gen:api` in `webadmin/`. Verify: `npm run lint` is green, and `webadmin/src/lib/api/` changes at most in that
   description. `RouteAccessTest` and the contract tests stay green.
 
 ## 5. Checks
 
-- [ ] 5.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck` and `npm test`. Verify:
+- [x] 5.1 Run `./gradlew check` and, in `webadmin/`, `npm run lint`, `npm run typecheck` and `npm test`. Verify:
   all green, including the API 21 check (no new JDK API). `npm run e2e` is not needed (no web UI change); CI runs it.
-- [ ] 5.2 `openspec validate recheck-skipped-after-update` ends with exit 0 and no warnings. Write a short "After
+- [x] 5.2 `openspec validate recheck-skipped-after-update` ends with exit 0 and no warnings. Write a short "After
   implementation" section in `design.md` with any deviation. Verify: the section is there.
 
 ## Workflow follow-up

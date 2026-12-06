@@ -67,14 +67,14 @@ class RemoteSource(
         unknownSizeBytes = unknownSizeBytes,
     )
 
-    override suspend fun scan(): ScanResult =
+    override suspend fun scan(recheckSkipped: Boolean): ScanResult =
         withContext(Dispatchers.IO) {
             val thread = Thread.currentThread()
             val priority = thread.priority
             // The slideshow runs on the same few cores.
             thread.priority = Thread.NORM_PRIORITY - 2
             try {
-                sync()
+                sync(recheckSkipped)
             } finally {
                 thread.priority = priority
             }
@@ -167,7 +167,8 @@ class RemoteSource(
         throw SourceException(SourceException.Kind.CHANGED, "${entry.path} was changed on the server; the source syncs again")
     }
 
-    private suspend fun sync(): ScanResult {
+    /** [recheck]: a sync on request, which checks files skipped as unsupported or crashed once more. */
+    private suspend fun sync(recheck: Boolean): ScanResult {
         val config = config()
         if (config == null || !config.ready) return ScanResult(0, 0, 0, 0)
         // Android may have trimmed the cache folder since the last sync.
@@ -194,6 +195,13 @@ class RemoteSource(
                 .associateBy { it.path }
         val skippedKnown = library.skipped.filter { it.source == id }.associateBy { it.path }
         val budget = config.budgetBytes
+        val rechecked =
+            listing.count { file ->
+                val skip = skippedKnown[file.path]
+                // Unchanged, so checked again only because another version skipped it (design decision 4).
+                skip != null && skip.fileSize == file.size && skip.modifiedMs == file.modifiedMs && index.staleByVersion(skip)
+            }
+        if (rechecked > 0) log.i(TAG, "$rechecked skipped files of $id are checked again after the update")
         // Photos that vanished from the server: if the sync removes them, their originals go with them, so the trims
         // during the downloads do not count them and evict originals of photos that stay.
         val listed = listing.mapTo(HashSet()) { it.path }
@@ -207,7 +215,7 @@ class RemoteSource(
                 if (tooLargeVideo(file)) {
                     // Spec "Videos from sources" › Large video on a share: remembered by size and time, never downloaded.
                     val skip = skippedKnown[file.path]
-                    if (skip == null || skip.fileSize != file.size || skip.modifiedMs != file.modifiedMs) {
+                    if (skip == null || !index.skipHolds(skip, file.size, file.modifiedMs, recheck)) {
                         results[file.path] =
                             Result.failure(
                                 ImageException(
@@ -218,7 +226,7 @@ class RemoteSource(
                     }
                     continue
                 }
-                if (!needsDownload(file, known[file.path], skippedKnown[file.path], budget)) continue
+                if (!needsDownload(file, known[file.path], skippedKnown[file.path], budget, recheck)) continue
                 if (overTime()) throw tooLong(null)
                 val result =
                     try {
@@ -313,6 +321,7 @@ class RemoteSource(
         previous: PhotoEntry?,
         skip: SkippedFile?,
         budget: Long,
+        recheck: Boolean,
     ): Boolean {
         if (previous != null && previous.etag == file.etag) {
             if (originals.has(previous)) return false
@@ -320,7 +329,7 @@ class RemoteSource(
             // would be downloaded again at every run.
             return originals.fitsBudget(file.size, budget) && originals.hasRoomOnDisk(file.size)
         }
-        if (skip != null && skip.fileSize == file.size && skip.modifiedMs == file.modifiedMs) return false
+        if (skip != null && index.skipHolds(skip, file.size, file.modifiedMs, recheck)) return false
         if (!originals.hasRoomOnDisk(file.size)) {
             throw SourceException(SourceException.Kind.STORAGE, "Not enough free storage on the frame for ${file.path}")
         }
