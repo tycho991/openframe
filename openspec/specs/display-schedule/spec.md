@@ -143,7 +143,7 @@ A paired client SHALL be able to read whether display control is available, whet
 - **THEN** the API answers with 401
 
 ### Requirement: Slideshow rests while the display is off
-While the display is off, the slideshow SHALL NOT change photos and SHALL NOT render display images for upcoming photos. When the display goes on, the photo that was on screen when it went off SHALL stay and the interval SHALL start over, whatever switched the display off and on. A paused slideshow SHALL stay paused with that photo.
+While the display is off, the slideshow SHALL NOT change photos, SHALL NOT play a video and SHALL NOT render display images for upcoming photos. When the display goes on, the photo that was on screen when it went off SHALL stay and the interval SHALL start over, and a video SHALL play from its start, whatever switched the display off and on. A paused slideshow SHALL stay paused with that photo.
 
 #### Scenario: Morning
 - **WHEN** the display goes on in the morning after a night off by the schedule
@@ -160,6 +160,10 @@ While the display is off, the slideshow SHALL NOT change photos and SHALL NOT re
 #### Scenario: Renderings queued before the night
 - **WHEN** the display goes off while display sizes of upcoming photos wait to be rendered
 - **THEN** none of them is rendered and none of their originals is downloaded until the display goes on again
+
+#### Scenario: Video in the evening
+- **WHEN** the display goes off while a video plays and goes on in the morning
+- **THEN** the same video is on screen and plays from its start, and the next item follows when it has ended and at least one full interval has passed
 
 ### Requirement: Reachable while the display is off
 While the display is off, the admin interface SHALL stay reachable from the LAN, and the remote sources SHALL keep syncing on their schedule.

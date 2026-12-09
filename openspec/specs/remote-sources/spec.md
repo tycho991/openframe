@@ -51,7 +51,7 @@ A source whose kind needs a choice of folder (an account) SHALL NOT list or down
 - **THEN** its photos are synced without choosing a folder
 
 ### Requirement: Sync of a folder
-A sync SHALL list the source's folder (and its subfolders if included) and make the photos of the source match the image files found there. Formats are those of `photo-library`. The folder path below the source's folder SHALL be the album, as for local photos, so folders of the same path in different sources are one album. Videos and other files SHALL be ignored.
+A sync SHALL list the source's folder (and its subfolders if included) and make the photos of the source match the image and video files found there. Formats are those of `photo-library`. The folder path below the source's folder SHALL be the album, as for local photos, so folders of the same path in different sources are one album. Other files SHALL be ignored.
 
 #### Scenario: New photo
 - **WHEN** a photo is added to the folder of a source and a sync runs
@@ -64,6 +64,10 @@ A sync SHALL list the source's folder (and its subfolders if included) and make 
 #### Scenario: Nested subfolders as sub-albums
 - **WHEN** the folder of a source holds `holiday/2024/may/beach.jpg` and subfolders are included
 - **THEN** the photo belongs to the album `holiday/2024/may`, a sub-album of `holiday/2024` and `holiday`
+
+#### Scenario: Other files
+- **WHEN** the folder of a source holds `notes.txt` and `clip.mp4`
+- **THEN** `notes.txt` is ignored and `clip.mp4` is taken as a video
 
 ### Requirement: No repeated downloads
 A photo whose ETag at the source is the same as at the last sync SHALL NOT be downloaded again. A changed ETag SHALL replace the photo, keep its ID and hidden state and raise its image version. A photo whose original was removed from the cache SHALL be fetched again when a rendering needs it, unless its source is in the state of rejected access, and by a sync only while the budget has room for it.
@@ -134,11 +138,23 @@ The API SHALL report for every source whether a sync is running or waits for the
 - **THEN** its status shows that it waits, not that it syncs, and its sync follows when the other one ends
 
 ### Requirement: Sync on request
-The API SHALL start a sync of one source on request and answer at once. If one is already running for that source, the request SHALL NOT start another and SHALL say so.
+The API SHALL start a sync of one source on request and answer at once. If one is already running for that source, the
+request SHALL NOT start another and SHALL say so. A sync started on request SHALL check each file of that source
+skipped as `unsupported` or `crashed` once more, even if its size and time are unchanged. A sync on the schedule, after
+a change or after a network change SHALL NOT.
 
 #### Scenario: Sync now
 - **WHEN** a client asks for a sync of a source
 - **THEN** the API answers 202 and the status of that source shows that a sync is running
+
+#### Scenario: Clip checked again on request
+- **WHEN** a video of a source is skipped as `unsupported` and the user chooses "Sync now" for that source
+- **THEN** that sync downloads and checks the video once more, adds it if the frame can play it now, and otherwise
+  keeps it on the list of skipped files
+
+#### Scenario: Scheduled sync
+- **WHEN** the same source syncs on its schedule afterwards, with the file unchanged
+- **THEN** that sync does not download the video
 
 ### Requirement: Storage of the originals
 Downloaded originals SHALL stay within the budget of their source. When it is exceeded, the originals of that source unused for the longest time SHALL be removed. A removed original SHALL be fetched again when a new rendering needs it, unless its source is in the state of rejected access. A download SHALL NOT leave less free storage than the storage reserve (`photo-library`), whatever the budgets are; one for a rendering someone waits for SHALL leave at least 100 MiB free.
@@ -289,16 +305,22 @@ source SHALL sync soon. An entity tag that differs on its own SHALL NOT discard 
 ### Requirement: Undecodable formats are not downloaded
 When the first bytes of a file show a format the device cannot decode, such as HEIC before Android 9, the frame SHALL
 end its download and remember the file with its size and time as not supported. The format SHALL be told by the
-content, not by the file name.
+content, not by the file name. The frame SHALL fetch such a file once more after the app has changed its version
+(`photo-library` › Skipped files after an update) and at a sync on request.
 
 #### Scenario: HEIC on Android 6
 - **WHEN** a source on a frame with Android 6 lists HEIC photos
 - **THEN** each is ended after its first bytes, it is reported as not supported, and it is not downloaded again while
-  its size and time stay the same
+  its size and time stay the same, the app keeps its version and no sync is requested
 
 #### Scenario: JPEG with a HEIC name
 - **WHEN** a file named `.heic` holds a JPEG
 - **THEN** it is downloaded and shown
+
+#### Scenario: HEIC after an update
+- **WHEN** the frame of the scenario "HEIC on Android 6" is updated to another version
+- **THEN** the next sync fetches the first bytes of each of these files once more, and they stay reported as not
+  supported
 
 ### Requirement: Widening the folder of an account
 For a source whose kind needs a choice of folder (an account), a change SHALL count as widening when it sets the first folder, switches subfolders on, sets a folder that is neither the old one nor below it, or sets a folder below the old one while subfolders were off. Folders SHALL be compared by path segment and with exact case. Every other change, and every change of a share-link source, SHALL NOT count as widening.
@@ -364,3 +386,31 @@ When a source is added or renamed, control characters in its name, line breaks i
 #### Scenario: Only control characters
 - **WHEN** a client renames a source to a name that consists only of control characters
 - **THEN** the API answers 400 naming the field `name`, and the source keeps its name
+
+### Requirement: Videos from sources
+A sync SHALL download a video whole before it can be shown. A video whose listed size is larger than 1 GiB SHALL be
+remembered as `too_large` without a download. A downloaded video the device cannot play SHALL be remembered with its
+size and time as not supported and SHALL NOT be downloaded again while they stay the same.
+
+#### Scenario: Clip on a share
+- **WHEN** an MP4 video the device can play is added to the folder of a source and a sync runs
+- **THEN** it is downloaded, enters the index as a video and joins the slideshow
+
+#### Scenario: Large video on a share
+- **WHEN** the folder of a source lists a video of 2 GiB
+- **THEN** it is reported as too large and nothing of it is downloaded
+
+#### Scenario: HEVC on an old frame
+- **WHEN** a source lists a HEVC video that the frame cannot play
+- **THEN** it is downloaded once, reported as not supported, and not downloaded again while its size and time stay the
+  same
+
+### Requirement: Original of a video before it is shown
+A video of a source SHALL be shown only while its original is on the device. When the original of an upcoming video
+has been removed to keep the storage budget, the frame SHALL fetch it again as part of rendering ahead, and SHALL show
+the items after it until it is there.
+
+#### Scenario: Original removed by the budget
+- **WHEN** the next item is a video of a source whose original was removed to keep the source's storage budget
+- **THEN** the frame shows the item after it and downloads the video's original, and the video is played when it comes
+  up again in the order after the download

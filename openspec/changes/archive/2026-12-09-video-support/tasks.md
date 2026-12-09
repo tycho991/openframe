@@ -129,9 +129,11 @@
   - the endurance run with every third item a clip of 10 s (› Resources of playback).
 
   Verify: the rows exist with their references, without names of real clips or places.
-- [ ] 10.2 Run the rows of 10.1 after the release, updating through the updater with the owner's consent for the update
+- [x] 10.2 Run the rows of 10.1 after the release, updating through the updater with the owner's consent for the update
   and for copying the test clips into the photo folder. Afterwards the test clips are removed with consent. Verify:
   results are entered, and anything that differs gets a finding in the private findings list.
+  Done on 0.18.x and 0.19.0 except two rows, which stay open in the private checklist by the owner's decision of
+  9 Dec 2026: the phone recording of the start of a video (no black frame) and the 24-hour endurance run with clips.
 
 ## Workflow follow-up
 

@@ -6,11 +6,11 @@ Manages a frame's photos: import from the local folder and by upload, an index w
 ## Requirements
 
 ### Requirement: Supported formats
-The library SHALL accept JPEG, PNG, WebP and GIF. GIF SHALL be taken over as a still image from its first frame. HEIC/HEIF SHALL be accepted only if the device can decode it. Other files SHALL be ignored without aborting the import. Files with an image extension that cannot be accepted (undecodable format or damaged file) SHALL appear, with relative path and reason, in a list of skipped files that the API provides.
+The library SHALL accept JPEG, PNG, WebP and GIF, and the videos of "Supported videos". GIF SHALL be taken over as a still image from its first frame. HEIC/HEIF SHALL be accepted only if the device can decode it. Other files SHALL be ignored without aborting the import. Files with an image or video extension that cannot be accepted (undecodable format or damaged file) SHALL appear, with relative path and reason, in a list of skipped files that the API provides.
 
 #### Scenario: Mixed folder
-- **WHEN** the photo folder contains `a.jpg`, `b.png`, `note.txt` and `c.mp4`
-- **THEN** the library accepts `a.jpg` and `b.png` and ignores the other files
+- **WHEN** the photo folder contains `a.jpg`, `b.png`, `note.txt` and `c.mp4`, and the device can play `c.mp4`
+- **THEN** the library accepts `a.jpg` and `b.png` as photos and `c.mp4` as a video, and ignores `note.txt`
 
 #### Scenario: HEIC on an old device
 - **WHEN** a HEIC file lies in the folder on a device with Android 6
@@ -96,11 +96,15 @@ It SHALL be possible to hide and unhide individual photos. A photo is visible to
 - **THEN** the slideshow does not show the photo
 
 ### Requirement: Upload
-It SHALL be possible to upload photos through the API, one or several, optionally into an album. Uploads SHALL be streamed to disk instead of being held in memory. File names and album paths SHALL be sanitized so that no file can end up outside the photo folder. An album path SHALL have one or more folder levels separated by `/` and at most 255 characters. An upload after which less free storage than the storage reserve would remain SHALL be rejected.
+It SHALL be possible to upload photos and videos through the API, one or several, optionally into an album. Uploads SHALL be streamed to disk instead of being held in memory. File names and album paths SHALL be sanitized so that no file can end up outside the photo folder. An album path SHALL have one or more folder levels separated by `/` and at most 255 characters. An upload after which less free storage than the storage reserve would remain SHALL be rejected.
 
 #### Scenario: Upload into album
 - **WHEN** two JPEG files are uploaded with the album `family`
 - **THEN** they lie in `family/`, are in the index immediately and the response contains their IDs
+
+#### Scenario: Upload of a video
+- **WHEN** an MP4 video the device can play is uploaded with the album `family`
+- **THEN** it lies in `family/`, is in the index immediately as a video and the response contains its ID
 
 #### Scenario: Upload into a sub-album
 - **WHEN** a JPEG file is uploaded with the album `family/2025`
@@ -119,7 +123,7 @@ It SHALL be possible to upload photos through the API, one or several, optionall
 - **THEN** the existing file is not overwritten, instead the new file receives a unique name
 
 #### Scenario: Unsupported format
-- **WHEN** a file is uploaded that has no supported format
+- **WHEN** a file is uploaded that has no supported format, or a video the device cannot play
 - **THEN** the API answers with 415 and stores nothing
 
 #### Scenario: Storage full
@@ -142,7 +146,7 @@ It SHALL be possible to delete photos through the API. The file of a local photo
 - **THEN** the local photo is moved to the trash and the Nextcloud photo is reported as failed
 
 ### Requirement: Rendered image sizes
-The library SHALL provide a thumbnail (longest edge 400 px), a display size and a full size for every photo. The display size SHALL be the part of the photo the frame shows, at screen resolution and never larger than that part of the original. The full size SHALL be the uncropped photo with a longest edge of at most 2048 px, never larger than the original. All sizes SHALL be EXIF-rotated and cached. The response SHALL be cacheable for the long term.
+The library SHALL provide a thumbnail (longest edge 400 px), a display size and a full size for every photo. The display size SHALL be the part of the photo the frame shows, at screen resolution and never larger than that part of the original. The full size SHALL be the uncropped photo with a longest edge of at most 2048 px, never larger than the original. All sizes SHALL be EXIF-rotated, turned by the photo's own rotation and cached. The response SHALL be cacheable for the long term.
 
 #### Scenario: Portrait photo on a landscape frame
 - **WHEN** a photo of 3000×4000 pixels is rendered on a frame with 1920×1200 in `landscape` in the fill mode `fill`
@@ -151,6 +155,10 @@ The library SHALL provide a thumbnail (longest edge 400 px), a display size and 
 #### Scenario: Portrait photo with borders
 - **WHEN** the same photo is rendered in the fill mode `auto`
 - **THEN** the display size is 1200×1200 pixels and shows the middle 3000×3000 pixels of the photo; the borders are not part of the image
+
+#### Scenario: Turned portrait photo
+- **WHEN** a photo of 3000×4000 pixels with the rotation 90 is rendered on a frame with 1920×1200 in `landscape` in the fill mode `fill`
+- **THEN** the display size is 1920×1200 pixels and shows the whole photo turned clockwise, as a picture of 4000×3000 pixels, cropped at the top and bottom of the turned picture
 
 #### Scenario: Fetch thumbnail
 - **WHEN** the admin interface fetches a photo's thumbnail
@@ -161,7 +169,7 @@ The library SHALL provide a thumbnail (longest edge 400 px), a display size and 
 - **THEN** the API answers with 304 without rendering again
 
 ### Requirement: Section of a photo
-It SHALL be possible to set and remove a photo's section through the API: a focus point `x`, `y` (fractions of width and height after EXIF rotation, 0 to 1) and a zoom (greater than 0, at most 4). Invalid values SHALL be rejected with 400 and the field. The section SHALL survive restarts and rescans and SHALL be possible for photos of read-only sources too, without writing to the source.
+It SHALL be possible to set and remove a photo's section through the API: a focus point `x`, `y` (fractions of width and height of the photo as shown, after EXIF rotation and its own rotation, 0 to 1) and a zoom (greater than 0, at most 4). Invalid values SHALL be rejected with 400 and the field. The section SHALL survive restarts and rescans and SHALL be possible for photos of read-only sources too, without writing to the source.
 
 #### Scenario: Set a section
 - **WHEN** a client sets the section x 0.5, y 0.2, zoom 1.5 on a photo
@@ -179,16 +187,24 @@ It SHALL be possible to set and remove a photo's section through the API: a focu
 - **WHEN** a client sets a section on a photo of a remote source
 - **THEN** the photo carries the section, and nothing is written to the source
 
+#### Scenario: Section of a turned photo
+- **WHEN** a client sets the section x 0.5, y 0.1, zoom 1 on a photo with the rotation 90
+- **THEN** the frame shows the part around the top of the turned picture, which is the left edge of the file's picture
+
 ### Requirement: Section when the file changes
-If a photo's file is replaced by one with the same aspect ratio (within 1 %), the photo SHALL keep its section. If the aspect ratio changes, the section SHALL be removed, because its focus point would refer to another picture.
+If a photo's file is replaced by one with the same aspect ratio (within 1 %), the photo SHALL keep its section and its rotation. If the aspect ratio changes, the section and the rotation SHALL be removed, because the focus point would refer to another picture and the file may have been turned elsewhere.
 
 #### Scenario: Edited photo of the same size
-- **WHEN** a photo with a section is replaced by an edited file of the same dimensions
-- **THEN** its image version increases and its section is kept
+- **WHEN** a photo with a section and the rotation 90 is replaced by an edited file of the same dimensions
+- **THEN** its image version increases and its section and rotation are kept
 
 #### Scenario: Photo cropped elsewhere
 - **WHEN** a photo of 4000×3000 pixels with a section is replaced by a file of 3000×3000 pixels at the same path
 - **THEN** the photo has no section any more, and the fill mode applies to it
+
+#### Scenario: Photo turned elsewhere
+- **WHEN** a photo of 4000×3000 pixels with the rotation 90 is replaced by a file of 3000×4000 pixels at the same path
+- **THEN** the photo has the rotation 0 and no section, and is shown as the new file says
 
 ### Requirement: Largest zoom
 The frame SHALL show a section with at most zoom 4, whatever the photo's resolution. Above the zoom at which one pixel of the original covers one pixel of the screen, the frame SHALL enlarge the part to the screen. The display size SHALL still have no more pixels than that part of the original.
@@ -231,7 +247,7 @@ The cached image sizes SHALL stay within the budget from the settings (`frame-se
 - **THEN** the cache entries unused for the longest time are removed until it is below the budget again, and all originals in the local photo folder are kept
 
 ### Requirement: Photo list through the API
-The API SHALL deliver the photos page by page, filterable by album and visibility and sortable by capture date or name. The album filter SHALL include the album's sub-albums unless only the album itself is asked for. Every entry SHALL contain ID, album, visibility, dimensions, capture date, image version and server-signed URLs for the thumbnail and the display size. A library of 10,000 photos SHALL page without noticeable delay.
+The API SHALL deliver the photos page by page, filterable by album and visibility and sortable by capture date or name. The album filter SHALL include the album's sub-albums unless only the album itself is asked for. Every entry SHALL contain ID, media type, album, visibility, dimensions, capture date, image version and server-signed URLs for the thumbnail and the display size. A library of 10,000 photos SHALL page without noticeable delay.
 
 #### Scenario: Fetch page
 - **WHEN** page 2 with 100 entries from the album `holiday` is fetched
@@ -240,6 +256,10 @@ The API SHALL deliver the photos page by page, filterable by album and visibilit
 #### Scenario: Only the album itself
 - **WHEN** the photos of the album `holiday` are fetched without sub-albums
 - **THEN** the response contains only photos that lie directly in `holiday/`
+
+#### Scenario: Video in the list
+- **WHEN** the list contains a video of 12.5 seconds
+- **THEN** its entry has the media type `video`, the length 12,500 milliseconds, a thumbnail URL that returns a JPEG and a video URL
 
 ### Requirement: Signal changes
 The API SHALL provide a library version that changes with every change to the index. Clients SHALL be able to use it to detect whether they need to reload.
@@ -378,7 +398,7 @@ Every entry of the photo list SHALL contain the comment, or `null` without one, 
 - **THEN** the photo has the new comment and stays hidden
 
 ### Requirement: Skipped after a decoder crash
-If the decoding process crashes or hangs while a file from the photo folder or from a source is being checked, the file SHALL appear in the list of skipped files with the reason `crashed`, like any file that cannot be read; a changed file of a photo in the library loses its entry this way. It SHALL NOT be checked or downloaded again until its size or modification time changes.
+If the decoding process crashes or hangs while a file from the photo folder or from a source is being checked, the file SHALL appear in the list of skipped files with the reason `crashed`, like any file that cannot be read; a changed file of a photo in the library loses its entry this way. It SHALL NOT be checked or downloaded again until its size or modification time changes, except once after an update ("Skipped files after an update") or at a sync on request (`remote-sources`).
 
 #### Scenario: Poisoned file copied over USB
 - **WHEN** a file is copied into the photo folder whose check crashes the decoder
@@ -387,6 +407,10 @@ If the decoding process crashes or hangs while a file from the photo folder or f
 #### Scenario: File replaced
 - **WHEN** a file skipped as `crashed` is replaced by a file of a different size
 - **THEN** the next scan checks it again
+
+#### Scenario: Crash again after an update
+- **WHEN** a file skipped as `crashed` is checked once more after an update and crashes the decoder again
+- **THEN** it stays on the list as `crashed`, and the frame does not check it again until the next update or a change of the file
 
 ### Requirement: Quarantined photos
 If the decoder crashes or hangs while rendering a photo of the library, that version of the photo SHALL be quarantined: it is never rendered and never shown in the slideshow, but stays in the library with its comment, section and visibility. The photo list SHALL mark it as quarantined. It SHALL be possible to hide it, to delete it if it is a local photo, and to retry it through the API. A new version of the file SHALL lift the quarantine. Restoring it SHALL keep the quarantine.
@@ -570,7 +594,7 @@ A batch that hides, shows or deletes photos SHALL change the library in one step
 - **THEN** `processed` is 10, and the library version is unchanged
 
 ### Requirement: Names of uploaded files
-The name of an uploaded file SHALL be shortened to at most 200 bytes in UTF-8 without splitting a code point, keeping its image extension. If a level of the album path exists as a file, the API SHALL answer with 400 `invalid_album` naming the field `album`. If one file of an upload of several cannot be stored, no file of the request SHALL stay and the library SHALL be unchanged.
+The name of an uploaded file SHALL be shortened to at most 200 bytes in UTF-8 without splitting a code point, keeping its image or video extension. If a level of the album path exists as a file, the API SHALL answer with 400 `invalid_album` naming the field `album`. If one file of an upload of several cannot be stored, no file of the request SHALL stay and the library SHALL be unchanged.
 
 #### Scenario: Long name in another script
 - **WHEN** a file named with 90 Japanese characters and `.jpg` is uploaded
@@ -618,7 +642,7 @@ A deleted local photo SHALL be kept in a hidden folder `.trash` inside the photo
 - **THEN** the API answers 404 or 405, and the trash keeps all its entries
 
 ### Requirement: Entries of the trash
-Only a folder directly in `.trash` whose name has the form of a trash entry SHALL count as one; the frame SHALL leave every other file and folder in `.trash` alone, never list, move or delete it, and SHALL NOT follow symbolic links there. An entry SHALL hold exactly one image file; an entry with none or several SHALL be listed as damaged and SHALL NOT be restorable.
+Only a folder directly in `.trash` whose name has the form of a trash entry SHALL count as one; the frame SHALL leave every other file and folder in `.trash` alone, never list, move or delete it, and SHALL NOT follow symbolic links there. An entry SHALL hold exactly one image or video file; an entry with none or several SHALL be listed as damaged and SHALL NOT be restorable.
 
 #### Scenario: A folder of the user's own
 - **WHEN** the user has copied a folder `.Trash` with files into `.trash` over USB
@@ -627,6 +651,10 @@ Only a folder directly in `.trash` whose name has the form of a trash entry SHAL
 #### Scenario: Entry with two files
 - **WHEN** a second image file is copied into the folder of a trash entry over USB
 - **THEN** the trash lists the entry as damaged, and restoring it reports it as failed and moves nothing
+
+#### Scenario: Deleted video
+- **WHEN** a video is deleted and then restored from the trash
+- **THEN** the trash lists it with a thumbnail from the video, and after the restore it is back in its album as a video
 
 ### Requirement: Retention of the trash
 An entry SHALL stay in the trash for 7 days after it was deleted and SHALL then be deleted for good, checked after start and at least once an hour. An entry whose deletion time lies before a fixed date in the past, from a clock that was not yet set, SHALL get the current time as its deletion time, and with it a new ID, once the clock is past that date, instead of being deleted at once.
@@ -692,11 +720,11 @@ A trash entry SHALL have a thumbnail URL signed like the image URLs of the photo
 - **THEN** the entry is listed as quarantined without a thumbnail URL, its thumbnail is not rendered again, and restoring it gives a quarantined photo
 
 ### Requirement: Restore from the trash
-Every paired device SHALL be able to restore one or several trash entries. A restored photo SHALL return to its path with its ID, a new image version, its hidden state, comment, section and quarantine, and SHALL be in the index at once. A missing album folder SHALL be created again. On a taken path the photo SHALL get a unique name and so a new ID, keeping its state. An entry that cannot be restored SHALL stay in the trash. In safe mode restoring SHALL answer 503 `safe_mode`.
+Every paired device SHALL be able to restore one or several trash entries. A restored photo SHALL return to its path with its ID, a new image version, its hidden state, comment, section, rotation and quarantine, and SHALL be in the index at once. A missing album folder SHALL be created again. On a taken path the photo SHALL get a unique name and so a new ID, keeping its state. An entry that cannot be restored SHALL stay in the trash. In safe mode restoring SHALL answer 503 `safe_mode`.
 
 #### Scenario: Restore a hidden photo with a comment
-- **WHEN** a hidden photo with a comment and a section is deleted and then restored
-- **THEN** it has its old ID, a new image version, is hidden, and has its comment and section, and the slideshow never showed it in between
+- **WHEN** a hidden photo with a comment, a section and the rotation 90 is deleted and then restored
+- **THEN** it has its old ID, a new image version, is hidden, and has its comment, section and rotation, and the slideshow never showed it in between
 
 #### Scenario: Path taken meanwhile
 - **WHEN** `holiday/beach.jpg` is deleted, a new `holiday/beach.jpg` is uploaded, and the deleted one is restored
@@ -755,7 +783,7 @@ The frame SHALL write one info line to its log for each photo moved to the trash
 - **THEN** the log has a line with the path and the phone's ID, and one with the path and the laptop's ID
 
 ### Requirement: Cost of an unchanged scan
-A scan of the photo folder SHALL learn whether an entry is a file, its size and its modification time from one query to the system per entry, and SHALL NOT open a file whose size and modification time are unchanged. A new way of reading these facts SHALL NOT make files the index already knows count as changed.
+A scan of the photo folder SHALL learn whether an entry is a file, its size and its modification time from one query to the system per entry, and SHALL NOT open a file whose size and modification time are unchanged, except a skipped file checked once more after an update (requirement "Skipped files after an update"). A new way of reading these facts SHALL NOT make files the index already knows count as changed.
 
 #### Scenario: Nothing changed with 5,000 photos
 - **WHEN** a scan runs over a photo folder with 5,000 known photos and none of them has changed
@@ -782,3 +810,147 @@ When a scan reads many new or changed files, the frame SHALL add the photos read
 #### Scenario: 5,000 photos copied at once
 - **WHEN** 5,000 photos are copied into the photo folder at once while the display is on
 - **THEN** the first of them are in the index after 30 seconds at the latest, and more follow at least every 10 seconds until all are in
+
+### Requirement: Supported videos
+The library SHALL accept videos in the containers MP4 (also `.m4v`), QuickTime (`.mov`), 3GP and WebM, told by the
+content, not by the file name. A video SHALL be accepted only if the device has a decoder that plays its video track
+at its size and frame rate. A video the device cannot play SHALL be skipped with the reason `unsupported`. A video
+without a video track SHALL be skipped as `corrupt`.
+
+#### Scenario: Phone clip
+- **WHEN** an MP4 file with H.264 video at 1920 × 1080 and 30 frames per second lies in the photo folder
+- **THEN** the library accepts it as a video
+
+#### Scenario: Codec the device cannot play
+- **WHEN** a QuickTime file with HEVC video at 3840 × 2160 lies in the folder of a frame without a decoder for that
+  size
+- **THEN** it is not added to the index and appears in the list of skipped files with the reason "not supported"
+
+#### Scenario: Size off the decoder's alignment
+- **WHEN** an MP4 file with H.264 video at 1066 × 800 lies in the folder of a frame whose H.264 decoder declares
+  sizes in steps of 8 pixels and plays 1072 × 800
+- **THEN** the library accepts it as a video
+
+#### Scenario: Sound only
+- **WHEN** an MP4 file holds only an audio track
+- **THEN** it appears in the list of skipped files with the reason "damaged"
+
+### Requirement: Metadata of videos
+For every video the index SHALL hold the same data as for a photo, and its length. Width and height SHALL be those
+after the rotation stored in the file. The capture date SHALL come from the file's creation time, falling back to the
+file date, and the position from the file's location, if present.
+
+#### Scenario: Portrait clip
+- **WHEN** a video of 1920 × 1080 pixels with a rotation of 90° and a length of 12.5 seconds is imported
+- **THEN** the index holds 1080 × 1920 and a length of 12,500 milliseconds
+
+#### Scenario: Clip with a location
+- **WHEN** a video whose file holds the location 43.3188° N, 11.3308° E is imported
+- **THEN** the index holds this position for the video, and it gets a place name like a photo
+
+### Requirement: Video size limit
+A video file larger than 1 GiB SHALL be skipped with the reason `too_large`; an upload of such a file SHALL be rejected
+with 415 and the error code `video_too_large`, without keeping any part of it. The length of a video SHALL NOT be
+limited.
+
+#### Scenario: Large video in the folder
+- **WHEN** a video file of 1.5 GiB is copied into the photo folder
+- **THEN** it is listed as skipped with the reason `too_large`
+
+#### Scenario: Upload over the limit
+- **WHEN** a video of 1.2 GiB is uploaded
+- **THEN** the API answers 415 with `video_too_large` and the photo folder holds no part of it
+
+### Requirement: Poster of a video
+The rendered sizes of a video SHALL be taken from a frame of the video: the display size from its first frame, the
+thumbnail and the full size from the frame at one second, or at half its length if it is shorter than two seconds.
+They SHALL be JPEG like those of a photo.
+
+#### Scenario: Thumbnail of a clip
+- **WHEN** the admin interface fetches the thumbnail of a video of 10 seconds
+- **THEN** it receives a JPEG of the frame at one second with a longest edge of 400 px
+
+#### Scenario: Display size of a clip
+- **WHEN** the display size of a video is rendered
+- **THEN** it shows the video's first frame with the video's section or the fill mode, at screen resolution
+
+### Requirement: Video of an item through the API
+Every video in the photo list SHALL carry its length and a signed URL of its file. The API SHALL serve that file with
+its media type and with byte ranges, to a client with a token or with the item's image signature. For a photo it SHALL
+answer 404.
+
+#### Scenario: Browser plays a video
+- **WHEN** a browser fetches the video URL from the photo list with a `Range` header
+- **THEN** the API answers 206 with the requested bytes and the video's media type
+
+#### Scenario: Video URL of a photo
+- **WHEN** a client fetches the video of an item that is a photo
+- **THEN** the API answers with 404
+
+### Requirement: Skipped files after an update
+Every skipped file SHALL be remembered with the version of the app that skipped it. After the app has changed its
+version, the frame SHALL check each file skipped as `unsupported` or `crashed` by another version once more at the
+next scan or sync, even if its size and time are unchanged. A file that passes SHALL join the library. A file that
+fails again SHALL keep its entry with the current version. Files skipped as `corrupt` or `too_large` SHALL NOT be
+checked again for an update.
+
+#### Scenario: Clip the new version plays
+- **WHEN** a video was skipped as `unsupported` and the frame is updated to a version that plays it
+- **THEN** the first scan after the update adds it to the library and removes it from the list of skipped files
+
+#### Scenario: Still not supported
+- **WHEN** a file skipped as `unsupported` is checked after an update and the new version cannot decode it either
+- **THEN** it stays on the list of skipped files, and later scans of the same version do not check it again
+
+#### Scenario: Damaged file
+- **WHEN** the frame is updated while a damaged file is on the list of skipped files as `corrupt`
+- **THEN** no scan checks it again until its size or modification time changes
+
+#### Scenario: Entries from before this change
+- **WHEN** the frame is updated from a version that did not remember the version with a skipped file
+- **THEN** the first scan or sync after the update checks each file skipped as `unsupported` or `crashed` once more
+
+#### Scenario: Own version not known
+- **WHEN** the running app cannot tell its own version
+- **THEN** skipped files are checked again only when their size or modification time changes, as before
+
+### Requirement: Rotation of a photo
+It SHALL be possible to set a photo's own rotation through the API: 0, 90, 180 or 270 degrees clockwise, applied on top of the EXIF orientation of a photo or the rotation stored in a video. Any other value SHALL be rejected with 400 naming `rotation`. A photo without one SHALL have 0. The rotation SHALL survive restarts and rescans and SHALL be possible for photos of read-only sources too, without writing to the file or the source.
+
+#### Scenario: Turn a photo on its side
+- **WHEN** a client sets the rotation 90 on a photo of 4000×3000 pixels after EXIF rotation
+- **THEN** the photo carries the rotation 90, its file is unchanged, and the slideshow shows it turned clockwise, at once if it is on screen, otherwise when it appears next
+
+#### Scenario: Invalid rotation
+- **WHEN** a client sets the rotation 45
+- **THEN** the API answers with 400 and names `rotation`, and the photo keeps its previous rotation
+
+#### Scenario: Turn back
+- **WHEN** a client sets the rotation 0 on a photo with the rotation 270
+- **THEN** the photo is shown as its file and EXIF orientation say
+
+#### Scenario: Video of a share
+- **WHEN** a client sets the rotation 180 on a video of a remote source
+- **THEN** the video carries the rotation, and nothing is written to the source
+
+### Requirement: Section when the rotation changes
+When only a photo's rotation changes, its section SHALL turn with the picture: the focus point SHALL stay on the same spot of the picture, and the zoom SHALL stay. When a client sets rotation and section in one change, the section SHALL be taken as given, in the coordinates of the new rotation. A photo without a section SHALL stay without one.
+
+#### Scenario: Turn a photo with a section
+- **WHEN** a photo with the rotation 0 has the section x 0.5, y 0.2, zoom 1.5 and a client sets only the rotation 90
+- **THEN** the photo has the rotation 90 and the section x 0.8, y 0.5, zoom 1.5
+
+#### Scenario: Rotation and section together
+- **WHEN** a client sets the rotation 90 and the section x 0.3, y 0.4, zoom 1 in one change
+- **THEN** the photo has the rotation 90 and the section x 0.3, y 0.4, zoom 1
+
+### Requirement: Rotation in the photo list
+Every entry of the photo list SHALL contain the photo's rotation. Its width, height, section and presentation SHALL describe the photo as the frame shows it, after the rotation. The URLs of thumbnail, display size and full size SHALL change whenever the rotation changes.
+
+#### Scenario: Turned landscape photo
+- **WHEN** a client fetches a photo of 4000×3000 pixels after EXIF rotation that has the rotation 90
+- **THEN** its entry has the rotation 90, width 3000 and height 4000
+
+#### Scenario: Turned upside down, new images
+- **WHEN** a client has cached a photo's thumbnail and full size and the photo's rotation is changed from 0 to 180
+- **THEN** the photo list gives different URLs for both, and fetching them returns the turned images

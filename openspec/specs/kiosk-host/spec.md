@@ -121,7 +121,7 @@ The app SHALL have its own package ID so that it can be installed next to `com.p
 - **THEN** pictureframe and its data remain unchanged
 
 ### Requirement: Decoding in a separate process
-The app SHALL check, render and read the metadata of photos in a separate process. A crash of that process SHALL NOT end the display or the server. The display SHALL only load images that the app rendered itself. While no decoding is needed, for example in safe mode, the separate process SHALL NOT run.
+The app SHALL check, render and read the metadata of photos and videos in a separate process. A crash of that process SHALL NOT end the display or the server. The display SHALL only load images that the app rendered itself, and SHALL play videos only through Android's media framework, never decoding video frames in the app's own processes. While no decoding is needed, for example in safe mode, the separate process SHALL NOT run.
 
 #### Scenario: Decoder crashes on a photo
 - **WHEN** the decoding process crashes while rendering a photo
@@ -134,6 +134,10 @@ The app SHALL check, render and read the metadata of photos in a separate proces
 #### Scenario: Decoder cannot be started
 - **WHEN** the decoding process cannot be started while new files are being checked
 - **THEN** no file is listed as skipped because of it, the files are checked at a later scan or sync, and an upload answers 503 with `decoder_unavailable`
+
+#### Scenario: Media framework fails during playback
+- **WHEN** Android's media service ends while a video is playing
+- **THEN** the display and the server keep running, and the slideshow shows the next item
 
 ### Requirement: Safe mode after repeated crashes
 After three early ends in a row, the app SHALL start in safe mode. An early end is a run of less than 10 minutes that ended by a Java crash or unexplained. In safe mode the server, pairing, settings, display schedule, log and device menu SHALL run; slideshow, scan, sync and every image decoding SHALL rest. The frame SHALL show a static notice with the admin address.
