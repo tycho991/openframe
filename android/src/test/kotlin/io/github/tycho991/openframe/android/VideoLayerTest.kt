@@ -351,6 +351,28 @@ class VideoLayerTest {
         assertEquals("the only item again by a step plays again", "player2.open clip-720p.mp4 volume 0.0", calls.last())
     }
 
+    /** Spec `slideshow-display` › Current part of the photo on screen › Video playing turned (`rotate-photos`). */
+    @Test
+    fun `Turning the playing video applies the new transform without starting over`() {
+        showPhoto(1)
+        playClip(2)
+        assertTrue(screen.values!!.contentEquals(VideoTransform.values(1024, 600, VideoTransform.Window.WHOLE, 1280, 720, turn = 0)))
+        startClip(3, step = 0, posterName = "clip-turned", item = clip.copy(turn = 180))
+        endTransition()
+        assertTrue(
+            "upside down from now on",
+            screen.values!!.contentEquals(VideoTransform.values(1024, 600, VideoTransform.Window.WHOLE, 1280, 720, turn = 180)),
+        )
+        // A quarter: the shown picture is portrait, 720×1280.
+        startClip(4, step = 0, posterName = "clip-quarter", item = clip.copy(turn = 90))
+        endTransition()
+        assertTrue(screen.values!!.contentEquals(VideoTransform.values(1024, 600, VideoTransform.Window.WHOLE, 720, 1280, turn = 90)))
+        assertTrue("the same player goes on, nothing opened again", calls.none { it.contains(".open") })
+        assertEquals(1, players.size)
+        player.listener.completed()
+        assertEquals("ended 4", calls.last())
+    }
+
     @Test
     fun `Sound follows the setting, also during playback`() {
         showPhoto(1)

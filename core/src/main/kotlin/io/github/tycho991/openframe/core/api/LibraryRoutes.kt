@@ -62,12 +62,15 @@ data class PhotoDto(
     val hidden: Boolean,
     val visible: Boolean,
     val quarantined: Boolean,
+    /** As shown, after the own rotation (design decision 3 of `rotate-photos`), like [crop] and [presentation]. */
     val width: Int,
     val height: Int,
     val takenAt: String,
     val fileSize: Long,
     val version: Int,
     val crop: Crop?,
+    /** The item's own rotation, `PhotoEntry.turn`. */
+    val rotation: Int,
     val presentation: PresentationDto,
     val urls: ImageUrlsDto,
     val comment: String?,
@@ -354,8 +357,12 @@ fun Router.libraryRoutes(
         val target = library.cache.target(entry, size)
         // The file name holds image version, size and, for the display size, the key of the window.
         val etag = "\"${target.name.removeSuffix(".jpg")}\""
-        // Immutable only for the URL of what is current: an older display URL would otherwise keep its old part.
-        val current = req.queryParam("v") == entry.version.toString() && req.queryParam("p") == target.key
+        // Immutable only for the URL of what is current: an older display URL would otherwise keep its old part, and an
+        // older URL of a turned photo its old turn (design decision 8 of rotate-photos; a missing `r` counts as 0).
+        val current =
+            req.queryParam("v") == entry.version.toString() &&
+                req.queryParam("p") == target.key &&
+                (req.queryParam("r") ?: "0") == entry.turn.toString()
         val cacheControl =
             if (current) {
                 "private, max-age=31536000, immutable"
@@ -462,16 +469,19 @@ fun Router.libraryRoutes(
 private val BATCH_ACTIONS = setOf("hide", "show", "delete")
 
 /**
- * The change of a `PhotoPatch`: `hidden`, `comment`, `crop` and `quarantined` are all optional, at least one is given,
- * and `null` removes the comment or the section; `quarantined` takes only `false`, to try the photo again. Every field
- * is checked before anything changes, so an invalid one rejects the whole patch.
+ * The change of a `PhotoPatch`: `hidden`, `comment`, `crop`, `rotation` and `quarantined` are all optional, at least one
+ * is given, and `null` removes the comment or the section; `quarantined` takes only `false`, to try the photo again. A
+ * `rotation` without `crop` turns the stored section with the picture; with `crop` the section is taken as given, in the
+ * new rotation's coordinates (design decision 5 of `rotate-photos`). Every field is checked before anything changes, so
+ * an invalid one rejects the whole patch.
  */
 private fun photoPatch(body: JsonObject): (PhotoEntry) -> PhotoEntry {
-    if (body.isEmpty()) throw HttpException.badRequest("hidden, comment, crop or quarantined is required")
+    if (body.isEmpty()) throw HttpException.badRequest("hidden, comment, crop, rotation or quarantined is required")
     val errors = LinkedHashMap<String, String>()
     var hidden: Boolean? = null
     var comment: String? = null
     var crop: Crop? = null
+    var rotation: Int? = null
     for ((key, value) in body) {
         when (key) {
             "hidden" -> {
@@ -503,6 +513,10 @@ private fun photoPatch(body: JsonObject): (PhotoEntry) -> PhotoEntry {
                 crop = cropOf(value, errors)
             }
 
+            "rotation" -> {
+                rotation = rotationOf(value, errors)
+            }
+
             "quarantined" -> {
                 // The message stays this one for any other value, a string or `true` included.
                 if (JsonFields.bool(value, key, errors) != false) errors[key] = "Only false, to try the photo again"
@@ -522,10 +536,24 @@ private fun photoPatch(body: JsonObject): (PhotoEntry) -> PhotoEntry {
         if (retries) next = next.copy(quarantinedVersion = null)
         hidden?.let { next = next.copy(hidden = it) }
         if (setsComment) next = next.copy(comment = comment)
+        rotation?.let { turn ->
+            next = next.copy(turn = turn, crop = if (setsCrop) next.crop else next.crop?.turned(next.turn, turn))
+        }
         if (setsCrop) next = next.copy(crop = crop)
         next
     }
 }
+
+/** The rotation of a patch, 0, 90, 180 or 270 as a JSON integer; `null` with an error in [errors] for anything else. */
+private fun rotationOf(
+    value: JsonElement,
+    errors: MutableMap<String, String>,
+): Int? {
+    val number = (value as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+    return number?.takeIf { it in ROTATIONS } ?: null.also { errors["rotation"] = "0, 90, 180 or 270" }
+}
+
+private val ROTATIONS = setOf(0, 90, 180, 270)
 
 /** `null` for `crop: null` or an invalid section, whose errors go to [errors]. */
 private fun cropOf(

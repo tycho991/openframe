@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { displayPath } from "../lib/albums";
-  import { ApiError, type Crop, type Photo, type Settings } from "../lib/api/client";
+  import { ApiError, type Photo, type Settings } from "../lib/api/client";
+  import type { SectionChange } from "../lib/sectionEdit";
   import { commentLength, commentPatch, coordinates, MAX_COMMENT_LENGTH } from "../lib/comments";
   import { formatFrameTime } from "../lib/frameTime";
   import { errorText } from "../lib/i18n/errors";
@@ -14,6 +15,7 @@
   import Icon from "./Icon.svelte";
   import QuarantinedPlaceholder from "./QuarantinedPlaceholder.svelte";
   import SectionEditor from "./SectionEditor.svelte";
+  import TurnedVideo from "./TurnedVideo.svelte";
 
   interface Props {
     photo: Photo;
@@ -22,7 +24,8 @@
     onclose: () => void;
     ontogglehidden: (photo: Photo) => void;
     ondelete: (photo: Photo) => void;
-    onsavecrop: (photo: Photo, crop: Crop | null) => Promise<void>;
+    /** Saves the section editor's change: the section, with the rotation when it changed. */
+    onsavecrop: (photo: Photo, change: SectionChange) => Promise<void>;
     /** Saves the comment, `null` removes it; an error is thrown back to the field. */
     onsavecomment: (photo: Photo, comment: string | null) => Promise<Photo>;
     /** Tries a quarantined photo again. */
@@ -163,7 +166,24 @@
         style:aspect-ratio="{screen.width} / {screen.height}"
         style:max-width="calc(70dvh * {screen.width} / {screen.height})"
       >
-        {#if videoUrl}
+        {#if videoUrl && photo.rotation !== 0}
+          <!-- Turned by its own rotation: turned by CSS, with upright controls of its own (rotate-photos, decision 11). -->
+          <div
+            class="shown"
+            style:left="{((1 - area.width) / 2) * 100}%"
+            style:top="{((1 - area.height) / 2) * 100}%"
+            style:width="{area.width * 100}%"
+            style:height="{area.height * 100}%"
+          >
+            <TurnedVideo
+              src={videoUrl}
+              poster={photo.urls.display}
+              label={photo.path}
+              rotation={photo.rotation}
+              presentation={photo.presentation}
+            />
+          </div>
+        {:else if videoUrl}
           <!-- Placed like the display image, which is its poster: the controls stay inside the visible box, and the
                object position shows the frame's part. -->
           <video
@@ -193,7 +213,7 @@
           />
         {/if}
       </div>
-    {:else if videoUrl}
+    {:else if videoUrl && photo.rotation === 0}
       <video
         class="plain"
         src={videoUrl}
@@ -310,8 +330,8 @@
     fillMode={settings.fillMode}
     returnFocus={chooseButton}
     oncancel={() => (editing = false)}
-    onsave={async (crop) => {
-      await onsavecrop(photo, crop);
+    onsave={async (change) => {
+      await onsavecrop(photo, change);
       editing = false;
     }}
   />

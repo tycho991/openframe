@@ -46,9 +46,17 @@ class SlideshowControllerTest {
         val demanded = mutableListOf<String>()
         val priorities = mutableListOf<Pair<String, RenderPriority>>()
 
-        /** Variant and section each finished file was rendered for; without an entry, for the current ones. */
+        /** Variant and part (section and own rotation) each finished file was rendered for; without an entry, for the current ones. */
         private val renderedVariant = mutableMapOf<String, String>()
-        private val renderedCrop = mutableMapOf<String, Crop?>()
+        private val renderedPart = mutableMapOf<String, Part>()
+
+        /** What a display size shows of an item besides the presentation: its section and its own rotation. */
+        private data class Part(
+            val crop: Crop?,
+            val turn: Int,
+        )
+
+        private fun partOf(entry: PhotoEntry) = Part(entry.crop, entry.turn)
 
         /** Part of the file names, so a new presentation gives new files. The finished ones keep the old one. */
         var variant = ""
@@ -60,22 +68,25 @@ class SlideshowControllerTest {
         /** [ready] throws, so that handling a step fails. */
         var failing = false
 
-        /** The files of [photos] are rendered for their sections as they are now. */
-        fun renderedFor(photos: List<PhotoEntry>) = photos.forEach { renderedCrop[it.id] = it.crop }
+        /** The files of [photos] are rendered for their sections and rotations as they are now. */
+        fun renderedFor(photos: List<PhotoEntry>) = photos.forEach { renderedPart[it.id] = partOf(it) }
 
         private fun file(
             entry: PhotoEntry,
             variant: String,
-            crop: Crop?,
-        ) = File(entry.path + variant + (crop?.let { "-${it.x}-${it.y}-${it.zoom}" } ?: ""))
+            part: Part,
+        ) = File(
+            entry.path + variant + (part.crop?.let { "-${it.x}-${it.y}-${it.zoom}" } ?: "") +
+                (if (part.turn != 0) "-r${part.turn}" else ""),
+        )
 
         private fun shownVariant(entry: PhotoEntry) = renderedVariant[entry.id] ?: variant
 
-        private fun shownCrop(entry: PhotoEntry) = if (entry.id in renderedCrop) renderedCrop[entry.id] else entry.crop
+        private fun shownPart(entry: PhotoEntry) = renderedPart[entry.id] ?: partOf(entry)
 
         override fun ready(entry: PhotoEntry): File? {
             check(!failing) { "failing" }
-            return if (entry.id in readyIds) file(entry, shownVariant(entry), shownCrop(entry)) else null
+            return if (entry.id in readyIds) file(entry, shownVariant(entry), shownPart(entry)) else null
         }
 
         /** Videos whose original is not on the frame. */
@@ -85,8 +96,8 @@ class SlideshowControllerTest {
             if (entry.isVideo && entry.id !in missingOriginals) File(entry.path + ".original") else null
 
         override fun current(entry: PhotoEntry): File? =
-            if (entry.id in readyIds && shownVariant(entry) == variant && shownCrop(entry) == entry.crop) {
-                file(entry, variant, entry.crop)
+            if (entry.id in readyIds && shownVariant(entry) == variant && shownPart(entry) == partOf(entry)) {
+                file(entry, variant, partOf(entry))
             } else {
                 null
             }
@@ -102,7 +113,7 @@ class SlideshowControllerTest {
             return pending.getOrPut(entry.id) { CompletableDeferred() }.await().also {
                 readyIds += entry.id
                 renderedVariant[entry.id] = variant
-                renderedCrop[entry.id] = entry.crop
+                renderedPart[entry.id] = partOf(entry)
                 pending.remove(entry.id)
             }
         }
@@ -777,6 +788,33 @@ class SlideshowControllerTest {
             val after = s.controller.state.value as SlideState.Showing
             assertEquals(File("p01-head.jpg"), after.file, "the new section once it is rendered")
             assertEquals(head, after.photo.crop)
+            assertEquals(0, after.step)
+            advanceTimeBy(19_999)
+            runCurrent()
+            assertEquals(photos[0].id, s.shown()?.id, "the interval that was running goes on")
+            advanceTimeBy(2)
+            runCurrent()
+            assertEquals(photos[1], s.shown(), "after 30 seconds from the start, not from the switch")
+        }
+
+    /** Spec `slideshow-display` › Current part of the photo on screen › Photo on screen turned (`rotate-photos`). */
+    @Test
+    fun `A photo on screen switches to its turned part without starting the interval over`() =
+        runTest {
+            val s = Setup(this, photos)
+            val before = s.file()
+            advanceTimeBy(10_000)
+            s.change(photos[0].copy(turn = 90))
+            runCurrent()
+            assertEquals(before, s.file(), "the older part until the turned one is rendered")
+            assertEquals(listOf(photos[0].id to RenderPriority.NEXT), s.images.priorities)
+            s.images.pending
+                .getValue(photos[0].id)
+                .complete(File("p01-r90.jpg"))
+            runCurrent()
+            val after = s.controller.state.value as SlideState.Showing
+            assertEquals(File("p01-r90.jpg"), after.file, "the turned part once it is rendered")
+            assertEquals(90, after.photo.turn)
             assertEquals(0, after.step)
             advanceTimeBy(19_999)
             runCurrent()

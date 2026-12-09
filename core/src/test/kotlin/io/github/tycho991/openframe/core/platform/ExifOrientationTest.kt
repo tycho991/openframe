@@ -53,6 +53,30 @@ class ExifOrientationTest {
         }
     }
 
+    /** Design decision 7 of `rotate-photos`: an own rotation is rendered as a composed orientation. */
+    @Test
+    fun `A turn composes with every orientation`() {
+        val clockwise = { (x, y): Pair<Double, Double> -> 1 - y to x }
+        // An asymmetric point, so that a mirror or a wrong direction cannot go unnoticed.
+        val point = 0.1 to 0.3
+        for (orientation in 1..8) {
+            for (turn in listOf(0, 90, 180, 270)) {
+                var expected = forward(orientation, point.first, point.second)
+                repeat(turn / 90) { expected = clockwise(expected) }
+                val composed = ExifOrientation.turned(orientation, turn)
+                val actual = forward(composed, point.first, point.second)
+                assertEquals(expected.first, actual.first, 1e-12, "x, orientation $orientation, turn $turn")
+                assertEquals(expected.second, actual.second, 1e-12, "y, orientation $orientation, turn $turn")
+                // The region of the turned picture maps back to the stored image like any other orientation.
+                val stored = Region(0.1, 0.2, 0.3, 0.5)
+                assertRegion(stored, ExifOrientation.toStored(composed, shown(composed, stored)), "orientation $orientation, turn $turn")
+            }
+        }
+        assertEquals(listOf(1, 6, 3, 8), listOf(0, 90, 180, 270).map(ExifOrientation::ofTurn))
+        assertEquals(6, ExifOrientation.turned(0, 90), "an unknown orientation counts as 1")
+        assertEquals(ExifOrientation.turned(6, 90), ExifOrientation.turned(6, -270))
+    }
+
     @Test
     fun `Orientation 6 by hand`() {
         // A camera held upright stores the image lying on its left side. The top left quarter of the upright photo

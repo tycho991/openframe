@@ -228,7 +228,7 @@ class TrashApiTest {
 
     /** › Restore from the trash › Restore a hidden photo with a comment. */
     @Test
-    fun `A hidden photo with a comment and a section comes back with its ID and state and never shows meanwhile`() {
+    fun `A hidden photo with a comment, a section and a rotation comes back with its ID and state and never shows meanwhile`() {
         put("a.jpg")
         put("holiday/beach.jpg")
         frame.scan()
@@ -237,7 +237,7 @@ class TrashApiTest {
             frame.send(
                 "PATCH",
                 "/api/v1/photos/$photoId",
-                """{"hidden":true,"comment":"Sunset","crop":{"x":0.4,"y":0.5,"zoom":1.5}}""",
+                """{"hidden":true,"comment":"Sunset","crop":{"x":0.4,"y":0.5,"zoom":1.5},"rotation":90}""",
             )
         assertEquals(200, patched.statusCode(), patched.body())
         val before = entry("holiday/beach.jpg")!!
@@ -254,6 +254,7 @@ class TrashApiTest {
             assertTrue(back.hidden)
             assertEquals("Sunset", back.comment)
             assertEquals(Crop(0.4, 0.5, 1.5), back.crop)
+            assertEquals(90, back.turn)
             assertTrue(File(frame.photos, "holiday/beach.jpg").isFile)
             assertTrue(trash().items.isEmpty())
             // The restored photo's thumbnail renders: the tombstone of the old version does not drop the job.

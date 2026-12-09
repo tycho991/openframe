@@ -23,6 +23,7 @@ describe("Quarantined photos", () => {
     fileSize: 1_000_000,
     version: 1,
     crop: null,
+    rotation: 0,
     presentation: { x: 0, y: 0, width: 1, height: 1, zoom: 1 },
     urls: { thumb: "/api/v1/photos/local-1/image?size=thumb", display: "/d", full: "/f", video: null },
     comment: null,

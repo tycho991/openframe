@@ -6,9 +6,13 @@ import {
   enlargedPercent,
   enlargement,
   presentationOf,
+  rotationStep,
   screenFor,
   sharpZoom,
   shownArea,
+  turnCrop,
+  turnedSize,
+  turnWindow,
   zoomRange,
   zoomStep,
 } from "./presentation";
@@ -95,5 +99,55 @@ describe("Presentation, the client copy of the core's", () => {
       width: 1,
       height: 1,
     });
+  });
+});
+
+describe("Turning with the picture (openspec change rotate-photos, decision 5)", () => {
+  it("turns the section like the core, case by case", () => {
+    expect(table.turnCases.length).toBeGreaterThanOrEqual(5);
+    for (const c of table.turnCases) {
+      const turned = turnCrop(c.crop, c.from, c.to);
+      expect(turned.x, `x in ${c.scenario}`).toBeCloseTo(c.expected.x, 9);
+      expect(turned.y, `y in ${c.scenario}`).toBeCloseTo(c.expected.y, 9);
+      expect(turned.zoom, `zoom in ${c.scenario}`).toBe(c.expected.zoom);
+    }
+  });
+
+  it("gives the start back after four single steps", () => {
+    const start: Crop = { x: 0.37, y: 0.81, zoom: 2 };
+    let crop = start;
+    for (let step = 0; step < 4; step++) crop = turnCrop(crop, step * 90, step * 90 + 90);
+    expect(crop.x).toBeCloseTo(start.x, 12);
+    expect(crop.y).toBeCloseTo(start.y, 12);
+  });
+
+  it("steps the rotation both ways and swaps the axes for a quarter", () => {
+    expect(rotationStep(0, true)).toBe(90);
+    expect(rotationStep(270, true)).toBe(0);
+    expect(rotationStep(0, false)).toBe(270);
+    expect(turnedSize({ width: 4000, height: 3000 }, 0, 90)).toEqual({ width: 3000, height: 4000 });
+    expect(turnedSize({ width: 4000, height: 3000 }, 90, 270)).toEqual({ width: 4000, height: 3000 });
+    expect(turnedSize({ width: 4000, height: 3000 }, 270, 0)).toEqual({ width: 3000, height: 4000 });
+  });
+
+  it("turns a window as the same pixels", () => {
+    // The top half of a picture, turned a quarter clockwise, is its right half.
+    expect(turnWindow({ x: 0, y: 0, width: 1, height: 0.5 }, 0, 90)).toEqual({
+      x: 0.5,
+      y: 0,
+      width: 0.5,
+      height: 1,
+    });
+    // An asymmetric window turned back and forth stays.
+    const window = { x: 0.1, y: 0.2, width: 0.3, height: 0.5 };
+    const back = turnWindow(turnWindow(window, 0, 270), 270, 0);
+    expect(back.x).toBeCloseTo(window.x, 12);
+    expect(back.y).toBeCloseTo(window.y, 12);
+    expect(back.width).toBeCloseTo(window.width, 12);
+    expect(back.height).toBeCloseTo(window.height, 12);
+    // Upside down: the top left corner goes to the bottom right.
+    const upside = turnWindow({ x: 0, y: 0, width: 0.25, height: 0.5 }, 90, 270);
+    expect(upside.x).toBeCloseTo(0.75, 12);
+    expect(upside.y).toBeCloseTo(0.5, 12);
   });
 });

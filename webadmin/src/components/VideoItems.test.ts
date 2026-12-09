@@ -25,6 +25,7 @@ describe("Videos in the interface", () => {
     fileSize: 20_000_000,
     version: 1,
     crop: null,
+    rotation: 0,
     presentation: { x: 0.05, y: 0, width: 0.9, height: 1, zoom: 1 },
     urls: { thumb: "/t", display: "/d", full: "/f", video: "/v" },
     comment: null,
@@ -116,6 +117,40 @@ describe("Videos in the interface", () => {
     expect(video).toContain("object-position: 50% 50%");
     expect(video).toContain("width: 100%");
     expect(body).toMatch(/class="frame[^"]*"[^>]*aspect-ratio: 1920 \/ 1200/);
+  });
+
+  /** Spec web-admin, "Turned video in the detail view" › Open a turned clip (openspec change rotate-photos, decision 11). */
+  it("A turned video plays turned with its own upright controls", () => {
+    i18n.lang = "en";
+    session.info = { screen: { width: 1920, height: 1200 } } as Info;
+    const settings = { orientation: "landscape", fillMode: "fill" } as Settings;
+    // 1920×1080 turned a quarter: 1080×1920 as shown; `fill` shows its whole width and the middle 0.3164 of its height.
+    const turned: Photo = {
+      ...clip,
+      width: 1080,
+      height: 1920,
+      rotation: 90,
+      presentation: { x: 0, y: 0.341797, width: 1, height: 0.316406, zoom: 1 },
+    };
+    const { body } = render(PhotoDetail, { props: { ...detailProps, settings, photo: turned } });
+    const video = body.match(/<video[^>]*>/)?.[0] ?? "";
+    expect(video).toContain('src="/v"');
+    expect(video).toContain("transform: rotate(90deg)");
+    expect(video).toContain('data-rotation="90"');
+    expect(video).not.toMatch(/\bcontrols\b/);
+    expect(video).not.toMatch(/\bposter=/);
+    // The part turned back into the unturned video: the middle of its width, its whole height.
+    expect(video).toContain("object-position: 50% 50%");
+    expect(body).toMatch(/<img class="poster[^"]*" src="\/d"/);
+    expect(body).toMatch(/<button[^>]*aria-label="Play"/);
+    expect(body).toMatch(/<button[^>]*aria-label="Sound on"/);
+  });
+
+  it("a turned video without the frame's screen shows its turned display image", () => {
+    i18n.lang = "en";
+    const { body } = render(PhotoDetail, { props: { ...detailProps, photo: { ...clip, rotation: 180 } } });
+    expect(body).not.toContain("<video");
+    expect(body).toContain('src="/d"');
   });
 
   it("a photo keeps its image and has no length", () => {

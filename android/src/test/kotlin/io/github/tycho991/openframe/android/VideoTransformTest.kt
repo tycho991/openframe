@@ -2,6 +2,7 @@ package io.github.tycho991.openframe.android
 
 import android.graphics.Matrix
 import io.github.tycho991.openframe.core.library.Crop
+import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.PixelSize
 import io.github.tycho991.openframe.core.library.Presentation
 import io.github.tycho991.openframe.core.settings.FillMode
@@ -122,6 +123,30 @@ class VideoTransformTest {
         val upsideDown = Matrix().apply { setValues(VideoTransform.values(1024, 600, window, 1920, 1080, turn = 180)) }
         assertAt(1024f, 588f, upsideDown.at(0.0, 0.0))
         assertAt(0f, 12f, upsideDown.at(1.0, 1.0))
+    }
+
+    /** Design decision 9 of `rotate-photos`: the own rotation adds to the turn the platform leaves to the matrix. */
+    @Test
+    fun `An own rotation adds to the platform's turn`() {
+        val window = VideoTransform.Window.WHOLE
+        val landscape = PhotoEntry("c", "local", "c.mp4", 1920, 1080, 0, 1, 1, 1)
+        for (own in listOf(0, 90, 180, 270)) {
+            val clip = landscape.copy(turn = own)
+            for (platform in listOf(0, 90)) {
+                val expected = VideoTransform.values(1024, 600, window, clip.shownWidth, clip.shownHeight, (platform + own) % 360)
+                assertArrayEquals("own $own, platform $platform", expected, VideoTransform.valuesFor(1024, 600, window, clip, platform), 0f)
+            }
+        }
+        // A landscape clip the platform shows upright, turned a quarter by the user: portrait in fit, 337.5 wide, and the
+        // frame's top left corner at the top right.
+        val quarter = Matrix().apply { setValues(VideoTransform.valuesFor(1024, 600, window, landscape.copy(turn = 90), 0)) }
+        assertAt(680.75f, 0f, quarter.at(0.0, 0.0))
+        assertAt(343.25f, 600f, quarter.at(1.0, 1.0))
+        // A portrait clip (stored turned) the platform does not turn, turned a quarter by the user: 180° in all, landscape.
+        val portrait = landscape.copy(width = 1080, height = 1920, rotation = 90, turn = 90)
+        val both = Matrix().apply { setValues(VideoTransform.valuesFor(1024, 600, window, portrait, 90)) }
+        assertAt(1024f, 588f, both.at(0.0, 0.0))
+        assertAt(0f, 12f, both.at(1.0, 1.0))
     }
 
     /** `SurfaceTexture.getTransformMatrix` without a rotation: the vertical flip every texture has. */

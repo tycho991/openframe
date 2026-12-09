@@ -110,7 +110,8 @@ internal class RemoteMediaEngine(
         region: Region,
         quality: Int,
         frame: PosterFrame,
-    ) = call { DecoderProtocol.render(it, source, target, width, height, region, quality, frame) }
+        turn: Int,
+    ) = call { DecoderProtocol.render(it, source, target, width, height, region, quality, frame, turn) }
 
     /** Debug builds only: the decoder crashes at its next render (`DEBUG_DECODE_CRASH`). Binds if needed. */
     fun crashNextRender() {

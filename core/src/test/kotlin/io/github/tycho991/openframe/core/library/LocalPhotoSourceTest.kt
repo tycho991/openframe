@@ -426,6 +426,44 @@ class LocalPhotoSourceTest {
         assertNull(photo().crop, "Another aspect ratio drops the section")
     }
 
+    /** Spec `photo-library` › Section when the file changes; design decision 6 of `rotate-photos`. */
+    @Test
+    fun `A replaced file keeps section and turn at the same aspect ratio and drops both when the axes swap`() {
+        val file = Fixtures.copy("landscape.jpg", File(photos, "a.jpg"))
+        val other = Fixtures.copy("landscape.jpg", File(photos, "b.jpg"))
+        scan()
+        val id = PhotoEntry.idFor("local", "a.jpg")
+        val plainId = PhotoEntry.idFor("local", "b.jpg")
+        val crop = Crop(0.3, 0.4, 1.5)
+        index.edit {
+            it.put(it.get(id)!!.copy(crop = crop, turn = 90))
+            it.put(it.get(plainId)!!.copy(turn = 180))
+        }
+        val photo = { key: String ->
+            index.library.value.photos
+                .getValue(key)
+        }
+
+        // Scenario "Edited photo of the same size": section and rotation stay, also a rotation without a section.
+        Fixtures.copy("landscape.jpg", file)
+        file.setLastModified(photo(id).modifiedMs + 5000)
+        Fixtures.copy("landscape.jpg", other)
+        other.setLastModified(photo(plainId).modifiedMs + 5000)
+        scan()
+        assertEquals(2, photo(id).version)
+        assertEquals(crop, photo(id).crop)
+        assertEquals(90, photo(id).turn)
+        assertEquals(180, photo(plainId).turn)
+
+        // Scenario "Photo turned elsewhere": 400×300 becomes 300×400, so both go.
+        Fixtures.copy("rotated6.jpg", file)
+        file.setLastModified(photo(id).modifiedMs + 5000)
+        scan()
+        assertEquals(3, photo(id).version)
+        assertNull(photo(id).crop)
+        assertEquals(0, photo(id).turn)
+    }
+
     @Test
     fun `Aspect ratio within one percent keeps the section`() {
         val previous = PhotoEntry("p", "local", "p.jpg", 4000, 3000, 0, 1, 1, 1, crop = Crop(0.5, 0.5, 2.0))

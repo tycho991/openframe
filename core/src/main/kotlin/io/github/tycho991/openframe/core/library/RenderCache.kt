@@ -74,8 +74,9 @@ object RenderSizes {
 }
 
 /**
- * What one size of a photo is rendered as: [size] in pixels, the [region] of the EXIF-rotated photo
- * it shows, and the file [name], which changes with every change of size, region or image version.
+ * What one size of a photo is rendered as: [size] in pixels, the [region] of the photo as shown (EXIF-rotated and turned
+ * by its own rotation [turn]) it shows, and the file [name], which changes with every change of size, region, turn or
+ * image version.
  */
 class RenderTarget(
     val size: PixelSize,
@@ -85,6 +86,8 @@ class RenderTarget(
     val key: String? = null,
     /** The frame of a video it shows (design decision 3 of `video-support`); ignored for a photo. */
     val frame: PosterFrame = PosterFrame.FIRST,
+    /** The item's own rotation the rendering is turned by (`PhotoEntry.turn`). */
+    val turn: Int = 0,
 )
 
 /**
@@ -311,11 +314,16 @@ class RenderCache(
     }
 
     /** What the frame shows of [entry] with the current screen and fill mode. */
-    fun presentation(entry: PhotoEntry): Presentation = Presentation.of(entry.width, entry.height, screen(), entry.crop, fillMode())
+    fun presentation(entry: PhotoEntry): Presentation =
+        Presentation.of(entry.shownWidth, entry.shownHeight, screen(), entry.crop, fillMode())
 
     /**
      * Thumbnail and full size are uncropped and named `id-v{version}-{w}x{h}.jpg`. The display size is the window of
-     * [presentation], named `id-v{version}-p{key}.jpg`, so a new section, fill mode or format gives a new file.
+     * [presentation], named `id-v{version}-p{key}.jpg`, so a new section, fill mode or format gives a new file. A turned
+     * item (`PhotoEntry.turn`) gets `-r{turn}` before `.jpg`, so a turn by 180°, which keeps size and window, gives a new
+     * file too, and the prefixes that tell the sizes apart stay ([peekAnyDisplay]). Items without a turn keep their
+     * names, and the output for them did not change, so the turn did not raise [FORMAT] (design decision 8 of
+     * `rotate-photos`).
      *
      * The renderings live in the folder [FOLDER], which carries the format [FORMAT]. Raise [FORMAT] with every change
      * to `MediaEngine.render`, to the presentation or to the JPEG quality: an update then starts with an empty folder,
@@ -326,18 +334,25 @@ class RenderCache(
         size: RenderSize,
     ): RenderTarget {
         val prefix = "${entry.id}-v${entry.version}-"
+        val suffix = if (entry.turn != 0) "-r${entry.turn}.jpg" else ".jpg"
         return when (size) {
             RenderSize.THUMB, RenderSize.FULL -> {
                 val pixels =
                     if (size ==
                         RenderSize.THUMB
                     ) {
-                        RenderSizes.thumb(entry.width, entry.height)
+                        RenderSizes.thumb(entry.shownWidth, entry.shownHeight)
                     } else {
-                        RenderSizes.full(entry.width, entry.height)
+                        RenderSizes.full(entry.shownWidth, entry.shownHeight)
                     }
                 // A video's thumbnail and full size show a frame after the start, as many clips start black.
-                RenderTarget(pixels, Region.FULL, "$prefix${pixels.width}x${pixels.height}.jpg", frame = PosterFrame.PREVIEW)
+                RenderTarget(
+                    pixels,
+                    Region.FULL,
+                    "$prefix${pixels.width}x${pixels.height}$suffix",
+                    frame = PosterFrame.PREVIEW,
+                    turn = entry.turn,
+                )
             }
 
             RenderSize.DISPLAY -> {
@@ -345,10 +360,11 @@ class RenderCache(
                 RenderTarget(
                     p.output,
                     Region(p.x, p.y, p.width, p.height),
-                    "$prefix$DISPLAY_MARK${p.key}.jpg",
+                    "$prefix$DISPLAY_MARK${p.key}$suffix",
                     displayKey(p),
                     // The frame the playing video starts with, so the handover from the poster has no jump.
                     PosterFrame.FIRST,
+                    entry.turn,
                 )
             }
         }
@@ -999,7 +1015,15 @@ class RenderCache(
     ): File {
         val target = File(dir, job.key)
         val tmp = File(dir, ".${job.key}.tmp")
-        engine.render(original, tmp, job.target.size.width, job.target.size.height, job.target.region, frame = job.target.frame)
+        engine.render(
+            original,
+            tmp,
+            job.target.size.width,
+            job.target.size.height,
+            job.target.region,
+            frame = job.target.frame,
+            turn = job.target.turn,
+        )
         val obsolete = ArrayList<File>()
         val outcome =
             synchronized(lock) {

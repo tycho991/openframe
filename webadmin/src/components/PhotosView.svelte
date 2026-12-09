@@ -13,7 +13,6 @@
   import type {
     Album,
     AlbumList,
-    Crop,
     Photo,
     PhotoQuery,
     PhotoSort,
@@ -23,6 +22,7 @@
     TrashEntry,
   } from "../lib/api/client";
   import { t, tn } from "../lib/i18n/i18n.svelte";
+  import type { SectionChange } from "../lib/sectionEdit";
   import { errorText } from "../lib/i18n/errors";
   import { OpenAlbums } from "../lib/openAlbums";
   import { PhotoPages, PhotoRequestQueue } from "../lib/photos";
@@ -525,9 +525,12 @@
     await guard(async () => replace(await api.setPhotoHidden(photo.id, !photo.hidden)));
   }
 
-  /** Saves a section, or with `null` removes it. Errors are thrown to the editor, which stays open. */
-  async function saveCrop(photo: Photo, crop: Crop | null) {
-    replace(await api.patchPhoto(photo.id, { crop }));
+  /**
+   * Saves a section, or with `null` removes it, and the rotation when it changed. Errors are thrown to the editor, which
+   * stays open.
+   */
+  async function saveCrop(photo: Photo, change: SectionChange) {
+    replace(await api.patchPhoto(photo.id, change));
   }
 
   /** Saves the comment, or with `null` removes it. Errors are thrown to the field, which keeps the text. */

@@ -329,12 +329,11 @@ class VideoLayer(
         val p = presentation(r.photo)
         r.turn = turnOf(r)
         screen.transform(
-            VideoTransform.values(
+            VideoTransform.valuesFor(
                 screen.width,
                 screen.height,
                 p?.let { VideoTransform.Window(it.x, it.y, it.width, it.height) } ?: VideoTransform.Window.WHOLE,
-                r.photo.width,
-                r.photo.height,
+                r.photo,
                 r.turn,
             ),
         )
@@ -499,6 +498,20 @@ internal object VideoTransform {
             1f,
         )
     }
+
+    /**
+     * The values for [photo] with its own rotation (design decision 9 of `rotate-photos`): [window] is in the picture as
+     * shown, after the own rotation, and the own rotation adds to [platformTurn], the turn of [turn] the texture still
+     * needs. The texture holds either the stored frames or upright ones, and the shown picture is the upright one turned
+     * by the own rotation, so the two add up.
+     */
+    fun valuesFor(
+        viewWidth: Int,
+        viewHeight: Int,
+        window: Window,
+        photo: PhotoEntry,
+        platformTurn: Int,
+    ): FloatArray = values(viewWidth, viewHeight, window, photo.shownWidth, photo.shownHeight, (platformTurn + photo.turn) % 360)
 
     /**
      * The turn the matrix has to add for a video with the stored [rotation]: none if the platform turns the frames.

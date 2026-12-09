@@ -5,6 +5,7 @@ import io.github.tycho991.openframe.core.library.Crop
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.RenderCache
 import io.github.tycho991.openframe.core.platform.Clock
+import io.github.tycho991.openframe.core.platform.MediaType
 import io.github.tycho991.openframe.core.testing.Fixtures
 import io.github.tycho991.openframe.core.testing.TestClock
 import io.github.tycho991.openframe.core.testing.TestFrame
@@ -374,7 +375,6 @@ class LibraryApiTest {
             """{"hidden":"yes"}""" to "hidden",
             """{"hidden":"true"}""" to "hidden",
             """{"quarantined":"false"}""" to "quarantined",
-            """{"rotation":90}""" to "rotation",
         )) {
             val r = patch(id("a.jpg"), body)
             assertEquals(400, r.statusCode(), body)
@@ -440,6 +440,148 @@ class LibraryApiTest {
         val old = frame.http.requestBytes("GET", before.urls.display)
         assertEquals(second.header("etag"), old.header("etag"))
         assertFalse(old.header("cache-control")!!.contains("immutable"))
+    }
+
+    /** Spec `photo-library` › Rotation of a photo › Turn a photo on its side and › Turn back. */
+    @Test
+    fun `Rotation 90 is stored, the file is untouched`() {
+        val file = put("a.jpg")
+        frame.scan()
+        val bytes = file.readBytes()
+        val modified = file.lastModified()
+        val res = patch(id("a.jpg"), """{"rotation":90}""")
+        assertEquals(200, res.statusCode(), res.body())
+        val dto = photoOf(res)
+        assertEquals(90, dto.rotation)
+        assertEquals(
+            90,
+            frame.core.library.index.library.value.photos
+                .getValue(id("a.jpg"))
+                .turn,
+        )
+        assertTrue(bytes.contentEquals(file.readBytes()), "the file is unchanged")
+        assertEquals(modified, file.lastModified())
+        frame.scan()
+        assertEquals(90, page().items.single().rotation, "a rescan keeps it")
+        assertEquals(0, photoOf(patch(id("a.jpg"), """{"rotation":0}""")).rotation)
+    }
+
+    /** Spec `photo-library` › Rotation of a photo › Invalid rotation. */
+    @Test
+    fun `Rotation 45, a string and 90 point 5 are rejected with the field rotation`() {
+        put("a.jpg")
+        frame.scan()
+        patch(id("a.jpg"), """{"rotation":270}""")
+        for (body in listOf(
+            """{"rotation":45}""",
+            """{"rotation":"90"}""",
+            """{"rotation":90.5}""",
+            """{"rotation":360}""",
+            """{"rotation":-90}""",
+            """{"rotation":null}""",
+            """{"hidden":true,"rotation":45}""",
+        )) {
+            val r = patch(id("a.jpg"), body)
+            assertEquals(400, r.statusCode(), body)
+            assertEquals(setOf("rotation"), errorFields(r), body)
+        }
+        val photo = page().items.single()
+        assertEquals(270, photo.rotation, "the previous rotation stays")
+        assertFalse(photo.hidden, "and the whole patch is rejected")
+    }
+
+    /** Spec `photo-library` › Rotation of a photo › Video of a share. */
+    @Test
+    fun `Rotation of a remote video writes nothing to the source`() {
+        val id = putRemote("clips/r.mp4", video = true)
+        val res = patch(id, """{"rotation":180}""")
+        assertEquals(200, res.statusCode(), res.body())
+        assertEquals(180, photoOf(res).rotation)
+        assertEquals(
+            "e1",
+            frame.core.library.index.library.value.photos
+                .getValue(id)
+                .etag,
+            "the source's file is the same",
+        )
+    }
+
+    /** Spec `photo-library` › Section when the rotation changes, both scenarios; design decision 5 of `rotate-photos`. */
+    @Test
+    fun `Rotation alone turns the section, with a section it takes it as given`() {
+        put("a.jpg")
+        put("b.jpg")
+        frame.scan()
+        patch(id("a.jpg"), """{"crop":{"x":0.5,"y":0.2,"zoom":1.5}}""")
+        val turned = photoOf(patch(id("a.jpg"), """{"rotation":90}"""))
+        assertEquals(90, turned.rotation)
+        assertEquals(0.8, turned.crop!!.x, 1e-9)
+        assertEquals(0.5, turned.crop.y, 1e-9)
+        assertEquals(1.5, turned.crop.zoom, 0.0)
+
+        val given = photoOf(patch(id("a.jpg"), """{"rotation":180,"crop":{"x":0.3,"y":0.4,"zoom":1}}"""))
+        assertEquals(180, given.rotation)
+        assertEquals(Crop(0.3, 0.4, 1.0), given.crop)
+
+        // Order in the body does not matter, and a photo without a section stays without one.
+        assertEquals(Crop(0.3, 0.4, 1.0), photoOf(patch(id("a.jpg"), """{"crop":{"x":0.3,"y":0.4,"zoom":1},"rotation":0}""")).crop)
+        assertNull(photoOf(patch(id("b.jpg"), """{"rotation":270}""")).crop)
+        assertNull(photoOf(patch(id("a.jpg"), """{"rotation":90,"crop":null}""")).crop)
+    }
+
+    /** Spec `photo-library` › Rotation in the photo list, both scenarios; design decisions 3 and 8 of `rotate-photos`. */
+    @Test
+    fun `A turned photo lists its rotation, the shown dimensions and new image URLs`() {
+        put("a.jpg")
+        frame.scan()
+        val before = page().items.single()
+        assertEquals(0, before.rotation)
+        assertEquals(400 to 300, before.width to before.height)
+        assertFalse(before.urls.thumb.contains("&r="), "an unturned photo keeps its URLs")
+        val oldThumb = frame.http.requestBytes("GET", before.urls.thumb)
+        val oldFull = frame.http.requestBytes("GET", before.urls.full)
+
+        patch(id("a.jpg"), """{"rotation":90}""")
+        val quarter = page().items.single()
+        assertEquals(300 to 400, quarter.width to quarter.height)
+        // 300×400 on 1024×600 in `auto`: the window is of the turned picture.
+        assertTrue(quarter.presentation.width >= quarter.presentation.height)
+
+        patch(id("a.jpg"), """{"rotation":180}""")
+        val after = page().items.single()
+        assertEquals(400 to 300, after.width to after.height)
+        for ((old, new) in listOf(
+            before.urls.thumb to after.urls.thumb,
+            before.urls.full to after.urls.full,
+            before.urls.display to after.urls.display,
+        )) {
+            assertNotEquals(old, new)
+            assertTrue(new.contains("&r=180"), new)
+        }
+        val thumb = frame.http.requestBytes("GET", after.urls.thumb)
+        assertTrue(thumb.header("cache-control")!!.contains("immutable"))
+        assertNotEquals(oldThumb.header("etag"), thumb.header("etag"))
+        val full = frame.http.requestBytes("GET", after.urls.full)
+        assertEquals(400 to 300, ImageIO.read(full.bytes().inputStream()).let { it.width to it.height })
+        assertNotEquals(oldFull.header("etag"), full.header("etag"))
+        assertEquals(180, frame.engine.turns.last())
+    }
+
+    /** Design decision 8 of `rotate-photos`: an old URL or one without `r` (Home Assistant) revalidates to the turned image. */
+    @Test
+    fun `The image of a turned photo is immutable only with its r, and an old URL revalidates to the turned image`() {
+        put("a.jpg")
+        frame.scan()
+        patch(id("a.jpg"), """{"rotation":90}""")
+        val photo = page().items.single()
+        val current = frame.http.requestBytes("GET", photo.urls.thumb)
+        assertTrue(current.header("cache-control")!!.contains("immutable"))
+        for (url in listOf(photo.urls.thumb.replace("&r=90", ""), photo.urls.thumb.replace("&r=90", "&r=270"))) {
+            val res = frame.http.requestBytes("GET", url)
+            assertEquals(200, res.statusCode())
+            assertFalse(res.header("cache-control")!!.contains("immutable"), url)
+            assertEquals(current.header("etag"), res.header("etag"), "the same, turned image")
+        }
     }
 
     /** Design decision 14 of `app-auto-update`: the render key `p` carries the format, so a new format gives a new URL. */
@@ -579,8 +721,12 @@ class LibraryApiTest {
     }
 
     /** A photo as the Nextcloud source would have put it into the index: no file in the photo folder. */
-    private fun putRemote(path: String = "holiday/r.jpg"): String {
-        val entry = PhotoEntry(PhotoEntry.idFor("nextcloud", path), "nextcloud", path, 400, 300, 0, 1, 1, 1, etag = "e1")
+    private fun putRemote(
+        path: String = "holiday/r.jpg",
+        video: Boolean = false,
+    ): String {
+        val photo = PhotoEntry(PhotoEntry.idFor("nextcloud", path), "nextcloud", path, 400, 300, 0, 1, 1, 1, etag = "e1")
+        val entry = if (video) photo.copy(mediaType = MediaType.VIDEO, durationMs = 4_000) else photo
         frame.core.library.index
             .edit { it.put(entry) }
         return entry.id

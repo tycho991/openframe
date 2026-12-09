@@ -353,8 +353,8 @@ class RemoteSource(
                 takenAtMs = file.modifiedMs,
                 fileSize = file.size,
                 modifiedMs = file.modifiedMs,
-                // Hidden state, comment and section are taken over when the entry is applied (PhotoEntry.withStateOf), and
-                // the version is assigned there.
+                // Hidden state, comment, section and own rotation are taken over when the entry is applied
+                // (PhotoEntry.withStateOf), and the version is assigned there.
                 version = UNNUMBERED,
                 etag = file.etag,
                 metadataVersion = PhotoEntry.METADATA_VERSION,

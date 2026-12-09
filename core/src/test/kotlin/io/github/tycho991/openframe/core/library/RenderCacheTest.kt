@@ -87,6 +87,43 @@ class RenderCacheTest {
         assertRegion(Region(0.0, 0.125, 1.0, 0.75), target.region)
     }
 
+    /** Spec `photo-library` › Rendered image sizes › Turned portrait photo; design decision 8 of `rotate-photos`. */
+    @Test
+    fun `A turned photo renders turned sizes under their own names, and an unturned one keeps its names`() =
+        runBlocking {
+            screen = PixelSize(1920, 1200)
+            fillMode = FillMode.FILL
+            val portrait = PhotoEntry("p", "local", "p.jpg", 3000, 4000, 0, 1, 1, 1)
+            val turned = portrait.copy(turn = 90)
+            val display = cache().target(turned, RenderSize.DISPLAY)
+            // The turned picture is 4000×3000: fill shows its whole width and the middle 2500 of its height.
+            assertEquals(PixelSize(1920, 1200), display.size)
+            assertRegion(Region(0.0, 250.0 / 3000, 1.0, 2500.0 / 3000), display.region)
+            assertEquals(90, display.turn)
+            assertEquals(PixelSize(400, 300), cache().target(turned, RenderSize.THUMB).size)
+            assertEquals(PixelSize(2048, 1536), cache().target(turned, RenderSize.FULL).size)
+
+            // Unturned names stay as they were; a turn by 180° keeps size and window but not the name.
+            assertEquals("p-v1-300x400.jpg", cache().target(portrait, RenderSize.THUMB).name)
+            assertEquals("p-v1-300x400-r180.jpg", cache().target(portrait.copy(turn = 180), RenderSize.THUMB).name)
+            val upright = cache().target(portrait, RenderSize.DISPLAY)
+            val upsideDown = cache().target(portrait.copy(turn = 180), RenderSize.DISPLAY)
+            assertEquals(upright.key, upsideDown.key)
+            assertEquals(upright.name.removeSuffix(".jpg") + "-r180.jpg", upsideDown.name)
+            assertEquals("p" to 1, RenderCache.parse(upsideDown.name))
+
+            // Rendered turned, and while the turned display size is not there, the older one stands in.
+            val c = cache()
+            screen = PixelSize(320, 200)
+            val e = entry("a.jpg")
+            val first = c.get(e, RenderSize.DISPLAY)
+            val e90 = e.copy(turn = 90)
+            assertEquals(first, c.peekAnyDisplay(e90))
+            val thumb = ImageIO.read(c.get(e90, RenderSize.THUMB))
+            assertEquals(300 to 400, thumb.width to thumb.height)
+            assertEquals(90, engine.turns.last())
+        }
+
     @Test
     fun `A new section or fill mode gives a new display file, the older one stays available until then`() =
         runBlocking {
@@ -154,9 +191,10 @@ class RenderCacheTest {
                     region: Region,
                     quality: Int,
                     frame: io.github.tycho991.openframe.core.platform.PosterFrame,
+                    turn: Int,
                 ) {
                     release.await()
-                    engine.render(source, target, width, height, region, quality, frame)
+                    engine.render(source, target, width, height, region, quality, frame, turn)
                 }
             }
         val c =
@@ -335,6 +373,7 @@ class RenderCacheTest {
                     region: Region,
                     quality: Int,
                     frame: io.github.tycho991.openframe.core.platform.PosterFrame,
+                    turn: Int,
                 ) = target.writeBytes(ByteArray(10))
             }
         val c =
@@ -457,10 +496,11 @@ class RenderCacheTest {
             region: Region,
             quality: Int,
             frame: io.github.tycho991.openframe.core.platform.PosterFrame,
+            turn: Int,
         ) {
             started.countDown()
             release.await()
-            engine.render(source, target, width, height, region, quality, frame)
+            engine.render(source, target, width, height, region, quality, frame, turn)
         }
     }
 
@@ -800,6 +840,7 @@ class RenderCacheTest {
                     region: Region,
                     quality: Int,
                     frame: io.github.tycho991.openframe.core.platform.PosterFrame,
+                    turn: Int,
                 ) {
                     crash.await()
                     throw io.github.tycho991.openframe.core.platform.ImageException(

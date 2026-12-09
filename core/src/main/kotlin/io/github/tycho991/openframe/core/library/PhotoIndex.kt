@@ -60,8 +60,24 @@ data class PhotoEntry(
      * index of a build before it. Not part of the API.
      */
     val rotation: Int = 0,
+    /**
+     * The item's own rotation, clockwise in degrees (0, 90, 180, 270), on top of the EXIF orientation of a photo or the
+     * [rotation] stored in a video; the API's `rotation` (design decision 1 of `rotate-photos`). Set by the user, kept
+     * only here and never written to the file. [width] and [height] do not include it; [shownWidth] and [shownHeight]
+     * do, and so does [crop]. 0 in an index of a build before it.
+     */
+    val turn: Int = 0,
 ) {
     val isVideo: Boolean get() = mediaType == MediaType.VIDEO
+
+    /** Whether [turn] swaps width and height. */
+    private val turnSwapsAxes: Boolean get() = turn % 180 == 90
+
+    /** The width as the item is shown, after [turn]: what the API, the renderings and the presentation use. */
+    val shownWidth: Int get() = if (turnSwapsAxes) height else width
+
+    /** The height as the item is shown, after [turn]. */
+    val shownHeight: Int get() = if (turnSwapsAxes) width else height
 
     /** This version is never rendered or shown; see [quarantinedVersion]. */
     val quarantined: Boolean get() = quarantinedVersion == version
@@ -73,15 +89,20 @@ data class PhotoEntry(
 
     /**
      * This new version of the file with the photo's own state taken from [current], the entry in the index when the
-     * new version is applied: the hidden state, the comment, and the section if the aspect ratio stayed. Taken there
-     * and not from the entry before the probe or download, so a change saved meanwhile (`PATCH /photos`) is not lost.
+     * new version is applied: the hidden state, the comment, and the section and own rotation if the aspect ratio
+     * stayed ([Crop.keepsShape]). Taken there and not from the entry before the probe or download, so a change saved
+     * meanwhile (`PATCH /photos`) is not lost.
      */
-    fun withStateOf(current: PhotoEntry?): PhotoEntry =
-        if (current == null) {
-            this
-        } else {
-            copy(hidden = current.hidden, comment = current.comment, crop = Crop.carriedOver(current, width, height))
-        }
+    fun withStateOf(current: PhotoEntry?): PhotoEntry {
+        if (current == null) return this
+        val keeps = Crop.keepsShape(current, width, height)
+        return copy(
+            hidden = current.hidden,
+            comment = current.comment,
+            crop = current.crop?.takeIf { keeps },
+            turn = if (keeps) current.turn else 0,
+        )
+    }
 
     companion object {
         /** The current [metadataVersion]: 1 means the GPS position has been read. */

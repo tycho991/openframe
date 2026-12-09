@@ -235,6 +235,42 @@ class PhotoIndexStoreTest {
             assertEquals("90", stored["rotation"]!!.jsonPrimitive.content)
         }
 
+    /** Design decisions 1 and 4 of `rotate-photos`. */
+    @Test
+    fun `An entry keeps its turn, and one without it loads with 0`() =
+        runBlocking {
+            val s = store()
+            val turned = entry("turned.jpg").copy(turn = 90, metadataVersion = 1)
+            s.edit { it.put(turned) }
+            s.flush()
+            val loaded =
+                store()
+                    .library.value.photos.values
+                    .single()
+            assertEquals(turned, loaded)
+            assertEquals(90, loaded.turn)
+            // The index keeps the file's dimensions; the shown ones swap.
+            assertEquals(4, loaded.width)
+            assertEquals(3, loaded.shownWidth)
+            assertEquals(4, loaded.shownHeight)
+
+            val plain = entry("plain.jpg")
+            File(dir, "index.json").writeText(
+                """
+                {"photos":[{"id":"${plain.id}","source":"local","path":"plain.jpg","width":4,"height":3,
+                "takenAtMs":0,"fileSize":10,"modifiedMs":1,"version":1,"hidden":false,"metadataVersion":1}],
+                "skipped":[],"libraryVersion":3}
+                """.trimIndent(),
+            )
+            val old =
+                store()
+                    .library.value.photos.values
+                    .single()
+            assertEquals(0, old.turn)
+            assertEquals(4, old.shownWidth)
+            assertEquals(3, old.shownHeight)
+        }
+
     /** An index as the build before nested albums stored it: no `albumStates`, `holiday` hidden. */
     private fun writePreviousFormat() {
         val photo = entry("holiday/2024/beach.jpg")
