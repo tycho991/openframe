@@ -63,6 +63,50 @@ class JvmMediaEngineTest {
         assertEquals(true, red > 200 && green < 80, "top right red, was ${Integer.toHexString(topRight)}")
     }
 
+    /** Design decision 7 of `rotate-photos`: the own rotation composes with EXIF, and the region is in the turned picture. */
+    @Test
+    fun `A turned render is the picture turned`() {
+        val out = File(dir, "out.jpg")
+        engine.render(Fixtures.file("rotated6.jpg"), out, 200, 150, turn = 90)
+        val img = ImageIO.read(out)
+        assertEquals(200 to 150, img.width to img.height)
+        // Top right after EXIF 6, then a quarter clockwise: bottom right.
+        val bottomRight = img.getRGB(190, 140)
+        assertEquals(true, (bottomRight shr 16) and 0xff > 200 && (bottomRight shr 8) and 0xff < 80, Integer.toHexString(bottomRight))
+        assertEquals(listOf(90), engine.turns)
+
+        // Quadrants red, green / blue, white, turned a quarter clockwise: blue comes to the top left.
+        val source = File(dir, "quadrants.png")
+        val image = BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB)
+        for (x in 0 until 200) {
+            for (y in 0 until 100) {
+                image.setRGB(
+                    x,
+                    y,
+                    if (x < 100 && y < 50) {
+                        0xff0000
+                    } else if (y < 50) {
+                        0x00ff00
+                    } else if (x < 100) {
+                        0x0000ff
+                    } else {
+                        0xffffff
+                    },
+                )
+            }
+        }
+        ImageIO.write(image, "png", source)
+        engine.render(source, out, 40, 80, Region(0.0, 0.0, 0.5, 0.5), turn = 90)
+        val part = ImageIO.read(out)
+        assertEquals(40 to 80, part.width to part.height)
+        val rgb = part.getRGB(20, 40)
+        assertEquals(true, rgb and 0xff > 200 && (rgb shr 16) and 0xff < 60, "blue, was ${Integer.toHexString(rgb)}")
+        // Upside down, the white quadrant is at the top left.
+        engine.render(source, out, 80, 40, Region(0.0, 0.0, 0.5, 0.5), turn = 180)
+        val white = ImageIO.read(out).getRGB(40, 20)
+        assertEquals(true, (white shr 8) and 0xff > 200 && white and 0xff > 200, "white, was ${Integer.toHexString(white)}")
+    }
+
     @Test
     fun `Rendering a region renders only that part`() {
         // Four quadrants in distinct colours: red, green / blue, white.

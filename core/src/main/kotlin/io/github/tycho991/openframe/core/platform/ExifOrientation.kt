@@ -23,6 +23,26 @@ object ExifOrientation {
     fun swapsAxes(orientation: Int) = orientation in 5..8
 
     /**
+     * The orientation that shows the stored image as [orientation] does and then turned clockwise by [turn] degrees (0,
+     * 90, 180, 270), so an engine can render an item's own rotation like an EXIF orientation (design decision 7 of
+     * `rotate-photos`). The eight orientations are the symmetries of a rectangle: a clockwise quarter takes 1 → 6 → 3 →
+     * 8 → 1 and the mirrored ones 2 → 7 → 4 → 5 → 2. An unknown orientation counts as 1.
+     */
+    fun turned(
+        orientation: Int,
+        turn: Int,
+    ): Int {
+        var result = if (orientation in 1..8) orientation else 1
+        repeat(Math.floorMod(turn, 360) / 90) { result = QUARTER_CLOCKWISE.getValue(result) }
+        return result
+    }
+
+    /** The orientation of a plain clockwise turn by [turn] degrees: 0, 90, 180, 270 → 1, 6, 3, 8. */
+    fun ofTurn(turn: Int): Int = turned(1, turn)
+
+    private val QUARTER_CLOCKWISE = mapOf(1 to 6, 6 to 3, 3 to 8, 8 to 1, 2 to 7, 7 to 4, 4 to 5, 5 to 2)
+
+    /**
      * [region] of the EXIF-rotated image as the region of the stored image that shows the same pixels.
      * An unknown orientation counts as 1, as the engines treat it.
      */

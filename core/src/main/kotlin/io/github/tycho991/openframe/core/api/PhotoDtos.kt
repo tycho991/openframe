@@ -19,8 +19,9 @@ class PhotoDtos(
     private val places: PlaceIndex,
     private val platform: PlatformInfo,
 ) {
-    // The display URL carries the key of the shown window, so it changes with section, fill mode and format. The
-    // signature is the requesting client's, so that its URLs stop working when its pairing is revoked.
+    // The display URL carries the key of the shown window, so it changes with section, fill mode and format. Every
+    // image URL of a turned item carries its turn, so a turn by 180° gives new URLs as well (design decision 8 of
+    // rotate-photos). The signature is the requesting client's, so that its URLs stop working when its pairing is revoked.
     fun urls(
         entry: PhotoEntry,
         clientId: String,
@@ -28,10 +29,11 @@ class PhotoDtos(
     ): ImageUrlsDto {
         val query = "v=${entry.version}&t=${signer.sign(entry.id, clientId)}"
         val base = "/api/v1/photos/${entry.id}/image?$query"
+        val turn = if (entry.turn != 0) "&r=${entry.turn}" else ""
         return ImageUrlsDto(
-            "$base&size=thumb",
-            "$base&size=display&p=${RenderCache.displayKey(presentation)}",
-            "$base&size=full",
+            "$base&size=thumb$turn",
+            "$base&size=display&p=${RenderCache.displayKey(presentation)}$turn",
+            "$base&size=full$turn",
             if (entry.isVideo) "/api/v1/photos/${entry.id}/video?$query" else null,
         )
     }
@@ -61,12 +63,13 @@ class PhotoDtos(
             hidden = entry.hidden,
             visible = lib.isVisible(entry),
             quarantined = entry.quarantined,
-            width = entry.width,
-            height = entry.height,
+            width = entry.shownWidth,
+            height = entry.shownHeight,
             takenAt = Instant.ofEpochMilli(entry.takenAtMs).toString(),
             fileSize = entry.fileSize,
             version = entry.version,
             crop = entry.crop,
+            rotation = entry.turn,
             presentation = PresentationDto(p.x, p.y, p.width, p.height, p.zoom),
             urls = urls(entry, clientId, p),
             comment = entry.comment,

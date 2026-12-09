@@ -8,8 +8,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * A photo's own section: the focus point [x], [y] as fractions of width and height after EXIF
- * rotation, and a [zoom] relative to `fill` (1 fills the screen, below 1 borders, above 1 a detail).
+ * A photo's own section: the focus point [x], [y] as fractions of width and height of the photo as shown, after EXIF
+ * rotation and its own rotation (`PhotoEntry.turn`), and a [zoom] relative to `fill` (1 fills the screen, below 1
+ * borders, above 1 a detail).
  */
 @Serializable
 data class Crop(
@@ -25,22 +26,53 @@ data class Crop(
             if (!(zoom > 0 && zoom <= Presentation.MAX_ZOOM)) put("crop.zoom", "Greater than 0, at most ${Presentation.MAX_ZOOM.toInt()}")
         }
 
+    /**
+     * This section for the picture turned from the own rotation [from] to [to] (degrees clockwise): the focus point
+     * stays on the same spot of the picture, the zoom stays (design decision 5 of `rotate-photos`). A clockwise quarter
+     * takes (x, y) to (1 − y, x).
+     */
+    fun turned(
+        from: Int,
+        to: Int,
+    ): Crop {
+        var quarters = Math.floorMod(to - from, 360) / 90
+        var px = x
+        var py = y
+        while (quarters-- > 0) {
+            val nx = 1 - py
+            py = px
+            px = nx
+        }
+        return copy(x = px, y = py)
+    }
+
     companion object {
         private const val ASPECT_TOLERANCE = 0.01
 
         /**
-         * The section of [previous] for a new version of the file with [width]×[height]: kept if the aspect
-         * ratio is the same within 1 %, else dropped, because its focus point would refer to another picture.
+         * Whether a new version of the file of [previous] with [width]×[height] (after EXIF or the stored rotation)
+         * keeps the photo's section and own rotation: only if the aspect ratio is the same within 1 %. Otherwise the
+         * focus point would refer to another picture, and a file turned elsewhere would be turned twice (design
+         * decision 6 of `rotate-photos`).
          */
+        fun keepsShape(
+            previous: PhotoEntry,
+            width: Int,
+            height: Int,
+        ): Boolean {
+            val before = previous.width.toLong() * height
+            val after = width.toLong() * previous.height
+            return abs(before - after) <= ASPECT_TOLERANCE * before
+        }
+
+        /** The section of [previous] for a new version of the file with [width]×[height], or `null` ([keepsShape]). */
         fun carriedOver(
             previous: PhotoEntry?,
             width: Int,
             height: Int,
         ): Crop? {
             val crop = previous?.crop ?: return null
-            val before = previous.width.toLong() * height
-            val after = width.toLong() * previous.height
-            return crop.takeIf { abs(before - after) <= ASPECT_TOLERANCE * before }
+            return crop.takeIf { keepsShape(previous, width, height) }
         }
     }
 }

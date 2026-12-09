@@ -186,6 +186,20 @@ class AndroidMediaEngineTest {
         assertEquals(0xD8.toByte(), bytes[1])
     }
 
+    /** Design decision 7 of `rotate-photos`: the own rotation composes with the EXIF orientation. */
+    @Test
+    fun aTurnedPhotoRendersTurned() {
+        val out = File(tmp.root, "turned.jpg")
+        engine.render(fixture("rotated6.jpg"), out, 200, 150, turn = 90)
+        val bmp = BitmapFactory.decodeFile(out.path)
+        assertEquals(200 to 150, bmp.width to bmp.height)
+        // Top right after EXIF 6, then a quarter clockwise: bottom right.
+        val p = bmp.getPixel(190, 140)
+        assertTrue("bottom right red, was ${Integer.toHexString(p)}", Color.red(p) > 200 && Color.green(p) < 80)
+        val q = bmp.getPixel(10, 10)
+        assertTrue("top left not red, was ${Integer.toHexString(q)}", !(Color.red(q) > 200 && Color.green(q) < 80))
+    }
+
     @Test
     fun regionOfAJpegWithExifOrientation6() {
         // Robolectric's region decoder returns empty bitmaps, so the pixels are checked on the fallback, which maps the

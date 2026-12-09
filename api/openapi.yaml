@@ -399,10 +399,10 @@ paths:
     patch:
       tags: [photos]
       operationId: patchPhoto
-      summary: Hide or unhide one photo, set or remove its section or its comment.
+      summary: Hide or unhide one photo, set or remove its section or its comment, or set its rotation.
       description: >-
-        Allowed for photos of every source; nothing is written to a remote source. An invalid value rejects the whole
-        patch with 400 and names its field (`comment`, `crop.x`, `crop.y`, `crop.zoom`).
+        Allowed for photos of every source; nothing is written to a remote source or to the file. An invalid value
+        rejects the whole patch with 400 and names its field (`comment`, `crop.x`, `crop.y`, `crop.zoom`, `rotation`).
       requestBody:
         required: true
         content:
@@ -471,6 +471,12 @@ paths:
           in: query
           description: Key of the part the display size shows, for caches only. Part of the display URL in the photo list.
           schema: { type: string }
+        - name: r
+          in: query
+          description: >-
+            The photo's rotation, for caches only. Part of the image URLs in the photo list of a photo with a rotation;
+            missing means 0. The response is `immutable` only when `v`, `p` and `r` match the photo's current image.
+          schema: { type: integer }
         - name: If-None-Match
           in: header
           schema: { type: string }
@@ -1937,12 +1943,20 @@ components:
       additionalProperties: false
       required: [x, y, zoom]
       description: >-
-        Section of a photo: a focus point as fractions of width and height after EXIF rotation, and a zoom. Zoom 1
-        fills the screen, below 1 shows more of the photo with black borders, above 1 a detail.
+        Section of a photo: a focus point as fractions of width and height of the photo as shown, after EXIF rotation
+        and its own `rotation`, and a zoom. Zoom 1 fills the screen, below 1 shows more of the photo with black borders,
+        above 1 a detail.
       properties:
         x: { type: number, minimum: 0, maximum: 1 }
         y: { type: number, minimum: 0, maximum: 1 }
         zoom: { type: number, exclusiveMinimum: 0, maximum: 4 }
+
+    Rotation:
+      type: integer
+      enum: [0, 90, 180, 270]
+      description: >-
+        The photo's own rotation, clockwise in degrees, on top of its EXIF orientation or the rotation stored in a
+        video. It is kept on the frame only and never written to the file. 0 without one.
 
     Presentation:
       type: object
@@ -1950,7 +1964,8 @@ components:
       required: [x, y, width, height, zoom]
       description: >-
         The part of the photo the frame shows with the current settings and screen: its top left corner, width and
-        height as fractions of the photo, and the zoom it is shown with, clamped to what the screen allows.
+        height as fractions of the photo as shown (after its `rotation`), and the zoom it is shown with, clamped to what
+        the screen allows.
       properties:
         x: { type: number, minimum: 0, maximum: 1 }
         y: { type: number, minimum: 0, maximum: 1 }
@@ -1963,7 +1978,7 @@ components:
       additionalProperties: false
       required:
         [id, mediaType, durationMs, source, path, album, hidden, visible, quarantined, width, height, takenAt, fileSize,
-         version, crop, presentation, urls, comment, location]
+         version, crop, rotation, presentation, urls, comment, location]
       description: An item of the library, a photo or a video. Every item is called a photo in names and paths.
       properties:
         id: { type: string }
@@ -1986,8 +2001,12 @@ components:
             The decoder crashed while rendering this version of the photo. It is never rendered or shown in the
             slideshow, and its image URLs answer 503; it keeps its comment, section and visibility. `PATCH` with
             `quarantined: false` tries it again, and a new version of the file lifts it.
-        width: { type: integer, description: "Width after EXIF rotation, or after the rotation stored in a video." }
-        height: { type: integer, description: "Height after EXIF rotation, or after the rotation stored in a video." }
+        width:
+          type: integer
+          description: Width as shown, after EXIF rotation or the rotation stored in a video, and after the photo's own `rotation`.
+        height:
+          type: integer
+          description: Height as shown, after EXIF rotation or the rotation stored in a video, and after the photo's own `rotation`.
         takenAt: { type: string, format: date-time, description: "Capture date from EXIF or the creation time of a video, falling back to the file date." }
         fileSize: { type: integer }
         version: { type: integer, description: "Image version: changes with every change of the file and is never reused for another file at the same path." }
@@ -1996,6 +2015,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Crop"
             - type: "null"
+        rotation: { $ref: "#/components/schemas/Rotation" }
         presentation:
           $ref: "#/components/schemas/Presentation"
           description: Depends on the settings and the screen as well; a client reloads photos when the settings version changes.
@@ -2047,10 +2067,17 @@ components:
             breaks and other control characters become one space; an empty result removes the comment. More than 500
             code points after that is rejected with 400 naming `comment`.
         crop:
-          description: The section, or `null` to remove it so that the fill mode applies again.
+          description: >-
+            The section, or `null` to remove it so that the fill mode applies again. Given together with `rotation`, it
+            is taken in the coordinates of the new rotation.
           oneOf:
             - $ref: "#/components/schemas/Crop"
             - type: "null"
+        rotation:
+          $ref: "#/components/schemas/Rotation"
+          description: >-
+            The new rotation. Without `crop` in the same patch, the photo's section turns with the picture, so its focus
+            point stays on the same spot.
         quarantined:
           type: boolean
           enum: [false]

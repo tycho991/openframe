@@ -101,12 +101,13 @@ class AndroidMediaEngine internal constructor(
         region: Region,
         quality: Int,
         frame: PosterFrame,
+        turn: Int,
     ) {
         try {
             if (MediaFormats.detect(source)?.isVideo == true) {
-                renderVideo(source, target, width, height, region, quality, frame)
+                renderVideo(source, target, width, height, region, quality, frame, turn)
             } else {
-                renderDecoded(source, target, width, height, region, quality)
+                renderDecoded(source, target, width, height, region, quality, turn)
             }
         } catch (e: OutOfMemoryError) {
             // Fails this rendering only; the photo stays in the library.
@@ -121,8 +122,12 @@ class AndroidMediaEngine internal constructor(
         height: Int,
         region: Region,
         quality: Int,
+        turn: Int,
     ) {
-        val orientation = exif(source)?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: 1
+        val exifOrientation = exif(source)?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) ?: 1
+        // The own rotation composes with the EXIF orientation into another orientation, so region decoding, sampling and
+        // the memory bound stay as they are (design decision 7 of rotate-photos).
+        val orientation = ExifOrientation.turned(exifOrientation, turn)
         val swap = ExifOrientation.swapsAxes(orientation)
         // Target dimensions in the stored, unrotated image.
         val rawW = if (swap) height else width
@@ -145,7 +150,9 @@ class AndroidMediaEngine internal constructor(
 
     /**
      * The [frame] of a video, which the framework hands out already rotated: [region] of it in rotated coordinates,
-     * scaled to [width]×[height], as for a photo (design decision 3 of `video-support`).
+     * scaled to [width]×[height], as for a photo (design decision 3 of `video-support`). With an own rotation [turn] the
+     * region is in the turned picture: it is mapped back into the frame and drawn turned (design decision 7 of
+     * `rotate-photos`).
      */
     private fun renderVideo(
         source: File,
@@ -155,16 +162,17 @@ class AndroidMediaEngine internal constructor(
         region: Region,
         quality: Int,
         frame: PosterFrame,
+        turn: Int,
     ) {
         val decoded = video.frame(source, frame)
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
-            Canvas(out).drawBitmap(
-                decoded,
-                pixels(region, decoded.width, decoded.height),
-                Rect(0, 0, width, height),
-                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
-            )
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            if (turn == 0) {
+                Canvas(out).drawBitmap(decoded, pixels(region, decoded.width, decoded.height), Rect(0, 0, width, height), paint)
+            } else {
+                Canvas(out).drawBitmap(decoded, turnedMatrix(region, turn, decoded.width, decoded.height, width, height), paint)
+            }
             writeJpeg(out, target, quality)
         } finally {
             decoded.recycle()
@@ -275,6 +283,30 @@ class AndroidMediaEngine internal constructor(
             format: MediaFormat,
             sdkInt: Int,
         ): Boolean = format != MediaFormat.HEIF || sdkInt >= HEIF_MIN_SDK
+
+        /**
+         * The matrix that draws [region] of a picture turned clockwise by [turn] onto [outWidth]×[outHeight], from the
+         * unturned picture of [width]×[height] pixels: the region is mapped back into it, moved to the origin, turned
+         * like an EXIF orientation and scaled to the output.
+         */
+        fun turnedMatrix(
+            region: Region,
+            turn: Int,
+            width: Int,
+            height: Int,
+            outWidth: Int,
+            outHeight: Int,
+        ): Matrix {
+            val orientation = ExifOrientation.ofTurn(turn)
+            val src = pixels(ExifOrientation.toStored(orientation, region), width, height)
+            val swap = ExifOrientation.swapsAxes(orientation)
+            val turnedW = if (swap) src.height() else src.width()
+            val turnedH = if (swap) src.width() else src.height()
+            return orientationMatrix(orientation, src.width(), src.height()).apply {
+                preTranslate(-src.left.toFloat(), -src.top.toFloat())
+                postScale(outWidth.toFloat() / turnedW, outHeight.toFloat() / turnedH)
+            }
+        }
 
         /**
          * [region] in whole pixels of an image of [width]×[height]: the corner rounded to the nearest pixel and the size

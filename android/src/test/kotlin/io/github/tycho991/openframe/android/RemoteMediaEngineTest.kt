@@ -95,9 +95,10 @@ class RemoteMediaEngineTest {
             region: Region,
             quality: Int,
             frame: PosterFrame,
+            turn: Int,
         ) {
             if (source.name == "corrupt.jpg") throw ImageException(SkipReason.CORRUPT, "Not decodable")
-            renders += listOf(source.path, target.path, width, height, region, quality, frame)
+            renders += listOf(source.path, target.path, width, height, region, quality, frame, turn)
         }
     }
 
@@ -212,7 +213,7 @@ class RemoteMediaEngineTest {
         assertEquals(ImageMetadata.NONE, engine.readMetadata(File("/photos/none.jpg")))
         engine.render(File("/photos/a.jpg"), File("/cache/a.jpg"), 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80)
         assertEquals(
-            listOf("/photos/a.jpg", "/cache/a.jpg", 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80, PosterFrame.FIRST),
+            listOf("/photos/a.jpg", "/cache/a.jpg", 1024, 600, Region(0.1, 0.2, 0.5, 0.6), 80, PosterFrame.FIRST, 0),
             scripted.renders.single(),
         )
 
@@ -258,8 +259,32 @@ class RemoteMediaEngineTest {
         engine.render(File("/photos/clip.mp4"), File("/cache/d.jpg"), 1024, 600, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.FIRST)
         assertEquals(
             listOf(
-                listOf("/photos/clip.mp4", "/cache/t.jpg", 320, 180, Region.FULL, 80, PosterFrame.PREVIEW),
-                listOf("/photos/clip.mp4", "/cache/d.jpg", 1024, 600, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.FIRST),
+                listOf("/photos/clip.mp4", "/cache/t.jpg", 320, 180, Region.FULL, 80, PosterFrame.PREVIEW, 0),
+                listOf("/photos/clip.mp4", "/cache/d.jpg", 1024, 600, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.FIRST, 0),
+            ),
+            scripted.renders.toList(),
+        )
+    }
+
+    /** Design decision 7 of `rotate-photos`. */
+    @Test
+    fun `The turn reaches the decoder process`() {
+        val engine = engine()
+        engine.render(File("/photos/a.jpg"), File("/cache/a.jpg"), 600, 800, Region.FULL, 85, PosterFrame.FIRST, turn = 270)
+        engine.render(
+            File("/photos/clip.mp4"),
+            File("/cache/c.jpg"),
+            180,
+            320,
+            Region(0.0, 0.25, 1.0, 0.5),
+            85,
+            PosterFrame.PREVIEW,
+            turn = 90,
+        )
+        assertEquals(
+            listOf(
+                listOf("/photos/a.jpg", "/cache/a.jpg", 600, 800, Region.FULL, 85, PosterFrame.FIRST, 270),
+                listOf("/photos/clip.mp4", "/cache/c.jpg", 180, 320, Region(0.0, 0.25, 1.0, 0.5), 85, PosterFrame.PREVIEW, 90),
             ),
             scripted.renders.toList(),
         )

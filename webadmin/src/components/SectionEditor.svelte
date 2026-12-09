@@ -10,11 +10,13 @@
     sectionKey,
     sharpZoom,
     shownArea,
+    turnedSize,
     zoomRange,
     zoomStep,
     ZOOM_STEP,
     type Size,
   } from "../lib/presentation";
+  import { rotateDraft, sectionChange, type SectionChange } from "../lib/sectionEdit";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -22,8 +24,11 @@
     /** The frame's screen in its orientation. */
     screen: Size;
     fillMode: FillMode;
-    /** Stores the section (`null`: automatic). Throws to keep the editor open with the error. */
-    onsave: (crop: Crop | null) => Promise<void>;
+    /**
+     * Stores the section (`null`: automatic), with the rotation when it changed. Throws to keep the editor open with the
+     * error.
+     */
+    onsave: (change: SectionChange) => Promise<void>;
     oncancel: () => void;
     /** Gets the focus when the editor closes and the control that opened it is gone (spec "Keyboard operation"). */
     returnFocus?: HTMLElement;
@@ -34,24 +39,29 @@
   let viewport: HTMLDivElement;
   let viewportWidth = $state(0);
 
-  /** The section being edited, `null` for automatic. Nothing is stored before "Save". */
+  /** The section being edited, `null` for automatic, in the picture turned by [turn]. Nothing is stored before "Save". */
   // svelte-ignore state_referenced_locally
   let crop = $state<Crop | null>(photo.crop);
+  /** The rotation being edited (openspec change rotate-photos, decision 10). */
+  // svelte-ignore state_referenced_locally
+  let turn = $state(photo.rotation);
   let saving = $state(false);
   let error = $state<string | null>(null);
 
-  const size = $derived({ width: photo.width, height: photo.height });
+  /** The full size comes turned by the saved rotation; the preview turns it on by the difference. */
+  const delta = $derived((((turn - photo.rotation) % 360) + 360) % 360);
+  const size = $derived(turnedSize({ width: photo.width, height: photo.height }, photo.rotation, turn));
   const range = $derived(zoomRange(size, screen));
   const shown = $derived(presentationOf(size, screen, crop, fillMode));
   const area = $derived(shownArea(size, screen, shown));
   /** Pixels of the photo to pixels of the viewport. */
   const scale = $derived(
-    (Math.max(screen.width / photo.width, screen.height / photo.height) * shown.zoom * viewportWidth) /
+    (Math.max(screen.width / size.width, screen.height / size.height) * shown.zoom * viewportWidth) /
       screen.width,
   );
   const viewportHeight = $derived((viewportWidth * screen.height) / screen.width);
-  const left = $derived(((1 - area.width) / 2) * viewportWidth - shown.x * photo.width * scale);
-  const top = $derived(((1 - area.height) / 2) * viewportHeight - shown.y * photo.height * scale);
+  const left = $derived(((1 - area.width) / 2) * viewportWidth - shown.x * size.width * scale);
+  const top = $derived(((1 - area.height) / 2) * viewportHeight - shown.y * size.height * scale);
   const atMin = $derived(shown.zoom <= range.min + 1e-6);
   const atMax = $derived(shown.zoom >= range.max - 1e-6);
   /** The zoom at which one original pixel covers one screen pixel; the buttons stop there once (design decision 4). */
@@ -99,8 +109,8 @@
       size,
       screen,
       {
-        x: current.x + current.width / 2 - (scale > 0 ? dx / (photo.width * scale) : 0),
-        y: current.y + current.height / 2 - (scale > 0 ? dy / (photo.height * scale) : 0),
+        x: current.x + current.width / 2 - (scale > 0 ? dx / (size.width * scale) : 0),
+        y: current.y + current.height / 2 - (scale > 0 ? dy / (size.height * scale) : 0),
         zoom,
       },
       fillMode,
@@ -157,11 +167,16 @@
     return () => viewport.removeEventListener("wheel", onwheel);
   });
 
+  /** A quarter turn: the section turns with the picture, so the part stays on the same spot. */
+  function rotate(clockwise: boolean) {
+    ({ crop, turn } = rotateDraft({ crop, turn }, clockwise));
+  }
+
   async function save() {
     saving = true;
     error = null;
     try {
-      await onsave(crop);
+      await onsave(sectionChange(photo.rotation, { crop, turn }));
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -188,6 +203,7 @@
     aria-describedby="section-keys"
     {onkeydown}
     data-zoom={shown.zoom}
+    data-rotation={turn}
     data-x={shown.x}
     data-y={shown.y}
     data-width={shown.width}
@@ -197,14 +213,24 @@
     {onpointerup}
     onpointercancel={onpointerup}
   >
-    <img
-      src={photo.urls.full}
-      alt={photo.path}
-      draggable="false"
-      style:width="{photo.width * scale}px"
-      style:height="{photo.height * scale}px"
+    <!-- The box of the turned picture; the image in it is the full size as saved, turned on by the difference. -->
+    <div
+      class="picture"
+      style:width="{size.width * scale}px"
+      style:height="{size.height * scale}px"
       style:transform="translate({left}px, {top}px)"
-    />
+    >
+      <img
+        src={photo.urls.full}
+        alt={photo.path}
+        draggable="false"
+        style:width="{photo.width * scale}px"
+        style:height="{photo.height * scale}px"
+        style:left="{((size.width - photo.width) * scale) / 2}px"
+        style:top="{((size.height - photo.height) * scale) / 2}px"
+        style:transform={delta ? `rotate(${delta}deg)` : undefined}
+      />
+    </div>
   </div>
   <div class="zoom" role="group" aria-label={t("section.zoom")}>
     <button
@@ -225,6 +251,24 @@
     </button>
     <button type="button" aria-pressed={crop === null} onclick={() => (crop = null)}>
       {t("section.automatic")}
+    </button>
+  </div>
+  <div class="zoom rotate" role="group" aria-label={t("section.rotate")}>
+    <button
+      type="button"
+      aria-label={t("section.rotateLeft")}
+      title={t("section.rotateLeft")}
+      onclick={() => rotate(false)}
+    >
+      <Icon name="rotateLeft" />
+    </button>
+    <button
+      type="button"
+      aria-label={t("section.rotateRight")}
+      title={t("section.rotateRight")}
+      onclick={() => rotate(true)}
+    >
+      <Icon name="rotateRight" />
     </button>
   </div>
   <!-- Always in the page, so a screen reader announces the warning when it appears. -->
@@ -283,12 +327,17 @@
   .viewport:active {
     cursor: grabbing;
   }
-  img {
+  .picture {
     position: absolute;
     left: 0;
     top: 0;
-    max-width: none;
     transform-origin: 0 0;
+    pointer-events: none;
+  }
+  img {
+    position: absolute;
+    max-width: none;
+    transform-origin: center;
     pointer-events: none;
   }
   .zoom,
@@ -305,7 +354,8 @@
     min-width: 44px;
     min-height: var(--target);
   }
-  .zoom button:not(:last-child) {
+  .zoom button:not(:last-child),
+  .rotate button {
     display: grid;
     place-items: center;
     width: var(--target);

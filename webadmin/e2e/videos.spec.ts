@@ -14,7 +14,8 @@ import {
 } from "./helpers";
 
 // Spec `web-admin`: Upload in the interface › Video the frame cannot play, Videos in the overview › Clip in the grid,
-// Video in the detail view › Open a clip, Sound of videos in the interface › Switch on the sound.
+// Video in the detail view › Open a clip, Sound of videos in the interface › Switch on the sound, Turned video in the
+// detail view › Open a turned clip.
 // The test server's "device" plays every codec but HEVC, so `clip-hevc.mov` stands for a video the frame cannot play.
 
 interface PhotoList {
@@ -113,4 +114,37 @@ test("Switch on the sound", async ({ page }) => {
   expect((await apiAsBrowser<{ videoSound: boolean }>(page, "/settings")).videoSound).toBe(true);
   await page.reload();
   await expect(page.getByRole("checkbox", { name: "Ton von Videos" })).toBeChecked();
+});
+
+test("Open a turned clip", async ({ page }) => {
+  await sampleVideos();
+  await pairInUi(page);
+  const list = await apiAsBrowser<{ items: { id: string; path: string }[] }>(page, "/photos");
+  const id = list.items.find((it) => it.path === "videos/clip-720p.mp4")!.id;
+  await apiAsBrowser(page, `/photos/${id}`, { method: "PATCH", body: { rotation: 90 } });
+  await page.reload();
+  await openAlbum(page, "videos");
+  await tileOf(page, "videos", "videos/clip-720p.mp4").click();
+  const detail = photoDetail(page);
+  const video = detail.locator("video");
+  await expect(video).toHaveAttribute("data-rotation", "90");
+  // Turned by CSS, without the browser's controls, which would turn with it.
+  expect(await video.evaluate((v: HTMLVideoElement) => ({ muted: v.muted, controls: v.controls }))).toEqual({
+    muted: true,
+    controls: false,
+  });
+  expect(await video.evaluate((v) => getComputedStyle(v).transform)).not.toBe("none");
+  // The upright buttons stay inside the visible box.
+  const frame = await detail.locator(".frame").boundingBox();
+  const play = detail.getByRole("button", { name: "Abspielen" });
+  const playBox = (await play.boundingBox())!;
+  expect(playBox.y + playBox.height).toBeLessThanOrEqual(frame!.y + frame!.height);
+  await detail.getByRole("button", { name: "Ton an" }).click();
+  expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false);
+  await expect(detail.getByRole("button", { name: "Ton aus" })).toBeVisible();
+  await play.click();
+  await expect(video).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Anhalten" })).toBeVisible();
+  await detail.getByRole("button", { name: "Anhalten" }).click();
+  await expect(detail.getByRole("button", { name: "Abspielen" })).toBeVisible();
 });

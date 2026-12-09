@@ -203,7 +203,9 @@ interface MediaEngine {
     /**
      * Renders [region] of [source], EXIF-rotated and in rotated coordinates, to exactly [width]×[height]
      * pixels as JPEG with quality [quality] to [target]. The caller determines the aspect ratio. For a video it renders
-     * its [frame], rotated as stored; for a photo [frame] is ignored.
+     * its [frame], rotated as stored; for a photo [frame] is ignored. After that the picture is turned clockwise by
+     * [turn] degrees (0, 90, 180, 270), the item's own rotation, and [region], [width] and [height] are in the turned
+     * picture (design decision 7 of `rotate-photos`).
      */
     fun render(
         source: File,
@@ -213,6 +215,7 @@ interface MediaEngine {
         region: Region = Region.FULL,
         quality: Int = JPEG_QUALITY,
         frame: PosterFrame = PosterFrame.FIRST,
+        turn: Int = 0,
     )
 
     companion object {

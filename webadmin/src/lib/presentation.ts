@@ -151,3 +151,51 @@ export function sectionKey(
       return null;
   }
 }
+
+/** A photo's own rotation, clockwise in degrees (the API's `rotation`). */
+export type Rotation = 0 | 90 | 180 | 270;
+
+/** Clockwise quarter turns from the rotation [from] to [to]. */
+function quarters(from: number, to: number): number {
+  return ((((to - from) % 360) + 360) % 360) / 90;
+}
+
+/** [rotation] turned by a quarter, clockwise with [clockwise], else counterclockwise. */
+export function rotationStep(rotation: Rotation, clockwise: boolean): Rotation {
+  return ((((rotation + (clockwise ? 90 : -90)) % 360) + 360) % 360) as Rotation;
+}
+
+/**
+ * The section [crop] for the picture turned from the rotation [from] to [to]: the focus point stays on the same spot
+ * of the picture, the zoom stays. A clockwise quarter takes (x, y) to (1 − y, x). The twin of `Crop.turned` in `:core`;
+ * both run the `turnCases` of `api/fixtures/presentation-cases.json` (openspec change rotate-photos, decision 5).
+ */
+export function turnCrop(crop: Crop, from: number, to: number): Crop {
+  let { x, y } = crop;
+  for (let i = quarters(from, to); i > 0; i--) [x, y] = [1 - y, x];
+  return { x, y, zoom: crop.zoom };
+}
+
+/** The size of a picture of [size] turned from the rotation [from] to [to]: the axes swap for an odd number of quarters. */
+export function turnedSize(size: Size, from: number, to: number): Size {
+  return quarters(from, to) % 2 === 1 ? { width: size.height, height: size.width } : size;
+}
+
+/** A rectangle as fractions of a picture: top left corner, width and height. */
+export interface Window {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The rectangle [window] of a picture turned from the rotation [from] to [to], as the same pixels in the picture turned
+ * to [to]. Used to place a turned video, whose element holds the unturned picture (openspec change rotate-photos,
+ * decision 11).
+ */
+export function turnWindow(window: Window, from: number, to: number): Window {
+  let { x, y, width, height } = window;
+  for (let i = quarters(from, to); i > 0; i--) [x, y, width, height] = [1 - (y + height), x, height, width];
+  return { x, y, width, height };
+}

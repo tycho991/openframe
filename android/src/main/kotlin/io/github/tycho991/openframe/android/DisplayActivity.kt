@@ -578,13 +578,13 @@ class DisplayActivity : Activity() {
 
     /**
      * The part of [photo] the frame shows, computed as the render cache does for the poster, so that the video shows
-     * the same part (spec `video-playback` › Presentation of a video).
+     * the same part (spec `video-playback` › Presentation of a video), in the picture as shown after its own rotation.
      */
     private fun presentationOf(photo: PhotoEntry): Presentation? {
         val c = core ?: return null
         val s = settings ?: return null
         val screen = RenderSizes.screen(c.platform.screenWidth, c.platform.screenHeight, s.orientation)
-        return Presentation.of(photo.width, photo.height, screen, photo.crop, s.fillMode)
+        return Presentation.of(photo.shownWidth, photo.shownHeight, screen, photo.crop, s.fillMode)
     }
 
     /** Tells the core whether the hint or the empty state shows pairing now ([pairingShownOnFrame]). */

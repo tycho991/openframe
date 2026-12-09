@@ -110,6 +110,7 @@ class DebugCommandsTest {
             region: io.github.tycho991.openframe.core.platform.Region,
             quality: Int,
             frame: io.github.tycho991.openframe.core.platform.PosterFrame,
+            turn: Int,
         ) = throw UnsupportedOperationException()
     }
 

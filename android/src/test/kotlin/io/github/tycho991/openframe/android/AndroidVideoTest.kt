@@ -426,4 +426,42 @@ class AndroidVideoTest {
         script(missing, track(), clipMetadata())
         assertEquals("no frame", SkipReason.CORRUPT, skipReason { engine.render(missing, File(tmp.root, "m.jpg"), 10, 10) })
     }
+
+    /** Design decision 7 of `rotate-photos`: the poster of a turned video is turned, its region in the turned picture. */
+    @Test
+    fun `The poster of a turned video is turned and cut in the turned picture`() {
+        val clip = mp4("turned.mp4")
+        script(clip, track(), clipMetadata(rotation = 0))
+        ShadowMediaMetadataRetriever.addFrame(DataSource.toDataSource(clip.path), 0, frame(Color.RED))
+
+        fun near(
+            p: Int,
+            color: Int,
+        ) = Math.abs(Color.red(p) - Color.red(color)) < 60 &&
+            Math.abs(Color.green(p) - Color.green(color)) < 60 &&
+            Math.abs(Color.blue(p) - Color.blue(color)) < 60
+
+        // Red left, blue right, turned a quarter clockwise: red on top, blue below.
+        val whole = File(tmp.root, "whole.jpg")
+        engine.render(clip, whole, 50, 100, frame = PosterFrame.FIRST, turn = 90)
+        val w = BitmapFactory.decodeFile(whole.path)
+        assertEquals(50 to 100, w.width to w.height)
+        assertTrue("top red, was ${Integer.toHexString(w.getPixel(25, 20))}", near(w.getPixel(25, 20), Color.RED))
+        assertTrue("bottom blue, was ${Integer.toHexString(w.getPixel(25, 80))}", near(w.getPixel(25, 80), Color.BLUE))
+
+        // The lower half of the turned picture is the blue half of the frame.
+        val lower = File(tmp.root, "lower.jpg")
+        engine.render(clip, lower, 50, 50, Region(0.0, 0.5, 1.0, 0.5), frame = PosterFrame.FIRST, turn = 90)
+        val l = BitmapFactory.decodeFile(lower.path)
+        for ((x, y) in listOf(5 to 5, 45 to 5, 5 to 45, 45 to 45, 25 to 25)) {
+            assertTrue("blue at $x,$y, was ${Integer.toHexString(l.getPixel(x, y))}", near(l.getPixel(x, y), Color.BLUE))
+        }
+
+        // Upside down, blue is on the left.
+        val upsideDown = File(tmp.root, "upside.jpg")
+        engine.render(clip, upsideDown, 100, 50, frame = PosterFrame.FIRST, turn = 180)
+        val u = BitmapFactory.decodeFile(upsideDown.path)
+        assertTrue("left blue, was ${Integer.toHexString(u.getPixel(20, 25))}", near(u.getPixel(20, 25), Color.BLUE))
+        assertTrue("right red, was ${Integer.toHexString(u.getPixel(80, 25))}", near(u.getPixel(80, 25), Color.RED))
+    }
 }

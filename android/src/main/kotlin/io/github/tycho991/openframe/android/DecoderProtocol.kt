@@ -22,8 +22,8 @@ import java.time.Instant
  * (design decision 1 of `crash-resilience`): one transaction code per call, arguments and results in the [Parcel]. A
  * reply starts with a status; an error carries what the caller throws again, so only a crash or a kill of the decoder
  * process reaches the caller as a `DeadObjectException`. Both sides ship in one APK, so the layout has no versions: a
- * render carries the [PosterFrame] of a video, and a probe result its length (`video-support`); the media type follows
- * from the format.
+ * render carries the [PosterFrame] of a video and the item's own rotation (`rotate-photos`), and a probe result its
+ * length (`video-support`); the media type follows from the format.
  */
 internal object DecoderProtocol {
     const val PROBE = IBinder.FIRST_CALL_TRANSACTION
@@ -57,6 +57,7 @@ internal object DecoderProtocol {
         region: Region,
         quality: Int,
         frame: PosterFrame,
+        turn: Int,
     ) = call(binder, RENDER, {
         writeString(source.path)
         writeString(target.path)
@@ -68,6 +69,7 @@ internal object DecoderProtocol {
         writeDouble(region.height)
         writeInt(quality)
         writeString(frame.name)
+        writeInt(turn)
     }) { }
 
     fun pid(binder: IBinder): Int = call(binder, PID, {}) { readInt() }
@@ -154,7 +156,8 @@ internal object DecoderProtocol {
                     val region = Region(data.readDouble(), data.readDouble(), data.readDouble(), data.readDouble())
                     val quality = data.readInt()
                     val frame = PosterFrame.valueOf(data.readString()!!)
-                    engine.render(source, target, width, height, region, quality, frame)
+                    val turn = data.readInt()
+                    engine.render(source, target, width, height, region, quality, frame, turn)
                     reply.writeInt(OK)
                 }
 

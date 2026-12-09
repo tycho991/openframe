@@ -210,6 +210,14 @@ adb shell appops set io.github.tycho991.openframe WRITE_SETTINGS allow
 The brightness stays as openframe last set it after uninstalling; choose "Android's setting" first, or set it again in
 Android's quick settings.
 
+## Section and rotation
+
+"Choose section" in a photo's detail view in the admin interface sets the part the frame shows, and its two buttons
+turn the photo left or right in quarter turns. Section and rotation stay in the frame's index: openframe never
+writes them into the file, so they work the same for local files, remote sources and videos. Width, height and
+section in the API describe the turned picture. A file replaced by one of the same aspect ratio keeps both; a
+different one, such as a crop or a turn by another app, drops both.
+
 ## Captions and place names
 
 Every photo can carry a comment of up to 500 characters, written in its detail view in the admin interface. The
@@ -243,7 +251,7 @@ python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesAS
 ## Videos
 
 Videos are items of the slideshow like photos, from the photo folder, uploads and remote sources. They have the same
-order, albums, comments, place, section and fill mode, and they are hidden, deleted and restored like photos; the
+order, albums, comments, place, section, rotation and fill mode, and they are hidden, deleted and restored like photos; the
 API and the admin interface still call every item a photo.
 
 - **Formats**: MP4 (also `.m4v`), QuickTime (`.mov`), 3GP and WebM, told by their content. A video is taken only if

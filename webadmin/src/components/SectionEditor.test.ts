@@ -22,6 +22,7 @@ describe("Warning for an enlarged section", () => {
       width,
       height,
       crop,
+      rotation: 0,
       urls: { thumb: "/t", display: "/d", full: "/f", video: null },
     } as unknown as Photo;
     return render(SectionEditor, {
@@ -58,5 +59,40 @@ describe("Warning for an enlarged section", () => {
       "etwa 42 % der Bildschirmauflösung",
     );
     i18n.lang = "en";
+  });
+});
+
+/** Spec web-admin, "Rotate in the section editor" (openspec change rotate-photos, decision 10). */
+describe("Rotate in the section editor", () => {
+  const screen = { width: 1920, height: 1200 };
+
+  function editor(rotation: number, width: number, height: number): string {
+    i18n.lang = "en";
+    const photo = {
+      id: "local-1",
+      path: "a.jpg",
+      width,
+      height,
+      crop: null,
+      rotation,
+      urls: { thumb: "/t", display: "/d", full: "/f", video: null },
+    } as unknown as Photo;
+    return render(SectionEditor, {
+      props: { photo, screen, fillMode: "fit", onsave: async () => {}, oncancel: () => {} },
+    }).body;
+  }
+
+  it("offers rotate left and rotate right in a group", () => {
+    const body = editor(0, 4000, 3000);
+    expect(body).toMatch(/role="group" aria-label="Rotate"/);
+    expect(body).toMatch(/<button[^>]*aria-label="Rotate left"/);
+    expect(body).toMatch(/<button[^>]*aria-label="Rotate right"/);
+  });
+
+  it("starts at the saved rotation and shows the full size unturned by the editor", () => {
+    const body = editor(90, 3000, 4000);
+    expect(body).toMatch(/data-rotation="90"/);
+    // The full size comes turned already: no further rotation of the image before a button is pressed.
+    expect(body).not.toMatch(/rotate\(/);
   });
 });

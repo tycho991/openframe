@@ -4,6 +4,7 @@ import com.drew.imaging.ImageMetadataReader
 import com.drew.metadata.exif.ExifIFD0Directory
 import com.drew.metadata.exif.ExifSubIFDDirectory
 import com.drew.metadata.exif.GpsDirectory
+import io.github.tycho991.openframe.core.platform.ExifOrientation
 import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
 import io.github.tycho991.openframe.core.platform.ImageMetadata
@@ -54,6 +55,9 @@ class JvmMediaEngine(
 
     /** The region of every render, in order. */
     val regions: MutableList<Region> = Collections.synchronizedList(mutableListOf())
+
+    /** The own rotation of every render, in order. */
+    val turns: MutableList<Int> = Collections.synchronizedList(mutableListOf())
 
     /** What a probe or a render of a file throws instead of decoding it, for example an [OutOfMemoryError]. */
     @Volatile var probeFailure: (File) -> Throwable? = { null }
@@ -124,10 +128,12 @@ class JvmMediaEngine(
         region: Region,
         quality: Int,
         frame: PosterFrame,
+        turn: Int,
     ) {
         renders.incrementAndGet()
         regions += region
         frames += frame
+        turns += turn
         renderFailure(source)?.let { throw it }
         val format = runCatching { MediaFormats.detect(source) }.getOrNull()
         if (format != null && format.isVideo) {
@@ -137,7 +143,8 @@ class JvmMediaEngine(
             write(poster(width, height), target, quality)
             return
         }
-        val rotated = rotate(decode(source), orientation(source))
+        // The own rotation composes with the EXIF orientation, as on the device (design decision 7 of rotate-photos).
+        val rotated = rotate(decode(source), ExifOrientation.turned(orientation(source), turn))
         val x = (region.x * rotated.width).roundToInt().coerceIn(0, rotated.width - 1)
         val y = (region.y * rotated.height).roundToInt().coerceIn(0, rotated.height - 1)
         val part =

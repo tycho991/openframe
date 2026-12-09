@@ -291,8 +291,8 @@ class LocalPhotoSource(
             takenAtMs = CaptureDates.plausible(info.takenAt)?.toEpochMilli() ?: mtime,
             fileSize = file.length(),
             modifiedMs = mtime,
-            // Hidden state, comment and section are taken over when the entry is applied (PhotoEntry.withStateOf), and
-            // the version is assigned there.
+            // Hidden state, comment, section and own rotation are taken over when the entry is applied
+            // (PhotoEntry.withStateOf), and the version is assigned there.
             version = 0,
             gps = info.gps,
             metadataVersion = PhotoEntry.METADATA_VERSION,

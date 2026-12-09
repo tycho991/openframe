@@ -55,6 +55,34 @@ class PresentationTest {
         }
     }
 
+    /** Design decision 5 of `rotate-photos`; the same vectors as `presentation.test.ts`. */
+    @Test
+    fun `A section turns with the picture`() {
+        val file = File(System.getProperty("openframe.presentationCases"))
+        val cases =
+            Json
+                .parseToJsonElement(file.readText())
+                .jsonObject
+                .getValue("turnCases")
+                .jsonArray
+        assertTrue(cases.size >= 5)
+        for (case in cases.map { it.jsonObject }) {
+            val scenario = case.string("scenario")
+            val crop = case.obj("crop").let { Crop(it.double("x"), it.double("y"), it.double("zoom")) }
+            val expected = case.obj("expected")
+            val actual = crop.turned(case.int("from"), case.int("to"))
+            assertEquals(expected.double("x"), actual.x, 1e-9, "x in $scenario")
+            assertEquals(expected.double("y"), actual.y, 1e-9, "y in $scenario")
+            assertEquals(expected.double("zoom"), actual.zoom, 0.0, "zoom in $scenario")
+        }
+        // Four single steps give the start back.
+        val start = Crop(0.37, 0.81, 2.0)
+        var turned = start
+        for (step in 0 until 4) turned = turned.turned(step * 90, step * 90 + 90)
+        assertEquals(start.x, turned.x, 1e-12)
+        assertEquals(start.y, turned.y, 1e-12)
+    }
+
     @Test
     fun `The window is moved inward at all four edges`() {
         // 4800×3000 at zoom 2 shows half of each direction.

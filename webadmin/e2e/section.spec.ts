@@ -2,10 +2,14 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiAsBrowser, detailSettled, openAlbum, pairInUi, photoDetail, reset, usb } from "./helpers";
 
 // Spec `web-admin`: Edit photos (detail view as the frame shows the photo), Choose a section, Section editor on the
-// phone. The test server's screen is 1024×600 in `landscape`; `rotated6.jpg` is a portrait photo of 300×400.
+// phone, Rotate in the section editor. The test server's screen is 1024×600 in `landscape`; `rotated6.jpg` is a
+// portrait photo of 300×400.
 
 interface Photo {
   id: string;
+  width: number;
+  height: number;
+  rotation: number;
   crop: { x: number; y: number; zoom: number } | null;
   presentation: { x: number; y: number; width: number; height: number; zoom: number };
 }
@@ -194,6 +198,9 @@ test("Section editor on the phone", async ({ page }) => {
   // The warning about the enlarged part wraps within the screen.
   const warning = await box(page.getByRole("status").filter({ hasText: "Der Rahmen vergrößert" }));
   expect(warning.x + warning.width).toBeLessThanOrEqual(390);
+  // Rotate in the section editor › Turn on the phone: both buttons are among those checked below.
+  await expect(page.getByRole("button", { name: "Nach links drehen" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nach rechts drehen" })).toBeVisible();
   for (const button of await page
     .getByRole("dialog", { name: "Ausschnitt wählen" })
     .getByRole("button")
@@ -228,4 +235,75 @@ test("Section editor on the phone", async ({ page }) => {
   await expect
     .poll(async () => Number(await viewport(page).getAttribute("data-zoom")))
     .toBeGreaterThan(zoomBefore);
+});
+
+const save = (page: Page) =>
+  page.getByRole("dialog", { name: "Ausschnitt wählen" }).getByRole("button", { name: "Speichern" }).click();
+
+test("Turn a photo and save", async ({ page }) => {
+  await openDetail(page);
+  await expect(page.getByText("300 × 400")).toBeVisible();
+  await openEditor(page);
+  await page.getByRole("button", { name: "Nach rechts drehen" }).click();
+  await expect(viewport(page)).toHaveAttribute("data-rotation", "90");
+  // The preview turns the full size at once: the turned picture is landscape in the viewport.
+  const turned = await box(viewport(page).locator("img"));
+  expect(turned.width).toBeGreaterThan(turned.height);
+  await save(page);
+  await expect(page.getByRole("dialog", { name: "Ausschnitt wählen" })).toBeHidden();
+  const photo = await onlyPhoto(page);
+  expect(photo.rotation).toBe(90);
+  expect([photo.width, photo.height]).toEqual([400, 300]);
+  await expect(page.getByText("400 × 300")).toBeVisible();
+});
+
+test("Turned section stays on the spot", async ({ page }) => {
+  await openDetail(page);
+  const id = (await onlyPhoto(page)).id;
+  await apiAsBrowser(page, `/photos/${id}`, {
+    method: "PATCH",
+    body: { crop: { x: 0.5, y: 0.2, zoom: 1.5 } },
+  });
+  await page.reload();
+  await openAlbum(page, "");
+  await page.locator(".tile").first().click();
+  await openEditor(page);
+  await page.getByRole("button", { name: "Nach rechts drehen" }).click();
+  await save(page);
+  await expect(page.getByRole("dialog", { name: "Ausschnitt wählen" })).toBeHidden();
+  const photo = await onlyPhoto(page);
+  expect(photo.rotation).toBe(90);
+  // The face near the top is near the right edge now.
+  expect(photo.crop!.x).toBeCloseTo(0.8, 4);
+  expect(photo.crop!.y).toBeCloseTo(0.5, 4);
+  expect(photo.crop!.zoom).toBeCloseTo(1.5, 4);
+});
+
+test("Turn and cancel", async ({ page }) => {
+  await openDetail(page);
+  await openEditor(page);
+  await page.getByRole("button", { name: "Nach links drehen" }).click();
+  await expect(viewport(page)).toHaveAttribute("data-rotation", "270");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByRole("dialog", { name: "Ausschnitt wählen" })).toBeHidden();
+  const photo = await onlyPhoto(page);
+  expect(photo.rotation).toBe(0);
+  expect(photo.crop).toBeNull();
+});
+
+test("Automatic after turning", async ({ page }) => {
+  await openDetail(page);
+  const id = (await onlyPhoto(page)).id;
+  await apiAsBrowser(page, `/photos/${id}`, { method: "PATCH", body: { crop: { x: 0.5, y: 0, zoom: 1 } } });
+  await page.reload();
+  await openAlbum(page, "");
+  await page.locator(".tile").first().click();
+  await openEditor(page);
+  await page.getByRole("button", { name: "Nach rechts drehen" }).click();
+  await page.getByRole("button", { name: "Automatisch" }).click();
+  await save(page);
+  await expect(page.getByRole("dialog", { name: "Ausschnitt wählen" })).toBeHidden();
+  const photo = await onlyPhoto(page);
+  expect(photo.rotation).toBe(90);
+  expect(photo.crop).toBeNull();
 });

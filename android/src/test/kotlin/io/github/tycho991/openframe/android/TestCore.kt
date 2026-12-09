@@ -106,6 +106,7 @@ internal object TestCore {
             region: Region,
             quality: Int,
             frame: PosterFrame,
+            turn: Int,
         ) = throw IOException("no images in this test")
     }
 
