@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.0](https://github.com/tycho991/openframe/compare/v0.18.1...v0.19.0) (2026-12-09)
+
+
+### Features
+
+* check skipped files again after an update and on "Sync now" ([#175](https://github.com/tycho991/openframe/issues/175)) ([3e58c37](https://github.com/tycho991/openframe/commit/3e58c37774e9dff4f64a5bf43a2502838b9ac16b))
+* rotate photos and videos in quarter turns ([#180](https://github.com/tycho991/openframe/issues/180)) ([46c208d](https://github.com/tycho991/openframe/commit/46c208dad149e3001826faa1de9bf31065d07ace))
+
 ## [0.18.1](https://github.com/tycho991/openframe/compare/v0.18.0...v0.18.1) (2026-12-05)
 
 
