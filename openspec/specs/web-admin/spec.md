@@ -95,7 +95,7 @@ The section editor SHALL be usable on a phone from 360 px width: its viewport SH
 - **THEN** the viewport takes the width of the screen, the photo can be moved with one finger and zoomed with two, and all buttons are reachable without scrolling sideways
 
 ### Requirement: Upload in the interface
-It SHALL be possible to upload photos by file selection and by drag and drop, optionally into an existing album at any depth or into a new album, also below an existing one. Progress SHALL be visible per file. Errors SHALL be reported per file without aborting the other uploads. With "New album" chosen, the upload SHALL NOT start before the new album has a name, and the name field SHALL say so.
+It SHALL be possible to upload photos and videos by file selection and by drag and drop, optionally into an existing album at any depth or into a new album, also below an existing one. Progress SHALL be visible per file. Errors SHALL be reported per file without aborting the other uploads. With "New album" chosen, the upload SHALL NOT start before the new album has a name, and the name field SHALL say so.
 
 #### Scenario: Partial failure
 - **WHEN** the user uploads five files, one of which is a text file
@@ -108,6 +108,10 @@ It SHALL be possible to upload photos by file selection and by drag and drop, op
 #### Scenario: New album without a name
 - **WHEN** the user chooses "New album", adds a photo and leaves the name empty
 - **THEN** "Start upload" is disabled, the name field says that a name is needed, and nothing is uploaded
+
+#### Scenario: Video the frame cannot play
+- **WHEN** the user uploads a photo and a video that the frame cannot play
+- **THEN** the photo is uploaded, and the video's row says that the frame cannot play this video
 
 ### Requirement: Albums
 The interface SHALL have no separate albums section. Each album heading in the photo overview SHALL have a switch that hides and unhides the album with its sub-albums and shows whether its photos are visible. A sub-album whose state differs from its parent SHALL be marked as an exception. The heading for photos without an album SHALL have no switch.
@@ -952,3 +956,65 @@ The frame's place SHALL be chosen by typing at least 2 characters of its name. T
 #### Scenario: Mode sun without a place
 - **WHEN** the user chooses "By the sun" on a frame without a place and has not picked one
 - **THEN** saving is not possible, and the place field says that a place is needed
+
+### Requirement: Videos in the overview
+The overview SHALL show a video by its thumbnail with a play symbol and its length in minutes and seconds, so that
+videos and photos can be told apart. Selecting, hiding, deleting and moving to the trash SHALL work for videos as for
+photos.
+
+#### Scenario: Clip in the grid
+- **WHEN** the overview shows a video of 75 seconds
+- **THEN** its tile shows the thumbnail with a play symbol and "1:15"
+
+### Requirement: Video in the detail view
+The detail view of a video SHALL play it muted with the browser's controls, in the frame's aspect ratio with the same
+black borders as the frame. It SHALL show the frame's part; where a section zooms in further than filling the frame's
+aspect ratio needs, it SHALL show the smallest part around it that fills that ratio. Its data SHALL include the length.
+
+#### Scenario: Open a clip
+- **WHEN** the user opens a video in the detail view
+- **THEN** the video can be played there without sound until the user turns it up, and the part shown is the one the
+  frame shows
+
+#### Scenario: Clip with a zoomed section
+- **WHEN** the user opens a video whose section has the zoom 1.5
+- **THEN** the detail view shows a larger part of the video than the frame, centred on the frame's part, and the
+  section editor shows the zoom
+
+### Requirement: Sound of videos in the interface
+The settings SHALL offer "Sound of videos" as a switch for `videoSound`, with the note that the frame plays at
+Android's media volume and stays silent while the display is off or dark.
+
+#### Scenario: Switch on the sound
+- **WHEN** the user switches on "Sound of videos" and saves
+- **THEN** `videoSound` is on, and the next video on the frame plays with sound
+
+### Requirement: Rotate in the section editor
+The section editor SHALL offer "Rotate left" and "Rotate right", for photos and videos. Each SHALL turn the picture in the viewport by a quarter turn at once, counterclockwise or clockwise, with the section turning with it, and the zoom range and the warning SHALL follow the turned picture. "Save" SHALL store rotation and section together, closing without saving SHALL keep both, and "Automatic" SHALL remove only the section.
+
+#### Scenario: Turn a photo and save
+- **WHEN** the user opens the editor for a landscape photo of 4000×3000 pixels, chooses "Rotate right" and saves
+- **THEN** the frame shows the photo turned clockwise, and the detail view shows it turned with the dimensions 3000 × 4000
+
+#### Scenario: Turn and cancel
+- **WHEN** the user chooses "Rotate left" in the editor and closes it without saving
+- **THEN** the photo's rotation and section are unchanged
+
+#### Scenario: Turned section stays on the spot
+- **WHEN** the editor shows a photo with a section on a face near the top and the user chooses "Rotate right"
+- **THEN** the viewport shows the turned photo with the face still in view, now near the right edge of the photo
+
+#### Scenario: Automatic after turning
+- **WHEN** the user chooses "Rotate right", then "Automatic", and saves
+- **THEN** the photo has the new rotation and no section, and the fill mode applies to the turned photo
+
+#### Scenario: Turn on the phone
+- **WHEN** the editor is open at 360 px width
+- **THEN** "Rotate left" and "Rotate right" are visible without horizontal scrolling and at least 44 px high and wide
+
+### Requirement: Turned video in the detail view
+The detail view SHALL play a video with its own rotation turned, with the same part and the same black borders as the frame and muted until the user turns the sound on. Its controls for playing, pausing and sound SHALL stay upright and inside the visible box.
+
+#### Scenario: Open a turned clip
+- **WHEN** the user opens a video with the rotation 90 in the detail view
+- **THEN** the video plays turned clockwise as the frame shows it, and play, pause and sound can be used with upright controls

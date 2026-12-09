@@ -6,11 +6,15 @@ Shows the library's visible photos on the frame as a smooth fullscreen slideshow
 ## Requirements
 
 ### Requirement: Change photos in fullscreen
-The frame SHALL show the library's visible photos one after another in fullscreen and switch to the next photo after the configured interval. After the last photo the slideshow SHALL start over from the beginning.
+The frame SHALL show the library's visible photos one after another in fullscreen and switch to the next photo after the configured interval. A video SHALL stay until it has played to its end, and at least for the interval (see `video-playback`). After the last photo the slideshow SHALL start over from the beginning.
 
 #### Scenario: Change after interval
 - **WHEN** the interval is set to 30 seconds and a photo has been shown for 30 seconds
 - **THEN** the frame shows the next visible photo
+
+#### Scenario: Video longer than the interval
+- **WHEN** the interval is set to 30 seconds and the item on screen is a video of 90 seconds
+- **THEN** the frame shows the next visible item when the video has ended
 
 #### Scenario: Wrap-around
 - **WHEN** the last photo of the order has been shown and the interval expires
@@ -136,7 +140,7 @@ A section SHALL keep its focus point when the frame's orientation or screen chan
 - **THEN** the frame shows it around the same focus point with zoom 2
 
 ### Requirement: Current part of the photo on screen
-When the photo on screen shows a part made for an older section, fill mode or orientation, the frame SHALL render its current part at once and switch to it as soon as it is ready, while the photo is still on screen. This SHALL hold for a section set or removed while the photo is on screen and for a photo brought back by a step. The switch SHALL NOT start the photo's interval over.
+When the photo on screen shows a part made for an older section, rotation, fill mode or orientation, the frame SHALL render its current part at once and switch to it as soon as it is ready, while the photo is still on screen. This SHALL hold for a section set or removed or a rotation changed while the photo is on screen and for a photo brought back by a step. The switch SHALL NOT start the photo's interval over.
 
 #### Scenario: Section of the photo on screen
 - **WHEN** a client sets a section on the photo on screen
@@ -153,6 +157,14 @@ When the photo on screen shows a part made for an older section, fill mode or or
 #### Scenario: Next photo before the switch
 - **WHEN** the slideshow moves on before the new part of the photo on screen is ready
 - **THEN** the next photo appears as usual, and the photo shows its new part when it appears again
+
+#### Scenario: Photo on screen turned
+- **WHEN** a client sets the rotation 90 on the photo on screen
+- **THEN** within a few seconds the frame shows that photo turned, and the next photo follows after the interval that was already running
+
+#### Scenario: Video playing turned
+- **WHEN** a client sets the rotation 180 on the video that is playing
+- **THEN** the video goes on playing, turned upside down from then on, without starting over
 
 ### Requirement: Orientation of the frame
 The frame SHALL run in the configured format, `landscape` (default) or `portrait`. Within the format it MAY follow the orientation sensor, that is, rotate by 180°. A change of format SHALL take effect without restarting the app.
@@ -395,3 +407,18 @@ The frame SHALL render display sizes ahead of time only for the next 10 photos o
 #### Scenario: Server of all photos unreachable
 - **WHEN** every visible photo is a remote photo whose original is not stored and its server cannot be reached
 - **THEN** the frame tries at most 3 photos in a row, then waits one interval before it tries the next ones, and keeps trying every interval
+
+### Requirement: Rotation of a photo
+A photo or video with its own rotation SHALL be shown turned clockwise by it, on top of its EXIF orientation or the rotation stored in the video. Section and fill mode SHALL apply to the turned picture, without distortion and with black borders. The poster of a turned video and the moving video SHALL show the same part.
+
+#### Scenario: Scan on its side
+- **WHEN** a landscape photo without EXIF orientation has the rotation 270 and the frame is in `landscape` in the fill mode `fit`
+- **THEN** the frame shows it upright as a portrait picture, whole, with black borders on the left and right
+
+#### Scenario: Clip upside down
+- **WHEN** a video recorded upside down has the rotation 180
+- **THEN** the frame plays it upright, and its poster shows the same part, upright as well
+
+#### Scenario: Turned clip with a section
+- **WHEN** a video of 1920×1080 pixels has the rotation 90 and the section x 0.5, y 0.3, zoom 1.5
+- **THEN** the frame plays the part of the turned video around that focus point, the same part as its poster
