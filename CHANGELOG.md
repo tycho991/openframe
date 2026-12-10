@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/tycho991/openframe/compare/v0.19.0...v0.19.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update app dependencies ([#177](https://github.com/tycho991/openframe/issues/177)) ([2a854f0](https://github.com/tycho991/openframe/commit/2a854f010e14c32c78a025dd124fca34b9b422db))
+
 ## [0.19.0](https://github.com/tycho991/openframe/compare/v0.18.1...v0.19.0) (2026-12-09)
 
 
