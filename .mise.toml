@@ -1,6 +1,6 @@
 [tools]
 java = "temurin-17.0.21+9"
-node = "24.22.3"
+node = "24.23.0"
 "npm:@fission-ai/openspec" = "1.17.0"
 
 [env]
