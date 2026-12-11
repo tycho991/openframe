@@ -1,7 +1,7 @@
 [tools]
 java = "temurin-17.0.21+9"
 node = "26.14.0"
-"npm:@fission-ai/openspec" = "1.17.0"
+"npm:@fission-ai/openspec" = "2.3.0"
 
 [env]
 OPENSPEC_TELEMETRY = "0"
@@ -9,17 +9,16 @@ REDOCLY_TELEMETRY = "off"
 REDOCLY_SUPPRESS_UPDATE_NOTICE = "true"
 DO_NOT_TRACK = "1"
 
-# OpenSpec reads profile and delivery from the machine's global config
-# (~/.config/openspec/config.json). The tasks set them before init and before
+# OpenSpec reads the profile from the machine's global config
+# (~/.config/openspec/config.json). The tasks set it before init and before
 # every update so that every machine and the CI generate the same skills.
+# Since OpenSpec 2.0 the skills live in .agents/skills/, with links to them in
+# .claude/skills/, and there are no slash commands any more.
 [tasks.openspec-profile]
-description = "Set the OpenSpec profile and delivery for this project (before openspec init)"
-run = [
-  "openspec config set profile core",
-  "openspec config set delivery both",
-]
+description = "Set the OpenSpec profile for this project (before openspec init)"
+run = "openspec config set profile core"
 
 [tasks.openspec-sync]
-description = "Adapt skills and commands to the pinned OpenSpec version and the project profile"
+description = "Adapt the skills to the pinned OpenSpec version and the project profile"
 depends = ["openspec-profile"]
 run = "openspec update --force"
