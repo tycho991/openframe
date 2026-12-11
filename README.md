@@ -605,10 +605,13 @@ GitHub settings, all made by the owner (release-pipeline, design decision 8):
 Changes are planned as an OpenSpec change (proposal, specs, design, tasks under
 `openspec/changes/`) and then implemented. In Claude Code:
 
-1. `/opsx:propose` for a new change
+1. `/openspec-propose` for a new change
 2. `openspec validate <name>` and `openspec show <name>`
-3. `/opsx:apply` to implement
-4. `/opsx:archive` or `openspec archive <name> --yes`
+3. `/openspec-apply-change` to implement
+4. `/openspec-archive-change` or `openspec archive <name> --yes`
+
+The skills live in `.agents/skills/`; `.claude/skills/` holds links to them. `/openspec` is the
+starting point when no other skill fits.
 
 Node and OpenSpec are pinned in `.mise.toml`. Renovate raises the version by PR, and
 the workflow `renovate-artifacts` pushes the regenerated skills to its branch. By hand,
@@ -622,4 +625,4 @@ git add -A && git commit -m "Update OpenSpec skills"
 ```
 
 The drift check in `.github/workflows/openspec-drift.yml` makes sure that the
-committed skills and commands match the pinned version exactly.
+committed skills and their links match the pinned version exactly.

@@ -95,15 +95,21 @@ jobs:
         with:
           name: regenerated-patch
           path: ${{ runner.temp }}/patch
-      # Only the two kinds of generated files, only as regular files.
+      # Only the two kinds of generated files, as regular files; in .claude/skills/ also OpenSpec's links, each
+      # to the skill of the same name in .agents/skills/.
       - name: Apply the patch
         run: |
           git apply --index "$RUNNER_TEMP/patch/regenerated.patch"
           git diff --cached --raw
           # Fields: :old-mode new-mode old-sha new-sha status path. A deletion has the new mode 000000.
-          bad=$(git diff --cached --raw --no-renames | awk '$2 != "100644" && $5 != "D"')
+          bad=$(git diff --cached --raw --no-renames --no-abbrev | while read -r _ mode _ sha status path; do
+            if [ "$status" = D ] || [ "$mode" = 100644 ]; then continue; fi
+            if [ "$mode" = 120000 ] && [[ "$path" =~ ^\.claude/skills/([a-z0-9-]+)$ ]] &&
+              [ "$(git cat-file -p "$sha")" = "../../.agents/skills/${BASH_REMATCH[1]}" ]; then continue; fi
+            echo "$mode $path"
+          done)
           paths=$(git diff --cached --name-only --no-renames)
-          outside=$(grep -vE '^(gradle/verification-metadata\.xml|\.claude/skills/[^/]+/SKILL\.md|\.claude/commands/[a-z0-9/-]+\.md)$' <<<"$paths" || true)
+          outside=$(grep -vE '^(gradle/verification-metadata\.xml|\.agents/skills/\.openspec-target|\.agents/skills/[a-z0-9-]+/(SKILL|references/[a-z0-9-]+)\.md|\.claude/skills/[a-z0-9-]+(/SKILL\.md)?|\.claude/commands/[a-z0-9/-]+\.md)$' <<<"$paths" || true)
           if [ -n "$outside" ] || [ -n "$bad" ]; then
             echo "The patch touches more than the generated files:" >&2
             echo "$outside$bad" >&2

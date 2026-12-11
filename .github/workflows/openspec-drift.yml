@@ -47,7 +47,11 @@ jobs:
       - name: Check skill names
         run: |
           rc=0
-          for f in .claude/skills/*/SKILL.md; do
+          # .claude/skills/ holds links to .agents/skills/; a broken link would hide a skill.
+          for l in .claude/skills/*; do
+            [ -L "$l" ] && [ ! -e "$l" ] && { echo "::error file=$l::broken link"; rc=1; }
+          done
+          for f in .agents/skills/*/SKILL.md .claude/skills/*/SKILL.md; do
             [ -e "$f" ] || continue
             name=$(basename "$(dirname "$f")")
             echo "$name" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || { echo "::error file=$f::invalid skill name $name"; rc=1; }

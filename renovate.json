@@ -66,7 +66,7 @@
       "semanticCommitType": "fix"
     },
     {
-      "description": "Every major only after approval on the dependency dashboard: it needs work of its own (Node stays on 24 and TypeScript on 5 for openapi-typescript and typescript-eslint, AGP majors change the build)",
+      "description": "Every major only after approval on the dependency dashboard: it needs work of its own (TypeScript stays on 5 for openapi-typescript and typescript-eslint, AGP majors change the build)",
       "matchUpdateTypes": [
         "major"
       ],
