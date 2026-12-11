@@ -23,7 +23,7 @@
     "@playwright/test": "1.65.2",
     "@redocly/cli": "2.87.0",
     "@sveltejs/vite-plugin-svelte": "7.3.2",
-    "@types/node": "24.19.4",
+    "@types/node": "26.6.11",
     "eslint": "10.16.0",
     "eslint-plugin-svelte": "3.24.1",
     "globals": "17.15.0",
