@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/tycho991/openframe/compare/v0.21.0...v0.21.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* keep the order right when the photo on screen leaves it ([#198](https://github.com/tycho991/openframe/issues/198)) ([9f1803f](https://github.com/tycho991/openframe/commit/9f1803f8afe213644c32162f4d7ddfeb275b292c))
+
 ## [0.21.0](https://github.com/tycho991/openframe/compare/v0.20.0...v0.21.0) (2026-12-16)
 
 
