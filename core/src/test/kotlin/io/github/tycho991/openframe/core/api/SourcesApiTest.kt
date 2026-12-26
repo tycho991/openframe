@@ -99,6 +99,14 @@ class SourcesApiTest {
 
     // --- List and access
 
+    /** Spec `admin-access`: Method not allowed on a known path › Login path with GET. */
+    @Test
+    fun `GET on the login path answers 405 instead of looking for a source`() {
+        val res = frame.get("/api/v1/sources/login")
+        assertEquals(405, res.statusCode(), res.body())
+        assertEquals("POST", res.headers().firstValue("allow").get())
+    }
+
     @Test
     fun `No sources at the start`() {
         assertEquals(emptyList<SourceDto>(), list())

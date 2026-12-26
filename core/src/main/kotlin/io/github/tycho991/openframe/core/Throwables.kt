@@ -1,4 +1,10 @@
 package io.github.tycho991.openframe.core
 
-/** [this] and its causes, innermost last; a cause that is its own cause ends the chain. */
-fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) { it.cause.takeIf { c -> c !== it } }
+import java.util.Collections
+import java.util.IdentityHashMap
+
+/** [this] and its causes, innermost last; the chain ends at a cause it has already returned, so a cycle ends too. */
+fun Throwable.causes(): Sequence<Throwable> {
+    val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+    return generateSequence(this) { it.cause }.takeWhile { seen.add(it) }
+}

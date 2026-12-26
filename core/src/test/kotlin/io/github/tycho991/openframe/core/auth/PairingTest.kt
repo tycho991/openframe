@@ -266,6 +266,27 @@ class PairingTest {
         assertEquals("Unknown device", DeviceName.fromUserAgent(null))
     }
 
+    /** Spec `admin-access`: Device name from the browser › User-Agent with a control character. */
+    @Test
+    fun `A name from the User-Agent has no control characters`() {
+        assertEquals("Bot", DeviceName.fromUserAgent("Bot\u0007Evil/1.0"))
+        assertEquals("Unknown device", DeviceName.fromUserAgent("\u0001\u0002"))
+        assertEquals("a".repeat(31), DeviceName.fromUserAgent("a".repeat(31) + "\uD83D\uDE00/1.0"))
+    }
+
+    /** Spec `admin-access`: Device name from the browser › Emoji at the limit. */
+    @Test
+    fun `A name is not cut inside a character`() {
+        val res = pair(requestCode(), "a".repeat(63) + "\\uD83D\\uDE00")
+        assertEquals(201, res.statusCode())
+        assertEquals(
+            "a".repeat(63),
+            clients.clients.value
+                .single()
+                .name,
+        )
+    }
+
     @Test
     fun `Invalid inputs`() {
         assertEquals(400, pair("12345").statusCode())

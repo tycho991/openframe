@@ -231,6 +231,45 @@ class ServerLimitsTest {
         }
     }
 
+    /** Spec `admin-access`: Body deadline after waiting for the frame › Large body while the frame is busy. */
+    @Test
+    fun `A large JSON body waiting for a handler slot does not time out`() {
+        val busy =
+            Router().apply {
+                post("/api/v1/busy", Access.PUBLIC) {
+                    Thread.sleep(2_000)
+                    HttpResponse.noContent()
+                }
+                post("/api/v1/echo", Access.PUBLIC) { req ->
+                    req.bodyObject(maxBytes = 1024 * 1024)
+                    HttpResponse.noContent()
+                }
+            }
+        // One handler slot, and a body deadline shorter than the time the slot is taken.
+        val server =
+            NanoHttpServer(
+                "127.0.0.1",
+                0,
+                Dispatchers.IO.limitedParallelism(1),
+                HttpPipeline(busy, NO_AUTH, log)::handle,
+                limits,
+                log,
+            ).also { it.startServer() }
+        closeables += AutoCloseable { server.stop() }
+        val holder = connect(server.port, "127.0.0.1")
+        holder.getOutputStream().write("POST /api/v1/busy HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n".toByteArray())
+        Thread.sleep(200)
+        val json = """{"text":"${"x".repeat(100 * 1024)}"}"""
+        val socket = connect(server.port, "127.0.0.1")
+        socket.getOutputStream().write(
+            ("POST /api/v1/echo HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n" + json)
+                .toByteArray(),
+        )
+        val res = readResponse(socket.getInputStream())
+        assertEquals(204, res.status, res.body)
+        assertEquals(204, readResponse(holder.getInputStream()).status)
+    }
+
     @Test
     fun `Oversized pairing body`() {
         PairingHarness(dir).use { h ->
