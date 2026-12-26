@@ -7,6 +7,7 @@ import io.github.tycho991.openframe.core.library.PhotoIndexStore
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.platform.MediaEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -118,6 +119,16 @@ class SourceRegistry(
         val kind = kindOf(old) ?: return
         scope.launch {
             scheduler?.awaitNoSync()
+            // The new credentials reach the storage first: a power cut or a full storage must not leave only revoked
+            // ones in `sources.json` (design decision 4 of `core-storage-fixes`). Without them the old ones stay valid.
+            try {
+                configs.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.w(TAG, "The new credentials of $id could not be stored, so the old ones are not revoked: ${e.message}")
+                return@launch
+            }
             revoke(id, kind, old)
         }
     }

@@ -71,9 +71,13 @@ class FakeKind(
 ) : SourceKind {
     var revoked = 0
 
+    /** Called at every revocation, before it is counted. */
+    @Volatile var onRevoke: (StoredSource) -> Unit = {}
+
     override fun remoteFolder(source: StoredSource): RemoteFolder = folders(source)
 
     override fun revoke(source: StoredSource) {
+        onRevoke(source)
         revoked++
     }
 

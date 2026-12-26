@@ -181,6 +181,11 @@ class NextcloudConnector(
             revokeNew(done)
             val code = if (e.code == "too_many_sources") SourceErrorCodes.TOO_MANY_SOURCES else SourceErrorCodes.UNEXPECTED
             LoginState("failed", error = e.message, code = code)
+        } catch (e: RuntimeException) {
+            // Anything else after the approval: the new app password must not stay active on the server either (design
+            // decision 7 of `core-storage-fixes`).
+            revokeNew(done)
+            throw e
         }
     }
 

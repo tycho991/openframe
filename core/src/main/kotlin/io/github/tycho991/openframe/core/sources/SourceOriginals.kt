@@ -64,7 +64,7 @@ class SourceOriginals(
                     .source(entry.source)
                     ?.originals
                     ?.let { store ->
-                        store.fileOf(entry).takeIf { it.isFile }?.also { if (markUsed) store.touch(entry) }
+                        store.fileOf(entry).takeIf { store.has(entry) }?.also { if (markUsed) store.touch(entry) }
                     }
             }
         }

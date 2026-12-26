@@ -10,6 +10,7 @@ import io.github.tycho991.openframe.core.platform.SkipReason
 import io.github.tycho991.openframe.core.settings.FillMode
 import io.github.tycho991.openframe.core.settings.Orientation
 import io.github.tycho991.openframe.core.sources.SourceException
+import io.github.tycho991.openframe.core.syncToStorage
 import kotlinx.coroutines.CompletableDeferred
 import java.io.File
 import java.util.concurrent.Executors
@@ -163,6 +164,8 @@ class RenderCache(
      * entries (design decision 9 of `paired-device-guards`). Asked only after the cache's own trim, never under its lock.
      */
     private val makeRoom: (File, Long) -> Boolean = { _, _ -> false },
+    /** Writes a finished rendering through to the storage before it is renamed into place ([syncToStorage]). */
+    private val syncFile: (File) -> Unit = ::syncToStorage,
 ) {
     private class Job(
         val priority: RenderPriority,
@@ -301,8 +304,9 @@ class RenderCache(
             if (file.name.startsWith('.') || parse(file.name) == null) {
                 junk += file
             } else {
-                // Each file is asked for its time and size once.
-                found += Triple(file.name, file.lastModified(), sizeOf(file))
+                // Each file is asked for its time and size once. A rendering of 0 bytes, left by a power cut, goes as well.
+                val size = sizeOf(file)
+                if (size <= 0) junk += file else found += Triple(file.name, file.lastModified(), size)
             }
         }
         for ((name, time, size) in found.sortedBy { it.second }) add(name, size, time)
@@ -1015,15 +1019,23 @@ class RenderCache(
     ): File {
         val target = File(dir, job.key)
         val tmp = File(dir, ".${job.key}.tmp")
-        engine.render(
-            original,
-            tmp,
-            job.target.size.width,
-            job.target.size.height,
-            job.target.region,
-            frame = job.target.frame,
-            turn = job.target.turn,
-        )
+        try {
+            engine.render(
+                original,
+                tmp,
+                job.target.size.width,
+                job.target.size.height,
+                job.target.region,
+                frame = job.target.frame,
+                turn = job.target.turn,
+            )
+            // Through to the storage before the rename: a power cut must not leave a rendering of 0 bytes.
+            syncFile(tmp)
+        } catch (e: Throwable) {
+            // A failed rendering leaves nothing behind, also not until the next start (design decision 5).
+            tmp.delete()
+            throw e
+        }
         val obsolete = ArrayList<File>()
         val outcome =
             synchronized(lock) {

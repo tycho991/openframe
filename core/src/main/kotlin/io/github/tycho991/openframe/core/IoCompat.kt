@@ -33,3 +33,11 @@ fun InputStream.readFully(
     }
     return total
 }
+
+/**
+ * Writes what [file] holds through to the storage (`fsync`), so that a rename after it never leaves a file of 0 bytes
+ * after a power cut. Opens it for appending, which keeps its content; `FileDescriptor.sync` exists on every API level.
+ */
+fun syncToStorage(file: java.io.File) {
+    java.io.FileOutputStream(file, true).use { it.fd.sync() }
+}
