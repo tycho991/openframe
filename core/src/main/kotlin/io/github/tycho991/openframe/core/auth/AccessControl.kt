@@ -2,6 +2,8 @@ package io.github.tycho991.openframe.core.auth
 
 import io.github.tycho991.openframe.core.http.Authenticator
 import io.github.tycho991.openframe.core.http.HttpRequest
+import io.github.tycho991.openframe.core.singleLine
+import io.github.tycho991.openframe.core.takeChars
 
 /** Bearer token from [ClientRegistry], image signatures from [ImageSigner] of a client that is still paired. */
 class AccessControl(
@@ -71,10 +73,11 @@ object DeviceName {
             }
 
             else -> {
-                userAgent
+                // Control characters become a space and so end the product name (spec "Device name from the browser").
+                singleLine(userAgent)
                     .substringBefore(' ')
                     .substringBefore('/')
-                    .take(32)
+                    .takeChars(32)
                     .ifBlank { "Unknown device" }
             }
         }

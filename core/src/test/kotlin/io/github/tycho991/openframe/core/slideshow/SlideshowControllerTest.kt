@@ -1606,4 +1606,92 @@ class SlideshowControllerTest {
             assertEquals(photo(2), s.shown(), "ended and one full interval passed")
             assertEquals(emptyList<String>(), s.errors())
         }
+
+    /** A video that is ready and two photos that are not, whose renderings fail until [FakeImages.broken] is cleared. */
+    private fun TestScope.videoWithBrokenPhotos(): Setup {
+        val v = video(1, 20_000)
+        return Setup(this, listOf(v, photo(2), photo(3)), allReady = false) {
+            readyIds += v.id
+            renderedFor(listOf(v))
+            broken += listOf(photo(2).id, photo(3).id)
+        }
+    }
+
+    /** Spec `video-playback`: Slideshow goes on after a failed video › Failed video with the server offline. */
+    @Test
+    fun `After a failed video a later interval renders the next photo again`() =
+        runTest {
+            val s = videoWithBrokenPhotos()
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 1_000)
+            s.controller.videoFailed(seq)
+            runCurrent()
+            val tried = s.images.demanded.size
+            assertTrue(tried >= 2, s.images.demanded.toString())
+            s.images.broken.clear()
+            play(s, 30_001)
+            assertTrue(s.images.demanded.size > tried, "a later interval renders on demand again: ${s.images.demanded}")
+            s.images.pending
+                .getValue(s.images.demanded.last())
+                .complete(File("next.jpg"))
+            runCurrent()
+            assertFalse(s.shown()!!.isVideo, "a photo follows without a swipe")
+        }
+
+    /** Spec `video-playback`: Slideshow goes on after a failed video › Video on screen deleted. */
+    @Test
+    fun `After the video on screen is deleted a later interval renders the next photo again`() =
+        runTest {
+            val s = videoWithBrokenPhotos()
+            s.controller.videoStarted(s.showing().seq)
+            play(s, 1_000)
+            s.library -= v1
+            s.visible.value = listOf(photo(2), photo(3))
+            runCurrent()
+            assertEquals(SlideState.Loading, s.controller.state.value)
+            val tried = s.images.demanded.size
+            s.images.broken.clear()
+            play(s, 30_001)
+            assertTrue(s.images.demanded.size > tried, "a later interval renders on demand again: ${s.images.demanded}")
+            s.images.pending
+                .getValue(s.images.demanded.last())
+                .complete(File("next.jpg"))
+            runCurrent()
+            assertFalse(s.shown()!!.isVideo, "a photo comes on screen")
+        }
+
+    /** Spec `slideshow-display`: New interval at once › From a day to 30 seconds. */
+    @Test
+    fun `A shorter interval applies from the change`() =
+        runTest {
+            val day = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 86_400)
+            val s = Setup(this, photos, settings = day)
+            s.pass(this, 3_600)
+            assertEquals(photos[0], s.shown())
+            s.settings.value = day.copy(intervalSeconds = 30)
+            runCurrent()
+            s.pass(this, 29)
+            assertEquals(photos[0], s.shown(), "the new interval counts from the change")
+            s.pass(this, 2)
+            assertEquals(photos[1], s.shown())
+        }
+
+    /** Spec `slideshow-display`: New interval at once, while paused. */
+    @Test
+    fun `An interval change while paused waits for the resume`() =
+        runTest {
+            val hour = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 3_600)
+            val s = Setup(this, photos, settings = hour)
+            s.controller.control(SlideshowAction.PAUSE)
+            s.settings.value = hour.copy(intervalSeconds = 30)
+            runCurrent()
+            s.pass(this, 60)
+            assertEquals(photos[0], s.shown(), "paused")
+            s.controller.control(SlideshowAction.RESUME)
+            s.pass(this, 29)
+            assertEquals(photos[0], s.shown())
+            s.pass(this, 2)
+            assertEquals(photos[1], s.shown())
+        }
 }

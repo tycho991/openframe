@@ -4,6 +4,7 @@ import io.github.tycho991.openframe.core.health.Health
 import io.github.tycho991.openframe.core.health.RunEnd
 import io.github.tycho991.openframe.core.health.RunJournal
 import io.github.tycho991.openframe.core.platform.InstallResult
+import io.github.tycho991.openframe.core.testing.FakeReleaseSource
 import io.github.tycho991.openframe.core.testing.Fixtures
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.time.Duration
 
 /**
@@ -313,5 +315,67 @@ class UpdateInstallTest {
         assertEquals(UpdatePhase.READY, h.state.phase)
         assertEquals(InstallRequest.Accepted, install())
         assertEquals(listOf("create 1", "commit 1"), calls)
+    }
+
+    /** A release source that runs [onLatest] and [onDownload] before asking, as events while a check runs. */
+    private class HookedSource(
+        val inner: FakeReleaseSource,
+    ) : ReleaseSource by inner {
+        var onLatest: () -> Unit = {}
+        var onDownload: () -> Unit = {}
+
+        override fun latest(etag: String?): FetchedRelease? {
+            onLatest()
+            return inner.latest(etag)
+        }
+
+        override fun download(
+            url: String,
+            out: OutputStream,
+            maxBytes: Long,
+        ) {
+            onDownload()
+            inner.download(url, out, maxBytes)
+        }
+    }
+
+    /** Spec `app-update`: Dialog time starts when the dialog opens › Newer release found during a request. */
+    @Test
+    fun `A newer update found during the request gets the dialog and its full time`() {
+        val source = HookedSource(FakeReleaseSource())
+        val hooked = UpdateHarness(File(dir, "hooked"), source)
+        try {
+            source.inner.publish("0.4.0")
+            hooked.start()
+            hooked.minutes(3)
+            assertEquals("0.4.0", hooked.state.readyVersion)
+            hooked.minutes(2)
+            source.inner.publish("0.5.0")
+            // The request arrives while the check asks GitHub, and the download of the newer release takes 15 minutes.
+            source.onLatest = {
+                source.onLatest = {}
+                assertEquals(InstallRequest.Accepted, hooked.manager.install("\"Phone\""))
+            }
+            source.onDownload = {
+                source.onDownload = {}
+                hooked.clock.advance(Duration.ofMinutes(15))
+            }
+            hooked.manager.check()
+            hooked.scope.testScheduler.runCurrent()
+            assertEquals(UpdatePhase.INSTALLING, hooked.state.phase)
+            assertEquals("0.5.0", hooked.state.readyVersion)
+            assertEquals(hooked.clock.monotonic + UpdateManager.DEADLINE_MS, hooked.state.installUntilMono)
+            assertArrayEquals(
+                Fixtures.apk("0.5.0"),
+                hooked.installer.committed.values
+                    .single(),
+            )
+            hooked.minutes(9)
+            assertEquals(UpdatePhase.INSTALLING, hooked.state.phase, "the dialog has its 10 minutes")
+            hooked.minutes(1)
+            assertEquals(UpdateErrorCode.INSTALL_UNANSWERED, hooked.state.error?.code)
+        } finally {
+            hooked.close()
+        }
     }
 }

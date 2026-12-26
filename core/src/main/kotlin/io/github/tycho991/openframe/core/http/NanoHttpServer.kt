@@ -24,7 +24,7 @@ import io.github.tycho991.openframe.core.http.Method as ApiMethod
  * Connections are bounded by [ServerLimits]: in number, per remote address and
  * in time (design decisions 1 to 3 of harden-lan-server). A JSON body up to
  * 64 KiB is read on the connection's thread before the handler gets a slot, so
- * slow bodies hold no handler.
+ * slow bodies hold no handler; the deadline of a larger one starts when the handler reads it.
  *
  * Every answer leaves with the security headers, also when opening its file or stream fails (JSON 404 or 500, never
  * NanoHTTPD's plain text with a path), and HEAD gets the headers of GET without a body.
@@ -96,8 +96,17 @@ class NanoHttpServer internal constructor(
                     return finish(toNano(timeout(), null), connection, close = true)
                 }
             } else {
-                if ((length ?: 0) > 0) connection?.beginBody(if (json) limits.jsonBodyTimeoutMs else null)
-                BoundedInputStream(session.inputStream, length ?: 0).also { unread = it }
+                val bounded = BoundedInputStream(session.inputStream, length ?: 0)
+                if ((length ?: 0) > 0) {
+                    if (json) {
+                        // The deadline of a larger JSON body starts when the handler reads it, not while the request
+                        // waits for a handler slot (spec `admin-access`, "Body deadline after waiting for the frame").
+                        bounded.beforeFirstRead = { connection?.beginBody(limits.jsonBodyTimeoutMs) }
+                    } else {
+                        connection?.beginBody(null)
+                    }
+                }
+                bounded.also { unread = it }
             }
         val method =
             runCatching { ApiMethod.valueOf(session.method.name) }.getOrNull()
@@ -468,7 +477,17 @@ internal class BoundedInputStream(
     input: InputStream,
     private var limit: Long,
 ) : FilterInputStream(input) {
+    /** Runs once, before the first read or skip; [drain] drops it. */
+    var beforeFirstRead: (() -> Unit)? = null
+
+    private fun first() {
+        val action = beforeFirstRead ?: return
+        beforeFirstRead = null
+        action()
+    }
+
     override fun read(): Int {
+        first()
         if (limit <= 0) return -1
         val b = super.read()
         if (b >= 0) limit--
@@ -480,6 +499,7 @@ internal class BoundedInputStream(
         off: Int,
         len: Int,
     ): Int {
+        first()
         if (limit <= 0) return -1
         val n = super.read(b, off, minOf(len.toLong(), limit).toInt())
         if (n > 0) limit -= n
@@ -487,6 +507,7 @@ internal class BoundedInputStream(
     }
 
     override fun skip(n: Long): Long {
+        first()
         val skipped = super.skip(minOf(n, limit))
         limit -= skipped
         return skipped
@@ -501,6 +522,8 @@ internal class BoundedInputStream(
 
     /** Reads away up to [max] remaining bytes. `false` if data is left afterwards. */
     fun drain(max: Long): Boolean {
+        // Reading away keeps the deadline of the drain.
+        beforeFirstRead = null
         var budget = max
         val buf = ByteArray(8192)
         while (limit > 0 && budget > 0) {

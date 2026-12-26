@@ -107,23 +107,39 @@ class Router {
         handler: Handler,
     ) = add(Method.DELETE, pattern, access, handler)
 
+    /**
+     * The most specific path wins: the most literal segments, then the literal segment first from the left. Only the
+     * routes of exactly that path decide; a path that lacks the method answers 405 and never falls back to a less
+     * specific one (spec `admin-access`, "Method not allowed on a known path").
+     */
     fun match(
         method: Method,
         path: String,
     ): RouteMatch {
         val segments = Route.split(path)
-        val candidates =
-            routes
-                .mapNotNull { route -> route.match(segments)?.let { route to it } }
-                .sortedByDescending { (route, _) -> route.segments.count { !it.startsWith('{') } }
-        if (candidates.isEmpty()) return RouteMatch.NotFound
-        val best = candidates.first().first.segments
-        val sameShape = candidates.filter { it.first.segments == best }
-        val hit = sameShape.firstOrNull { it.first.method == method } ?: candidates.firstOrNull { it.first.method == method }
+        val candidates = routes.mapNotNull { route -> route.match(segments)?.let { route to it } }
+        val best =
+            candidates.maxWithOrNull(compareBy<Pair<Route, Map<String, String>>> { (route, _) -> literals(route) }.then(BY_LITERAL_FIRST))
+                ?: return RouteMatch.NotFound
+        val sameShape = candidates.filter { it.first.segments == best.first.segments }
+        val hit = sameShape.firstOrNull { it.first.method == method }
         return if (hit != null) {
             RouteMatch.Found(hit.first, hit.second)
         } else {
-            RouteMatch.MethodNotAllowed(candidates.map { it.first.method }.toSet())
+            RouteMatch.MethodNotAllowed(sameShape.map { it.first.method }.toSet())
         }
+    }
+
+    private companion object {
+        fun literals(route: Route) = route.segments.count { !it.startsWith('{') }
+
+        /** Of two paths of the same length, the one with a literal where the other first has a parameter. */
+        val BY_LITERAL_FIRST =
+            Comparator<Pair<Route, Map<String, String>>> { (a, _), (b, _) ->
+                a.segments
+                    .zip(b.segments)
+                    .firstOrNull { (x, y) -> x.startsWith('{') != y.startsWith('{') }
+                    ?.let { (x, _) -> if (x.startsWith('{')) -1 else 1 } ?: 0
+            }
     }
 }

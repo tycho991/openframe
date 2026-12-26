@@ -19,3 +19,10 @@ fun singleLine(text: String): String {
     }
     return out.toString().trim()
 }
+
+/** At most [max] UTF-16 units of [this], without the first half of a character cut at the end. */
+fun String.takeChars(max: Int): String {
+    if (length <= max) return this
+    val end = if (max > 0 && Character.isHighSurrogate(this[max - 1])) max - 1 else max
+    return substring(0, end)
+}

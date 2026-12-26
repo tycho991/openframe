@@ -217,6 +217,9 @@ class SlideshowController(
         /** Fill mode or orientation changed: every display size is a new one. */
         data object Presentation : Command
 
+        /** The interval was changed: the running one starts over with the new length. */
+        data object Interval : Command
+
         /** The display's [report] about the video of the slide [seq]; one of an older item is ignored. */
         data class Video(
             val seq: Long,
@@ -340,6 +343,13 @@ class SlideshowController(
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { commands.send(Command.Presentation) }
+        }
+        scope.launch {
+            settings
+                .map { it.intervalSeconds }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { commands.send(Command.Interval) }
         }
         scope.launch {
             for (command in commands) {
@@ -533,6 +543,12 @@ class SlideshowController(
                 }
             }
 
+            is Command.Interval -> {
+                // Only a running interval (spec "New interval at once"): a paused or resting slideshow, and a video whose
+                // interval has passed, take the new length at the next interval.
+                if (timer?.isActive == true) armTimer()
+            }
+
             is Command.Awaited -> {
                 try {
                     handle(command.command)
@@ -694,7 +710,11 @@ class SlideshowController(
         }
         images.ahead(candidates.take(NEXT_AHEAD), candidates.drop(NEXT_AHEAD), keepFiles())
         // First start with an empty cache: a photo is rendered now and waited for.
-        if (!stays) _state.value = SlideState.Loading
+        if (!stays) {
+            _state.value = SlideState.Loading
+            // No video is on screen any more, so none holds back a tick.
+            endVideo()
+        }
         val generation = demandGeneration
         demandMarks = marks
         demandPassed = passedBefore
@@ -864,6 +884,9 @@ class SlideshowController(
                 // As a photo that cannot be decoded (spec `video-playback`, "Playback errors").
                 log.e(TAG, "Video not playable, skipped: ${shown.path}")
                 leaving = Leave.FAILED
+                // It no longer counts as playing, so a later tick goes on if no item is ready now (spec "Slideshow goes
+                // on after a failed video").
+                endVideo()
                 show(+1)
             }
         }
@@ -875,6 +898,7 @@ class SlideshowController(
         if (!videoStarted) {
             log.e(TAG, "Video did not start within ${START_TIMEOUT_MS / 1000} s, skipped: ${shown.path}")
             leaving = Leave.FAILED
+            endVideo()
             show(+1)
             return
         }
@@ -882,6 +906,7 @@ class SlideshowController(
         // interval is over.
         log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, skipped: ${shown.path}")
         leaving = Leave.FAILED
+        endVideo()
         show(+1)
     }
 

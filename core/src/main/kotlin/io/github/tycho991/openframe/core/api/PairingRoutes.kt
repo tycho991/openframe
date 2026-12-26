@@ -14,6 +14,7 @@ import io.github.tycho991.openframe.core.http.parseHost
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.qr.QrMatrix
 import io.github.tycho991.openframe.core.singleLine
+import io.github.tycho991.openframe.core.takeChars
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -106,7 +107,7 @@ fun Router.pairingRoutes(
         val name =
             body.deviceName
                 ?.let(::singleLine)
-                ?.take(DEVICE_NAME_MAX_LENGTH)
+                ?.takeChars(DEVICE_NAME_MAX_LENGTH)
                 ?.ifBlank { null } ?: DeviceName.fromUserAgent(req.header("user-agent"))
         val (token, client) = if (code != null) pairing.pair(code, name) else pairing.pairWithSecret(secret!!, name)
         HttpResponse.json(PairingResponseDto.serializer(), PairingResponseDto(token, client.toDto(client.id)), 201)

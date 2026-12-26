@@ -109,10 +109,14 @@ class UpdateManager(
 ) {
     private enum class Running { NONE, CHECKING, DOWNLOADING }
 
-    /** An open (or opening) installation dialog: its session once created, and its end on the monotonic clock. */
+    /**
+     * An open (or opening) installation dialog: its session once created, and its end on the monotonic clock. Until it
+     * opens, [version] and [untilMono] are those of the request; opening sets them to the update it installs and to 10
+     * minutes from then (spec `app-update`, "Dialog time starts when the dialog opens").
+     */
     private class Dialog(
-        val version: String,
-        val untilMono: Long,
+        var version: String,
+        var untilMono: Long,
         var sessionId: Int? = null,
     )
 
@@ -629,6 +633,10 @@ class UpdateManager(
                 synchronized(lock) {
                     if (dialog !== d) return@withLock
                     d.sessionId = id
+                    // A check that ran at the request may have made a newer update ready meanwhile.
+                    d.version = ready.version
+                    d.untilMono = clock.monotonicMillis() + DEADLINE_MS
+                    publish()
                 }
                 installer.commit(id, file)
                 log.i(TAG, "Installation dialog for ${ready.version} opened (session $id)")

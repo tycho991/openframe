@@ -56,7 +56,12 @@ object Contract {
         requestBody: String? = null,
     ) {
         if (method.lowercase() !in METHODS) return
-        val (template, operation) = findOperation(method, path)
+        // A path of the contract without this method: the server answers 405 with `Allow`, which no operation describes.
+        val (template, operation) =
+            findOperation(method, path) ?: run {
+                if (status != 405) fail("$method $path: the path has no $method in the contract, so only 405 fits, not $status")
+                return
+            }
         val operationPointer = "/paths/${escape(template)}/${method.lowercase()}"
         val responses = operation.path("responses")
         val response = responses.path(status.toString())
@@ -150,26 +155,41 @@ object Contract {
         method: String,
         path: String,
     ): Boolean {
-        val (_, operation) = findOperation(method, path)
+        val (_, operation) = findOperation(method, path) ?: fail("$method $path is not described in the contract")
         val security = operation.get("security") ?: doc.path("security")
         return security.isArray && (security.isEmpty || security.any { it.isEmpty })
     }
 
+    /**
+     * The operation of the most specific path template, as the router picks it: the most literal segments, then the
+     * literal segment first from the left. `null` if that path has no [method].
+     */
     private fun findOperation(
         method: String,
         path: String,
-    ): Pair<String, JsonNode> {
+    ): Pair<String, JsonNode>? {
         if (!path.startsWith(basePath)) fail("$path is not under $basePath")
         val relative = path.removePrefix(basePath).substringBefore('?')
         val segments = relative.trim('/').split('/')
-        val match =
-            doc.path("paths").properties().asSequence().firstOrNull { (template, item) ->
-                val parts = template.trim('/').split('/')
-                parts.size == segments.size &&
-                    parts.zip(segments).all { (p, s) -> (p.startsWith('{') && s.isNotEmpty()) || p == s } &&
-                    item.has(method.lowercase())
-            } ?: fail("$method $relative is not described in the contract")
-        return match.key to match.value.path(method.lowercase())
+        val best =
+            doc
+                .path("paths")
+                .properties()
+                .map { (template, item) -> Triple(template, template.trim('/').split('/'), item) }
+                .filter { (_, parts, _) ->
+                    parts.size == segments.size && parts.zip(segments).all { (p, s) -> (p.startsWith('{') && s.isNotEmpty()) || p == s }
+                }.maxWithOrNull(
+                    compareBy<Triple<String, List<String>, JsonNode>> { (_, parts, _) -> parts.count { !it.startsWith('{') } }
+                        .then { (_, a, _), (_, b, _) ->
+                            a
+                                .zip(b)
+                                .firstOrNull { (x, y) -> x.startsWith('{') != y.startsWith('{') }
+                                ?.let { (x, _) -> if (x.startsWith('{')) -1 else 1 } ?: 0
+                        },
+                ) ?: fail("$method $relative is not described in the contract")
+        val (template, _, item) = best
+        if (!item.has(method.lowercase())) return null
+        return template to item.path(method.lowercase())
     }
 
     private fun resolve(
