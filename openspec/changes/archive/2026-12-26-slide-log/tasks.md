@@ -51,6 +51,6 @@ editing.
 ## 5. Checks
 
 - [x] 5.1 `./gradlew check` is green, and `openspec validate slide-log` ends with exit 0 and without warnings.
-- [ ] 5.2 Device row in the private device checklist: on a frame with this build, fetch `GET /logs?log=slides` after an
+- [x] 5.2 Device row in the private device checklist: on a frame with this build, fetch `GET /logs?log=slides` after an
   hour and check that the entries add up to the hour, that a pass entry appears after the size of the library, and
   that the app log has no slide entries.

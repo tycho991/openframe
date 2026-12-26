@@ -422,3 +422,85 @@ A photo or video with its own rotation SHALL be shown turned clockwise by it, on
 #### Scenario: Turned clip with a section
 - **WHEN** a video of 1920×1080 pixels has the rotation 90 and the section x 0.5, y 0.3, zoom 1.5
 - **THEN** the frame plays the part of the turned video around that focus point, the same part as its poster
+
+### Requirement: Slide log
+The frame SHALL keep a slide log apart from the app log, rotating and of limited size, that holds at least the last 24 hours of slides at a 30-second interval. When a photo or video leaves the screen, the frame SHALL add one entry with the seconds it was on screen, its pass, its position in the pass and the size of the pass, why it left, and its path in its source. A new part of the same photo SHALL NOT end its entry.
+
+#### Scenario: Photo replaced by the timer
+- **WHEN** a photo has been on screen for 30 seconds and the timer brings the next one
+- **THEN** the slide log has an entry for it with 30 seconds, its pass, its position, the size of the pass, the timer as the reason and its path
+
+#### Scenario: Display off at night
+- **WHEN** the display goes off by the schedule while a photo is on screen, and the same photo is shown when it comes on again
+- **THEN** the slide log has an entry for the time before the night with the display going off as the reason, and a second entry for the time after it
+
+#### Scenario: Next part of a panorama
+- **WHEN** the frame switches to the next part of a photo on screen
+- **THEN** the slide log gets no entry until the photo leaves the screen
+
+#### Scenario: App log unchanged
+- **WHEN** the frame has shown photos for a week
+- **THEN** the app log holds as many of its other entries as it would without the slide log
+
+### Requirement: Passes in the slide log
+When a pass of the order begins, the frame SHALL add an entry to the slide log with the number of the pass, the number of photos in it and the order. The passes SHALL be counted from 1 after each start of the app; a pass that begins because the order changed SHALL count as a new pass.
+
+#### Scenario: Second pass
+- **WHEN** the first pass of 120 photos with `shuffle` is over and the first photo of the next pass comes on screen
+- **THEN** the slide log has an entry that pass 2 begins with 120 photos and the order `shuffle`
+
+#### Scenario: Start of the app
+- **WHEN** the app starts and shows its first photo
+- **THEN** the slide log has an entry that pass 1 begins
+
+### Requirement: Passed-over photos in the slide log
+When the search for the next photo passes over a photo and shows a later one, the frame SHALL add an entry to the slide log for the photo passed over, with its path, its pass and why it was passed over: its display size was not rendered yet, or it was on screen shortly before.
+
+#### Scenario: Display size not ready
+- **WHEN** the next photo of the order has no rendered display size and the one after it has
+- **THEN** the frame shows the one after it, and the slide log has an entry that the next photo was passed over because it was not rendered
+
+### Requirement: Gap at the start of a pass
+With `shuffle` and more than one photo, when a new pass begins after the last photo of a pass, the frame SHALL order the new pass so that every photo comes again at the earliest a minimum gap of slides after its appearance in the previous pass. The gap SHALL be the number of slides that fill 30 minutes at the configured interval, rounded up, at most half the photos of the pass, but at least 2. Every visible photo SHALL still come once per pass.
+
+#### Scenario: Large library
+- **WHEN** 156 photos are visible, the order is `shuffle`, the interval is 30 seconds and a pass ends
+- **THEN** no photo of the new pass comes within the first 60 slides after its appearance in the previous pass
+
+#### Scenario: Small library
+- **WHEN** 10 photos are visible, the order is `shuffle`, the interval is 30 seconds and a pass ends
+- **THEN** no photo of the new pass comes within the first 5 slides after its appearance in the previous pass
+
+#### Scenario: Long interval
+- **WHEN** 10 photos are visible, the order is `shuffle`, the interval is one hour and a pass ends
+- **THEN** the last photo of the pass is not the first of the new pass
+
+#### Scenario: Every photo once per pass
+- **WHEN** 156 photos are visible, the order is `shuffle` and a new pass begins
+- **THEN** in the 156 changes from its first photo on every photo appears exactly once
+
+### Requirement: Next photo after the photo on screen left the order
+When the photo on screen leaves the order and stays on screen until the next change, the photos the frame renders ahead SHALL start with the photo that comes on screen at that change. A rendering waiting for that photo SHALL NOT be dropped because the photo on screen left the order.
+
+#### Scenario: Album hidden while its photo is on screen
+- **WHEN** the photo on screen is in an album that is hidden, and the next photo of the order is already rendered
+- **THEN** the frame keeps that rendering, and at the next change it shows that photo without passing over it
+
+#### Scenario: Rendering ahead after hiding
+- **WHEN** the photo on screen is hidden and the next photo of the order has no rendered display size yet
+- **THEN** the frame renders that photo ahead before the next change
+
+### Requirement: New pass after the last photo left the order
+When the photo on screen is the last of its pass and leaves the order, and no photo of the pass is left to show, the next photo SHALL be the first of a new pass, as after the last photo of a pass at a normal change: with `shuffle` in a new random order with the gap at the start of a pass. The slide log SHALL count it as a new pass.
+
+#### Scenario: Last photo of a shuffle pass deleted
+- **WHEN** 10 photos are visible with `shuffle`, the 10th photo of pass 1 is on screen and is deleted
+- **THEN** the next photo is the first of pass 2 in a new random order, and the slide log has an entry that pass 2 begins with 9 photos
+
+#### Scenario: Last photo of a chronological pass hidden
+- **WHEN** the order is `chronological`, the newest photo is on screen and it is hidden
+- **THEN** at the next change the oldest photo comes on screen, and the slide log has an entry that a new pass begins
+
+#### Scenario: New photo in the same update
+- **WHEN** the last photo of a shuffle pass is on screen and is deleted while a new photo is added in the same library update
+- **THEN** the new photo comes next, still in the current pass, and the new pass begins after it
