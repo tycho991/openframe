@@ -40,5 +40,5 @@ its fix.
 
 ## 4. Checks
 
-- [ ] 4.1 In `webadmin/`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e` are green, and
+- [x] 4.1 In `webadmin/`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e` are green, and
   `openspec validate webadmin-review-fixes` ends with exit 0 and without warnings.
