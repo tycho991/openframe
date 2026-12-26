@@ -30,8 +30,9 @@ android {
     defaultConfig {
         applicationId = "io.github.tycho991.openframe"
         minSdk = 21
-        // The Android 16 orientation opt-out in the manifest ends with 37: ManifestTest fails at that bump until the
-        // render size follows the real window (design decision 5 of android-platform-fixes).
+        // The Android 16 orientation opt-out in the manifest ends with 37. The render size follows the real window since
+        // render-for-window-size, so the bump only decides the format on large screens; ManifestTest names what it
+        // still has to do.
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion

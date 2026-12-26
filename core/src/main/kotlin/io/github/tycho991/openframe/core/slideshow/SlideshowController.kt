@@ -7,6 +7,7 @@ import io.github.tycho991.openframe.core.library.RenderSize
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.settings.Order
+import io.github.tycho991.openframe.core.settings.Orientation
 import io.github.tycho991.openframe.core.settings.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,7 +145,14 @@ class SlideshowController(
     private val clock: Clock = Clock.System,
     /** The slide log (spec "Slide log"); without it the slideshow writes no slide entries. */
     private val slideLog: AppLog? = null,
+    /**
+     * The orientation the frame shows in ([WindowFormat]); without it the configured one. A change renders the photo on
+     * screen again, as a change of the fill mode does.
+     */
+    shownOrientation: Flow<Orientation>? = null,
 ) {
+    private val shownOrientation: Flow<Orientation> = shownOrientation ?: settings.map { it.orientation }
+
     /** Why a photo leaves the screen, as the slide log names it (design decision 2 of `slide-log`). */
     private enum class Leave(
         val text: String,
@@ -338,8 +347,7 @@ class SlideshowController(
                 .collect { commands.send(it) }
         }
         scope.launch {
-            settings
-                .map { it.fillMode to it.orientation }
+            combine(settings.map { it.fillMode }, shownOrientation) { fill, orientation -> fill to orientation }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { commands.send(Command.Presentation) }
