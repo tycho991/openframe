@@ -108,6 +108,9 @@ class RemoteMediaEngineTest {
     ) : DecoderBinder(scripted) {
         @Volatile var dead = false
         val release = CountDownLatch(1)
+        val waiting =
+            java.util.concurrent.atomic
+                .AtomicInteger()
 
         override fun onTransact(
             code: Int,
@@ -134,6 +137,7 @@ class RemoteMediaEngineTest {
 
                     path.endsWith("hang.jpg") || (path.endsWith(waitsForPoison) && pid == 1) -> {
                         inside.countDown()
+                        waiting.incrementAndGet()
                         release.await(5, TimeUnit.SECONDS)
                         if (dead) throw DeadObjectException()
                     }
@@ -347,6 +351,29 @@ class RemoteMediaEngineTest {
         val app = RuntimeEnvironment.getApplication() as FrameApp
         app.start("io.github.tycho991.openframe:decode")
         assertFalse(app.coreCreated)
+    }
+
+    /** `kiosk-host` › Calls in flight when the decoder dies › Death noticed by a new call. */
+    @Test
+    fun `Calls in flight are repeated alone when a new call notices the death first`() {
+        waitsForPoison = "good.jpg"
+        val engine = engine()
+        val pool = Executors.newFixedThreadPool(2)
+        val first = pool.submit<MediaInfo> { engine.probe(File("/photos/good.jpg")) }
+        assertTrue(inside.await(5, TimeUnit.SECONDS))
+        val second = pool.submit<MediaInfo> { engine.probe(File("/photos/good.jpg")) }
+        // Both calls wait inside the first decoder.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (connector.decoders[0].waiting.get() < 2 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        // The process dies without either call noticing yet; a third call notices it and binds a new decoder.
+        val decoder = connector.decoders[0]
+        decoder.dead = true
+        assertEquals(MediaFormat.JPEG, engine.probe(File("/photos/b.jpg")).format, "the third call on a new decoder")
+        decoder.release.countDown()
+
+        assertEquals(MediaFormat.JPEG, first.get(5, TimeUnit.SECONDS).format, "the first call repeated alone")
+        assertEquals(MediaFormat.JPEG, second.get(5, TimeUnit.SECONDS).format, "the second call repeated alone")
+        pool.shutdown()
     }
 
     private fun assertEquals(

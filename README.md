@@ -257,8 +257,12 @@ API and the admin interface still call every item a photo.
 - **Formats**: MP4 (also `.m4v`), QuickTime (`.mov`), 3GP and WebM, told by their content. A video is taken only if
   a decoder of the device plays its video track at its size and frame rate; otherwise it is listed under skipped
   files as "not supported". There is no transcoding. H.264 up to 1080p plays on every target device; HEVC and 4K
-  depend on the device. iPhones record HEVC by default: choose "Most Compatible" under Settings › Camera › Formats
-  for clips meant for the frame.
+  depend on the device. HEVC is taken only where the device has a hardware decoder for it: the software decoders of
+  older devices are too slow for camera clips, and some crash or are not used by the device's player. iPhones record
+  HEVC by default: choose "Most Compatible" under Settings › Camera › Formats for clips meant for the frame.
+- **Weak GPUs**: on frames with a slow GPU (for example an RK3126) a 1080p clip plays, but stutters at about
+  23 frames per second, because each frame is copied for the video view. 720p plays smoothly there; convert clips for
+  such a frame to 720p.
 - **Length**: a video plays once and to its end, however long it is. A clip shorter than the interval keeps its last
   frame until the interval is over. Next, previous and pause work during playback, on the frame and through the API.
 - **Sound**: videos play muted. "Sound of videos" in the settings turns sound on for all videos, at Android's media

@@ -799,19 +799,27 @@ class DisplayActivity : Activity() {
     private fun androidSettingsIntent(): Intent? =
         Intent(AndroidSettings.ACTION_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .takeIf { packageManager.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY) != null }
+            .takeIf(::resolves)
 
-    private fun openAndroidSettings(
+    /** Whether the device has an activity for [intent] (spec `kiosk-host`, "System screen that cannot be opened"). */
+    private fun resolves(intent: Intent): Boolean = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+
+    /**
+     * Opens the system screen [intent] of the device menu with a system-screen record for [reason]. A start that fails
+     * withdraws the record and leaves the slideshow in front (spec `kiosk-host`, "System screen that cannot be opened").
+     */
+    private fun openSystemScreen(
         core: FrameCore,
+        reason: String,
         intent: Intent,
     ) {
-        core.systemScreenOpened("android settings")
+        core.systemScreenOpened(reason)
         try {
             startActivity(intent)
         } catch (e: RuntimeException) {
             // Gone between the check and the start, or refused by the system: nothing opened, so nothing is held.
             core.systemScreenClosed()
-            core.log.w("app", "Android's settings could not be opened: ${e.message}")
+            core.log.w("app", "The system screen ($reason) could not be opened: ${e.message}")
         }
     }
 
@@ -832,25 +840,24 @@ class DisplayActivity : Activity() {
                 text(if (localOnly) R.string.menu_local_only_on else R.string.menu_local_only_off) to {
                     c.setLocalOnly(!localOnly).also { updateHint() }
                 },
-                text(if (admin) R.string.menu_admin_on else R.string.menu_admin_off) to {
-                    if (admin) {
-                        confirmAdminOff(power)
-                    } else {
+                // Withdrawing device administration opens no screen; allowing it needs Android's screen for it.
+                if (admin) {
+                    text(R.string.menu_admin_on) to { confirmAdminOff(power) }
+                } else {
+                    power.activationIntent(text(R.string.admin_explanation)).takeIf(::resolves)?.let { intent ->
                         // The Frameo's firmware may end the app when another activity starts: a planned end, not a crash.
-                        c.systemScreenOpened("device administration")
-                        startActivity(power.activationIntent(text(R.string.admin_explanation)))
+                        text(R.string.menu_admin_off) to { openSystemScreen(c, "device administration", intent) }
                     }
                 },
-                brightness.permissionIntent()?.let { intent ->
+                brightness.permissionIntent()?.takeIf(::resolves)?.let { intent ->
                     text(if (brightness.available) R.string.menu_brightness_on else R.string.menu_brightness_off) to {
                         // As for device administration, the Frameo's firmware may end the app when the screen opens.
-                        c.systemScreenOpened("brightness permission")
-                        startActivity(intent)
+                        openSystemScreen(c, "brightness permission", intent)
                     }
                 },
                 // Android's settings (spec `kiosk-host`, "Android settings from the device menu"), also in safe mode.
                 androidSettingsIntent().takeIf { c.androidSettingsOffered }?.let { intent ->
-                    text(R.string.menu_android_settings) to { openAndroidSettings(c, intent) }
+                    text(R.string.menu_android_settings) to { openSystemScreen(c, "android settings", intent) }
                 },
                 text(R.string.menu_reset) to { confirmReset(c) },
                 (text(R.string.menu_update, update.readyVersion.orEmpty()) to { installUpdate(c) })
