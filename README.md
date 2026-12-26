@@ -611,7 +611,11 @@ Changes are planned as an OpenSpec change (proposal, specs, design, tasks under
 4. `/openspec-archive-change` or `openspec archive <name> --yes`
 
 The skills live in `.agents/skills/`; `.claude/skills/` holds links to them. `/openspec` is the
-starting point when no other skill fits.
+starting point when no other skill fits. The project uses OpenSpec's `core` profile, which installs seven
+skills: `openspec`, `openspec-explore`, `openspec-propose`, `openspec-apply-change`,
+`openspec-update-change`, `openspec-sync-specs` and `openspec-archive-change`. The `/openspec` router also
+names the skills of the other profile (new, continue, ff, verify, bulk-archive, onboard); they are not
+installed here, so use the seven above.
 
 Node and OpenSpec are pinned in `.mise.toml`. Renovate raises the version by PR, and
 the workflow `renovate-artifacts` pushes the regenerated skills to its branch. By hand,
@@ -625,4 +629,16 @@ git add -A && git commit -m "Update OpenSpec skills"
 ```
 
 The drift check in `.github/workflows/openspec-drift.yml` makes sure that the
-committed skills and their links match the pinned version exactly.
+committed skills and their links match the pinned version exactly, and that every entry of
+`.claude/skills/` is a link to the skill of the same name. `renovate-artifacts` pushes only
+`openspec` and `openspec-*` skills and their links, and under `.claude/commands/` only deletions.
+
+**Accepted risk: OpenSpec's own dependencies are not locked.** `.mise.toml` pins the
+`@fission-ai/openspec` package, and Renovate raises it only after its minimum release age, but mise
+installs it with `npm install -g`, which resolves the package's dependency ranges anew at every
+install, without a lock file and without a minimum age. A dependency release published minutes
+earlier can therefore run on a developer machine or in CI. mise installs with `--ignore-scripts`,
+and in CI OpenSpec runs only in jobs with a read-only token and no secrets (`openspec-drift` and the
+`regenerate` job of `renovate-artifacts`, whose patch the `push` job checks against its allowlist).
+Installing it from a committed lock file would close the gap; it is left open because mise's npm
+backend has no lock file and a separate install path would replace the one-line pin.
