@@ -62,8 +62,12 @@ on a device that keeps the other format this costs one re-render of the photo on
 
 - on every `onConfigurationChanged` and when the display starts, if the window matches the requested orientation,
   at once;
-- if it does not match, only once a settle time of 2 s has passed since the display last asked for an orientation;
-  a check is posted for that moment after every new request.
+- if it does not match, only once a settle time of 2 s has passed since the display last asked for an orientation
+  or last came to the front (`onStart`); a check is posted for that moment after every new request and every start.
+
+A stopped display reports nothing: the check is withdrawn in `onStop`, and a report needs the display attached to the
+core. While the display is off at night a changed setting is applied by the system only when the display comes back,
+so a report from the dark display would be a false mismatch and render twice.
 
 When the system rotates the window, the configuration change arrives within the settle time with the requested
 format, so the report agrees with the setting and nothing re-renders; the photo was already rendered for the setting
