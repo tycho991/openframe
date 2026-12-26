@@ -128,9 +128,10 @@ class ManifestTest {
         val usesSdk = parsedManifest().getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element
         val target = usesSdk.getAttributeNS(android, "targetSdkVersion").toInt()
         assertTrue(
-            "targetSdk $target: Android ends the orientation opt-out for apps that target 37. Before that bump the " +
-                "render size has to come from the real window instead of settings.orientation, or the content has to be " +
-                "rotated on large screens (design decision 5 of android-platform-fixes).",
+            "targetSdk $target: Android ends the orientation opt-out for apps that target 37, so large screens show the " +
+                "frame in the format the system gives the window (rendered for it since render-for-window-size). The bump " +
+                "removes the property, its manifest comment and both tests here in one commit, after the large-screen " +
+                "device row of render-for-window-size passed on the new target (design decision 4 of render-for-window-size).",
             target <= 36,
         )
     }

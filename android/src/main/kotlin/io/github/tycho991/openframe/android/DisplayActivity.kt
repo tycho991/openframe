@@ -19,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -39,7 +40,6 @@ import io.github.tycho991.openframe.core.auth.PairingDisplay
 import io.github.tycho991.openframe.core.http.ServerState
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.Presentation
-import io.github.tycho991.openframe.core.library.RenderSizes
 import io.github.tycho991.openframe.core.qr.QrMatrix
 import io.github.tycho991.openframe.core.settings.FrameLanguage
 import io.github.tycho991.openframe.core.settings.Orientation
@@ -56,6 +56,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -107,6 +108,11 @@ class DisplayActivity : Activity() {
     private var brightnessBeforeDark: Float? = null
 
     private var settings: Settings? = null
+
+    /** The orientation last asked of the system, and when (uptime); see [reportWindow]. */
+    private var requested: Orientation? = null
+    private var requestedAtMs = 0L
+    private val settleCheck = Runnable { reportWindow() }
     private var localized: Resources? = null
     private var hintVisible = false
     private var showingEmpty = false
@@ -238,10 +244,34 @@ class DisplayActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         arrangeForOrientation()
+        reportWindow()
+    }
+
+    /**
+     * Tells the core which format the window has (spec `slideshow-display`, "Format the system keeps"; design decision 2
+     * of `render-for-window-size`). A window in the requested format is reported at once; one in the other format only
+     * once [ORIENTATION_SETTLE_MS] have passed since the request or the start of the display, so that a rotation still
+     * under way does not count. Only while the display is attached: a stopped one reports nothing.
+     */
+    private fun reportWindow() {
+        val want = requested ?: return
+        val c = core?.takeIf { scope != null } ?: return
+        val window =
+            if (resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+            ) {
+                Orientation.PORTRAIT
+            } else {
+                Orientation.LANDSCAPE
+            }
+        if (window == want || SystemClock.uptimeMillis() - requestedAtMs >= ORIENTATION_SETTLE_MS) c.reportWindow(want, window)
     }
 
     override fun onStart() {
         super.onStart()
+        // Back in front, the system may still turn the window to the requested format: the settle time starts again.
+        requestedAtMs = SystemClock.uptimeMillis()
+        if (requested != null) main.postDelayed(settleCheck, ORIENTATION_SETTLE_MS)
         bound = bindService(Intent(this, FrameService::class.java), connection, Context.BIND_AUTO_CREATE)
         clock.start()
     }
@@ -353,6 +383,7 @@ class DisplayActivity : Activity() {
     }
 
     override fun onStop() {
+        main.removeCallbacks(settleCheck)
         clock.stop()
         scope?.cancel()
         scope = null
@@ -446,6 +477,9 @@ class DisplayActivity : Activity() {
                 launch { core.caption.collect(caption::update) }
                 launch { core.slideshow.nextUp.collect { renderer.preload(it) } }
                 videoLayer?.let { layer ->
+                    // The video follows the format the frame shows in, as the photos do (design decision 3 of
+                    // `render-for-window-size`).
+                    launch { core.shownOrientation.drop(1).collect { layer.relayout() } }
                     // Pause holds the video; while the display is off or dark it stops (spec `video-playback`).
                     launch { core.slideshow.paused.collect(layer::setPaused) }
                     launch { core.slideshow.resting.collect(layer::setHeld) }
@@ -528,16 +562,23 @@ class DisplayActivity : Activity() {
             emptyQr.text = text(R.string.qr_scan)
             hintQr.text = text(R.string.qr_scan)
         }
-        requestedOrientation =
-            if (s.orientation == Orientation.LANDSCAPE) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            }
+        if (requested != s.orientation) {
+            requested = s.orientation
+            requestedAtMs = SystemClock.uptimeMillis()
+            requestedOrientation =
+                if (s.orientation == Orientation.LANDSCAPE) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                }
+            main.removeCallbacks(settleCheck)
+            main.postDelayed(settleCheck, ORIENTATION_SETTLE_MS)
+        }
+        reportWindow()
         clock.apply(s.clock, locale(s.language))
         caption.apply(s.caption)
         videoLayer?.setSound(s.videoSound)
-        if (previous?.fillMode != s.fillMode || previous?.orientation != s.orientation) videoLayer?.relayout()
+        if (previous?.fillMode != s.fillMode) videoLayer?.relayout()
         updateCaptionOffsets()
         updateHint()
         updateEmpty()
@@ -583,8 +624,7 @@ class DisplayActivity : Activity() {
     private fun presentationOf(photo: PhotoEntry): Presentation? {
         val c = core ?: return null
         val s = settings ?: return null
-        val screen = RenderSizes.screen(c.platform.screenWidth, c.platform.screenHeight, s.orientation)
-        return Presentation.of(photo.shownWidth, photo.shownHeight, screen, photo.crop, s.fillMode)
+        return Presentation.of(photo.shownWidth, photo.shownHeight, c.shownScreen(), photo.crop, s.fillMode)
     }
 
     /** Tells the core whether the hint or the empty state shows pairing now ([pairingShownOnFrame]). */
@@ -1012,6 +1052,9 @@ class DisplayActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         const val REIMMERSE_MS = 3_000L
+
+        /** How long a window in the other format than the requested one waits before it counts (design decision 2). */
+        const val ORIENTATION_SETTLE_MS = 2_000L
         const val CORNER_PRESS_MS = 3_000L
         const val CORNER_FRACTION = 0.15f
         const val HINT_CODE_SP = 34f

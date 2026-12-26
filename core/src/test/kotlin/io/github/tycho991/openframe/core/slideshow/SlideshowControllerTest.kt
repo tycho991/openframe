@@ -137,6 +137,8 @@ class SlideshowControllerTest {
         photos: List<PhotoEntry>,
         allReady: Boolean = true,
         settings: Settings = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 30),
+        /** The orientation the frame shows in, as [WindowFormat] gives it; the configured one when `null`. */
+        shownOrientation: MutableStateFlow<Orientation>? = null,
         configure: FakeImages.() -> Unit = {},
     ) {
         val visible = MutableStateFlow(photos)
@@ -163,6 +165,7 @@ class SlideshowControllerTest {
                 log,
                 clock = clock,
                 slideLog = slides,
+                shownOrientation = shownOrientation,
             ).also {
                 it.start()
                 scope.runCurrent()
@@ -1167,6 +1170,45 @@ class SlideshowControllerTest {
             runCurrent()
             assertEquals(emptyList<String>(), s.images.demanded)
             assertEquals("Summer", s.shown()?.comment, "the entry on screen follows the library")
+        }
+
+    /** Spec `slideshow-display`: Format the system keeps › Portrait kept in landscape. */
+    @Test
+    fun `A window kept in the other format renders the photo on screen again`() =
+        runTest {
+            val shown = MutableStateFlow(Orientation.PORTRAIT)
+            val s =
+                Setup(
+                    this,
+                    photos,
+                    settings = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, orientation = Orientation.PORTRAIT),
+                    shownOrientation = shown,
+                )
+            runCurrent()
+            assertEquals(emptyList<String>(), s.images.demanded)
+            s.images.variant = "-landscape"
+            shown.value = Orientation.LANDSCAPE
+            runCurrent()
+            assertEquals(listOf(photos[0].id), s.images.demanded, "the photo on screen is rendered for the window")
+            s.images.pending
+                .getValue(photos[0].id)
+                .complete(File(photos[0].path + "-landscape"))
+            runCurrent()
+            assertEquals(photos[0], s.shown(), "the same photo")
+            assertEquals(File(photos[0].path + "-landscape"), s.showing().file)
+        }
+
+    /** Spec `slideshow-display`: Format the system keeps › Rotation performed by the system. */
+    @Test
+    fun `A window in the configured format renders nothing again`() =
+        runTest {
+            val shown = MutableStateFlow(Orientation.LANDSCAPE)
+            val s = Setup(this, photos, shownOrientation = shown)
+            runCurrent()
+            shown.value = Orientation.LANDSCAPE
+            s.settings.value = s.settings.value.copy(intervalSeconds = 60)
+            runCurrent()
+            assertEquals(emptyList<String>(), s.images.demanded)
         }
 
     @Test
