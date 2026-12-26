@@ -490,8 +490,8 @@ class FrameCoreTest {
             // Ten minutes later; a touch on the dark display makes the controller look at the time at once.
             clock.advance(Duration.ofMinutes(10))
             frame.core.display.userActivity()
-            waitFor { frame.core.display.dark.value }
-            assertTrue(power.screenOn)
+            // The controller sets `dark` before it switches the screen on (black first), so wait for both.
+            waitFor { frame.core.display.dark.value && power.screenOn }
             assertTrue(frame.core.slideshow.resting.value)
             val display = frame.get("/api/v1/display")
             assertEquals(200, display.statusCode())
@@ -526,8 +526,8 @@ class FrameCoreTest {
             waitFor { network.requests == 1 }
             clock.advance(Duration.ofMinutes(10))
             frame.core.display.userActivity()
-            waitFor { frame.core.display.dark.value }
-            assertTrue(power.screenOn)
+            // The controller sets `dark` before it switches the screen on (black first), so wait for both.
+            waitFor { frame.core.display.dark.value && power.screenOn }
             pairing.tick()
             assertNull(pairing.display.value.code, "No code in a dark wake")
             network.restore()
