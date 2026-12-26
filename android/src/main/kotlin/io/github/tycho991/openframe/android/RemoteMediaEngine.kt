@@ -116,10 +116,14 @@ internal class RemoteMediaEngine(
     /** Debug builds only: the decoder crashes at its next render (`DEBUG_DECODE_CRASH`). Binds if needed. */
     fun crashNextRender() {
         isolation.read {
+            val c = connection()
             try {
-                DecoderProtocol.crashNextRender(connection().binder)
+                DecoderProtocol.crashNextRender(c.binder)
             } catch (e: RemoteException) {
                 throw IOException("The decoder could not be called: $e", e)
+            } finally {
+                c.inFlight.decrementAndGet()
+                scheduleIdle()
             }
         }
     }
@@ -136,7 +140,6 @@ internal class RemoteMediaEngine(
 
     private fun <T> attempt(block: (IBinder) -> T): Attempt<T> {
         val c = connection()
-        c.inFlight.incrementAndGet()
         val watchdog = timers.schedule({ connector.kill(c.pid) }, watchdogMs, TimeUnit.MILLISECONDS)
         try {
             return Attempt.Done(block(c.binder))
@@ -151,10 +154,19 @@ internal class RemoteMediaEngine(
         }
     }
 
-    /** The bound decoder, bound afresh if there is none or the last one died. */
+    /**
+     * The bound decoder, bound afresh if there is none or the last one died, with this call counted in flight under the
+     * lock: a death recorded meanwhile counts it (spec `kiosk-host`, "Calls in flight when the decoder dies").
+     */
     private fun connection(): Connection =
         synchronized(lock) {
-            connection?.let { if (!it.dead && it.binder.isBinderAlive) return it else drop(it) }
+            connection?.let {
+                if (!it.dead && it.binder.isBinderAlive) {
+                    it.inFlight.incrementAndGet()
+                    return it
+                }
+                drop(it)
+            }
             val binder =
                 connector.connect(connectTimeoutMs)
                     ?: throw DecoderUnavailableException("The decoder could not be started within ${connectTimeoutMs / 1000} s")
@@ -165,18 +177,25 @@ internal class RemoteMediaEngine(
                     connector.disconnect()
                     throw DecoderUnavailableException("The decoder died right after it started", e)
                 }
-            Connection(binder, pid).also { connection = it }
+            Connection(binder, pid).also {
+                it.inFlight.incrementAndGet()
+                connection = it
+            }
         }
 
     /** Marks [c] dead and returns how many calls were in flight when it died, as the first call to notice saw it. */
     private fun died(c: Connection): Int =
         synchronized(lock) {
-            if (!c.dead) c.callsAtDeath = c.inFlight.get()
             drop(c)
             c.callsAtDeath
         }
 
+    /**
+     * Marks [c] dead; the first time with the calls in flight then, whether a call came back dead ([died]) or a new call
+     * found the binder gone ([connection]).
+     */
     private fun drop(c: Connection) {
+        if (!c.dead) c.callsAtDeath = c.inFlight.get()
         c.dead = true
         if (connection === c) {
             connection = null

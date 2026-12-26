@@ -464,4 +464,88 @@ class AndroidVideoTest {
         assertTrue("left blue, was ${Integer.toHexString(u.getPixel(20, 25))}", near(u.getPixel(20, 25), Color.BLUE))
         assertTrue("right red, was ${Integer.toHexString(u.getPixel(80, 25))}", near(u.getPixel(80, 25), Color.RED))
     }
+
+    /** A decoder named [name] for [mime] up to 1920 × 1088, software only from API 29 if [softwareOnly]. */
+    private fun decoder(
+        name: String,
+        mime: String,
+        softwareOnly: Boolean = false,
+    ) {
+        val capabilities =
+            TrackFormat().apply {
+                setString(TrackFormat.KEY_MIME, mime)
+                setString("frame-rate-range", "1-60")
+                setString("size-range", "64x64-1920x1088")
+            }
+        ShadowMediaCodecList.addCodec(
+            MediaCodecInfoBuilder
+                .newBuilder()
+                .setName(name)
+                .setIsEncoder(false)
+                .setIsSoftwareOnly(softwareOnly)
+                .setCapabilities(
+                    MediaCodecInfoBuilder.CodecCapabilitiesBuilder
+                        .newBuilder()
+                        .setMediaFormat(capabilities)
+                        .setIsEncoder(false)
+                        .setProfileLevels(
+                            if (mime == TrackFormat.MIMETYPE_VIDEO_HEVC) {
+                                arrayOf(level(CodecProfileLevel.HEVCProfileMain, CodecProfileLevel.HEVCMainTierLevel41))
+                            } else {
+                                arrayOf(level(CodecProfileLevel.AVCProfileHigh, CodecProfileLevel.AVCLevel42))
+                            },
+                        ).setColorFormats(intArrayOf(0x7F420888))
+                        .build(),
+                ).build(),
+        )
+    }
+
+    private fun hevc(
+        width: Int = 1920,
+        height: Int = 1080,
+    ) = track(mime = TrackFormat.MIMETYPE_VIDEO_HEVC, width = width, height = height)
+
+    /** Spec `photo-library` › HEVC only with a hardware decoder › Only a software decoder for HEVC. */
+    @Test
+    fun `HEVC with only a software decoder is unsupported`() {
+        decoder("OMX.google.hevc.decoder", TrackFormat.MIMETYPE_VIDEO_HEVC)
+        assertNull(AndroidVideo.videoDecoder(codecs(), hevc(width = 1024, height = 768)))
+        val clip = mp4("hevc.mp4")
+        script(clip, hevc(), clipMetadata())
+        assertEquals(SkipReason.UNSUPPORTED, skipReason { engine.probe(clip) })
+    }
+
+    @Test
+    fun `A vendor's software decoder for HEVC does not count either`() {
+        for (name in listOf("OMX.Intel.sw_vd.h265", "c2.android.hevc.decoder", "OMX.vendor.sw.hevc", "OMX.vendor.soft.hevc")) {
+            ShadowMediaCodecList.reset()
+            decoder(name, TrackFormat.MIMETYPE_VIDEO_HEVC)
+            assertNull(name, AndroidVideo.videoDecoder(codecs(), hevc()))
+        }
+    }
+
+    /** Spec `photo-library` › HEVC only with a hardware decoder › Hardware decoder for HEVC. */
+    @Test
+    fun `HEVC with a hardware decoder plays`() {
+        decoder("OMX.vendor.video.decoder.hevc", TrackFormat.MIMETYPE_VIDEO_HEVC)
+        assertEquals("OMX.vendor.video.decoder.hevc", AndroidVideo.videoDecoder(codecs(), hevc()))
+    }
+
+    /** Spec `photo-library` › HEVC only with a hardware decoder › H.264 with a software decoder. */
+    @Test
+    fun `H264 with a software decoder plays`() {
+        decoder("OMX.google.h264.decoder", TrackFormat.MIMETYPE_VIDEO_AVC)
+        assertEquals("OMX.google.h264.decoder", AndroidVideo.videoDecoder(codecs(), track(width = 1280, height = 720)))
+    }
+
+    /** From API 29 the codec says itself whether it decodes in software only. */
+    @Test
+    @Config(sdk = [29])
+    fun `From API 29 a decoder marked software only does not count for HEVC`() {
+        decoder("c2.vendor.hevc.decoder", TrackFormat.MIMETYPE_VIDEO_HEVC, softwareOnly = true)
+        assertNull(AndroidVideo.videoDecoder(codecs(), hevc()))
+        ShadowMediaCodecList.reset()
+        decoder("c2.vendor.hevc.decoder", TrackFormat.MIMETYPE_VIDEO_HEVC)
+        assertEquals("c2.vendor.hevc.decoder", AndroidVideo.videoDecoder(codecs(), hevc()))
+    }
 }

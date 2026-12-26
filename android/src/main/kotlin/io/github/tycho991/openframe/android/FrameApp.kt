@@ -231,6 +231,9 @@ class FrameApp : Application() {
         const val RESTART_DELAY_MS = 5_000L
         const val DECODER_PROCESS = ":decode"
 
+        /** Request code of the display restart; the notification of [FrameService] uses 0. */
+        private const val RESTART_REQUEST = 2
+
         /**
          * Runs [start] and passes on any failure after [log] wrote it, which itself may fail: a swallowed failure would
          * leave a half-started core that never counts as an early end.
@@ -281,7 +284,10 @@ class FrameApp : Application() {
         ): PendingIntent? {
             val intent = Intent(context, DisplayActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val flags = flag or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-            return PendingIntent.getActivity(context, 0, intent, flags)
+            // A request code of its own: the notification of the foreground service opens the same activity with 0,
+            // and the intent's flags do not tell two `PendingIntent`s apart (spec `kiosk-host`, "Notification of the
+            // foreground service").
+            return PendingIntent.getActivity(context, RESTART_REQUEST, intent, flags)
         }
     }
 }
