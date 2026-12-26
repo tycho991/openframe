@@ -96,6 +96,8 @@
         ...(name.trim() ? { name: name.trim() } : {}),
       });
       link = password = name = "";
+      // A poll answer from before the add would hide the new source again (spec web-admin, "New share stays visible").
+      sourcesPoll.invalidate();
       // At once, so that it shows its first sync running.
       sources = [...(sources ?? []).filter((s) => s.id !== added.id), added];
     } catch (e) {

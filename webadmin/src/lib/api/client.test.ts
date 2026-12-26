@@ -39,6 +39,24 @@ describe("API client", () => {
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
+  // Spec web-admin: "Stale unauthorized answer".
+  it("a 401 for a token replaced meanwhile keeps the new token and the pairing", async () => {
+    const tokens = memoryTokens("old");
+    const onUnauthorized = vi.fn();
+    let answer!: (r: Response) => void;
+    const api = createApi({
+      tokens,
+      onUnauthorized,
+      fetch: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    const pending = api.settings();
+    tokens.set("new");
+    answer(respond(401, { error: { code: "unauthorized", message: "x" } }));
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+    expect(tokens.get()).toBe("new");
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
   it("pairs with a secret from a pairing link and keeps the token", async () => {
     const tokens = memoryTokens();
     let body: unknown;

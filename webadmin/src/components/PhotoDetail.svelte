@@ -101,6 +101,9 @@
       if (comment === sent) comment = commentBase;
       commentStatus = "saved";
     } catch (e) {
+      // Another photo is open now: the error is not its own, and the saved one's draft stays (spec web-admin, "Comment
+      // error stays with its photo").
+      if (photo.id !== sentFor) return;
       commentStatus = "idle";
       commentError =
         e instanceof ApiError && e.fields["comment"]

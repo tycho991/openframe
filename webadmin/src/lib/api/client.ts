@@ -125,7 +125,7 @@ export function createApi(options: ApiOptions) {
       // login page): the frame was not reached, whatever the browser's own text says.
       throw unreachable(e);
     }
-    if (!res.ok) throw toError(res.status, json, auth, res.headers);
+    if (!res.ok) throw toError(res.status, json, auth ? token : undefined, res.headers);
     return json as T;
   }
 
@@ -135,10 +135,21 @@ export function createApi(options: ApiOptions) {
     return e;
   }
 
-  function toError(status: number, json: unknown, auth: boolean, headers?: Headers): ApiError {
+  /**
+   * The error for an answer that is not OK. [sentToken] is the token the request was sent with (`null`: none), or
+   * `undefined` for a request without authentication. A 401 ends the pairing only while the store still holds the token
+   * it was sent with: one for a token replaced meanwhile, as after pairing again through a link, changes nothing else
+   * (spec web-admin, "Stale unauthorized answer").
+   */
+  function toError(
+    status: number,
+    json: unknown,
+    sentToken: string | null | undefined,
+    headers?: Headers,
+  ): ApiError {
     const error = (json as { error?: { code?: string; message?: string; fields?: Record<string, string> } })
       ?.error;
-    if (status === 401 && auth) {
+    if (status === 401 && sentToken !== undefined && options.tokens.get() === sentToken) {
       options.tokens.set(null);
       options.onUnauthorized();
     }
@@ -310,7 +321,7 @@ export function createApi(options: ApiOptions) {
             onProgress(1);
             finish(() => resolve(json as UploadResult));
           } else {
-            finish(() => reject(toError(xhr.status, json, true)));
+            finish(() => reject(toError(xhr.status, json, token)));
           }
         };
         xhr.onerror = () =>

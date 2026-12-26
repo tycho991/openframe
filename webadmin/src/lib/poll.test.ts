@@ -123,6 +123,28 @@ describe("poll", () => {
     p.stop();
   });
 
+  // Spec web-admin: "Restart notice with a slow frame".
+  it("nudge() asks at once when idle and leaves a running attempt alone", async () => {
+    const { load, calls } = heldLoad();
+    const apply = vi.fn();
+    const p = poll({ load, apply, intervalMs: 30_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    p.nudge();
+    await vi.advanceTimersByTimeAsync(2_000);
+    p.nudge();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(calls[0]!.signal.aborted).toBe(false);
+    calls[0]!.resolve(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(apply).toHaveBeenCalledExactlyOnceWith(1);
+    p.nudge();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(2);
+    p.stop();
+  });
+
   it("sends nothing while not enabled", async () => {
     let paired = false;
     const load = vi.fn(async () => 1);

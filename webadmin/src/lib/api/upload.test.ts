@@ -32,10 +32,14 @@ class FakeXhr {
   }
 }
 
-const api = createApi({ tokens: { get: () => "t", set: () => {} }, onUnauthorized: () => {} });
+let token: string | null = "t";
+const onUnauthorized = vi.fn();
+const api = createApi({ tokens: { get: () => token, set: (v) => (token = v) }, onUnauthorized });
 const file = new File(["x"], "a.jpg", { type: "image/jpeg" });
 
 beforeEach(() => {
+  token = "t";
+  onUnauthorized.mockClear();
   vi.useFakeTimers();
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
 });
@@ -100,5 +104,22 @@ describe("upload", () => {
     expect(FakeXhr.last.aborted).toBe(false);
     FakeXhr.last.answer(201, { photos: [{ album: null }] });
     await expect(result).resolves.toMatchObject({ photos: [{ album: null }] });
+  });
+
+  // Spec web-admin: "Stale unauthorized answer".
+  it("a 401 for the token it was sent with ends the pairing, one for a replaced token does not", async () => {
+    const first = upload();
+    FakeXhr.last.answer(401, { error: { code: "unauthorized", message: "x" } });
+    await expect(first).rejects.toMatchObject({ status: 401 });
+    expect(token).toBeNull();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    token = "old";
+    onUnauthorized.mockClear();
+    const second = upload();
+    token = "new";
+    FakeXhr.last.answer(401, { error: { code: "unauthorized", message: "x" } });
+    await expect(second).rejects.toMatchObject({ status: 401 });
+    expect(token).toBe("new");
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 });

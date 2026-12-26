@@ -17,7 +17,9 @@
     </p>
     {#if open}
       <ul>
-        {#each files as file (file.path)}
+        <!-- By position: the same path can be skipped in two sources (spec web-admin, "Skipped files with the same
+             path"), and the rows hold no state of their own. -->
+        {#each files as file, i (i)}
           <li>
             <code>{file.path}</code> – {t(skipReasonKeys[file.reason] ?? "skipped.corrupt")}
           </li>

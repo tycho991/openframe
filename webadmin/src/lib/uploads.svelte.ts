@@ -1,4 +1,5 @@
 import { ApiError, type UploadResult } from "./api/client";
+import { LIMITS } from "./limits";
 
 export type UploadStatus = "waiting" | "uploading" | "sent" | "done" | "failed" | "cancelled" | "unclear";
 
@@ -22,6 +23,16 @@ export type UploadFn = (
 
 const ENDED: readonly UploadStatus[] = ["done", "failed", "cancelled", "unclear"];
 
+/** The extensions the frame takes as video, as `MediaType.VIDEO_EXTENSIONS` in `:core`. */
+const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "3gp", "webm"];
+
+/** A video by its type or, when the browser names none, by its extension. */
+function isVideoFile(file: File): boolean {
+  if (file.type.startsWith("video/")) return true;
+  const dot = file.name.lastIndexOf(".");
+  return dot >= 0 && VIDEO_EXTENSIONS.includes(file.name.slice(dot + 1).toLowerCase());
+}
+
 /**
  * The files of the upload dialog and their uploads, two at a time (spec web-admin, "Upload in the interface", "Cancel
  * and retry uploads"; design decision 10 of `webadmin-robustness`). Cancel aborts what is not fully sent and lets what
@@ -39,8 +50,25 @@ export class Uploads {
     private readonly texts: { describe: (e: unknown) => string; cancelled: string; unclear: string },
   ) {}
 
+  /**
+   * Adds files to the list. A video over the frame's limit fails here, with the text the frame's refusal would get, so
+   * that none of it is sent (spec web-admin, "Oversized video refused before the upload").
+   */
   add(files: Iterable<File>): void {
-    for (const file of files) this.items.push({ file, progress: 0, status: "waiting", retryable: false });
+    for (const file of files) {
+      if (isVideoFile(file) && file.size > LIMITS.maxVideoBytes) {
+        const refusal = new ApiError(415, "video_too_large", "The video is larger than the frame takes");
+        this.items.push({
+          file,
+          progress: 0,
+          status: "failed",
+          error: this.texts.describe(refusal),
+          retryable: false,
+        });
+      } else {
+        this.items.push({ file, progress: 0, status: "waiting", retryable: false });
+      }
+    }
   }
 
   get waiting(): boolean {
