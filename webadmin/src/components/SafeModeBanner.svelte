@@ -2,16 +2,17 @@
   import { errorText } from "../lib/i18n/errors";
   import { t } from "../lib/i18n/i18n.svelte";
   import { RESTART_POLL_MS, safeModeBanner } from "../lib/safeMode";
-  import { api, refreshState, session } from "../lib/session.svelte";
+  import { api, nudgeState, session } from "../lib/session.svelte";
 
   let requested = $state(false);
   let error = $state<string | null>(null);
   const shown = $derived(safeModeBanner(session.safeMode, requested));
 
-  // While the frame restarts, ask it more often than the usual poll, until it reports normal mode.
+  // While the frame restarts, ask it more often than the usual poll, until it reports normal mode. An ask that is
+  // still running is not cut off, so that a slow answer counts (spec web-admin, "Restart notice with a slow frame").
   $effect(() => {
     if (shown !== "restarting") return;
-    const timer = setInterval(() => void refreshState(), RESTART_POLL_MS);
+    const timer = setInterval(nudgeState, RESTART_POLL_MS);
     return () => clearInterval(timer);
   });
 

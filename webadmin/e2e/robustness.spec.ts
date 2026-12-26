@@ -7,6 +7,7 @@ import {
   albumTiles,
   apiAsBrowser,
   FIXTURES,
+  frameBrightness,
   inPhotoFolder,
   nextcloudShare,
   openAlbum,
@@ -249,6 +250,149 @@ test.describe("late answers", () => {
     await expect(photoDetail(page)).toContainText(second.split("/").pop()!);
     const photos = await apiAsBrowser<PhotoPage>(page, "/photos");
     expect(photos.items.find((p) => p.path === first)?.visible).toBe(false);
+  });
+
+  // Spec web-admin: "Comment error stays with its photo".
+  test("A comment save that fails after another photo was opened shows no error there", async ({ page }) => {
+    await usb("landscape.jpg", "urlaub/a.jpg");
+    await usb("gps-siena.jpg", "urlaub/b.jpg");
+    await pairInUi(page);
+    await openAlbum(page, "urlaub");
+    const tiles = albumTiles(page, "urlaub");
+    await expect(tiles).toHaveCount(2);
+    await tiles.nth(0).click();
+    let release!: () => void;
+    await page.route("**/api/v1/photos/*", async (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "busy", message: "Busy" } }),
+      });
+    });
+    const answered = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.getByLabel("Kommentar").fill("Am Strand");
+    await page.getByRole("button", { name: "Kommentar speichern" }).click();
+    await page.keyboard.press("Escape");
+    await tiles.nth(1).click();
+    await expect(page.getByLabel("Kommentar")).toHaveValue("");
+    release();
+    await answered;
+    await page.waitForTimeout(300);
+    await expect(photoDetail(page).getByRole("alert")).toHaveCount(0);
+    // The first photo keeps what was typed.
+    await page.keyboard.press("Escape");
+    await tiles.nth(0).click();
+    await expect(page.getByLabel("Kommentar")).toHaveValue("Am Strand");
+  });
+
+  // Spec web-admin: "Comment error stays with its photo".
+  test("Detail closed during a save that fails: it stays closed without an error in the page", async ({
+    page,
+  }) => {
+    await usb("landscape.jpg", "urlaub/a.jpg");
+    await pairInUi(page);
+    await openAlbum(page, "urlaub");
+    await albumTiles(page, "urlaub").first().click();
+    let release!: () => void;
+    await page.route("**/api/v1/photos/*", async (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "busy", message: "Busy" } }),
+      });
+    });
+    const answered = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.getByLabel("Kommentar").fill("Strand");
+    await page.getByRole("button", { name: "Kommentar speichern" }).click();
+    await photoDetail(page).getByRole("button", { name: "Schließen" }).click();
+    await expect(photoDetail(page)).toHaveCount(0);
+    release();
+    await answered;
+    await page.waitForTimeout(300);
+    await expect(photoDetail(page)).toHaveCount(0);
+  });
+
+  // Spec web-admin: "New share stays visible".
+  test("A share added during a poll stays listed", async ({ page }) => {
+    await nextcloudShare("Familie2");
+    await pairInUi(page);
+    await nav(page, "Quellen");
+    await expect(page.getByText("Noch keine Quelle.")).toBeVisible();
+    const poll = await holdNextGet(page, "**/api/v1/sources");
+    await askNow(page);
+    await poll.held;
+    await page.getByLabel("Link der Freigabe").fill("https://cloud.example.org/s/Familie2");
+    await page.getByLabel("Name in der Liste (optional)").fill("Familie");
+    await page.getByRole("button", { name: "Hinzufügen" }).click();
+    const card = page.getByRole("region", { name: "Familie" });
+    await expect(card).toBeVisible();
+    poll.release();
+    await page.waitForTimeout(500);
+    // Read once: the next poll, 3 s later, would show the source again and hide a list replaced meanwhile.
+    expect(await card.isVisible()).toBe(true);
+  });
+
+  // Spec web-admin: "Focus on the display controls".
+  test("The display switch keeps the focus during its request", async ({ page }) => {
+    await pairInUi(page);
+    await nav(page, "Einstellungen");
+    const off = page.getByRole("button", { name: "Display ausschalten" });
+    await expect(off).toBeEnabled();
+    let puts = 0;
+    let release!: () => void;
+    await page.route("**/api/v1/display", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      puts++;
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.continue();
+    });
+    await off.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => puts).toBe(1);
+    await expect(off).toHaveAttribute("aria-disabled", "true");
+    await expect(off).toBeFocused();
+    // Busy: a second press sends nothing.
+    await page.keyboard.press("Enter");
+    release();
+    const on = page.getByRole("button", { name: "Display einschalten" });
+    await expect(on).toBeVisible();
+    await expect(on).toBeFocused();
+    await expect(on).not.toHaveAttribute("aria-disabled", "true");
+    expect(puts).toBe(1);
+  });
+
+  // Spec web-admin: "Focus on the display controls".
+  test("The brightness slider keeps the focus and sends the latest level after the running request", async ({
+    page,
+  }) => {
+    await pairInUi(page);
+    await nav(page, "Einstellungen");
+    const slider = page.getByRole("slider", { name: "Helligkeit jetzt" });
+    await expect(slider).toHaveValue("50");
+    const sent: number[] = [];
+    let release!: () => void;
+    await page.route("**/api/v1/display", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      sent.push((JSON.parse(route.request().postData()!) as { brightness: number }).brightness);
+      if (sent.length === 1) await new Promise<void>((resolve) => (release = resolve));
+      await route.continue();
+    });
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => sent).toEqual([51]);
+    await expect(slider).toHaveAttribute("aria-disabled", "true");
+    await expect(slider).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("53");
+    release();
+    await expect.poll(() => sent).toEqual([51, 53]);
+    await expect.poll(frameBrightness).toBe("53 manual");
+    await expect(slider).toBeFocused();
   });
 
   test("Detail closed during a save stays closed", async ({ page }) => {

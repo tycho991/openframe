@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { session, startStatePolling } from "./session.svelte";
+import { session, startStatePolling, unpaired } from "./session.svelte";
 
 const state = {
   libraryVersion: 3,
@@ -35,5 +35,24 @@ describe("state poll", () => {
     expect(session.stateTick).toBe(before + 1);
     expect(session.libraryVersion).toBe(3);
     stop();
+  });
+});
+
+// Spec web-admin: "Paired-as notice after the pairing is lost".
+describe("unpaired", () => {
+  it("drops the paired-as notice with the pairing", () => {
+    session.paired = true;
+    session.pairedAs = {
+      id: "c1",
+      name: "Phone",
+      pairedAt: "",
+      lastSeenAt: "",
+      current: true,
+      pairedVia: "qr",
+      invitedBy: null,
+    };
+    unpaired();
+    expect(session.paired).toBe(false);
+    expect(session.pairedAs).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { displayPath } from "../lib/albums";
   import { ApiError, type Photo, type Settings } from "../lib/api/client";
   import type { SectionChange } from "../lib/sectionEdit";
@@ -83,6 +83,13 @@
     comment = commentBase;
   }
 
+  // Set when the detail closes: a save that answers later must not read the photo of a closed detail.
+  let closed = false;
+  onDestroy(() => (closed = true));
+
+  /** Whether the detail still shows the photo with [id]. */
+  const shows = (id: string) => !closed && photo.id === id;
+
   async function saveComment(event: SubmitEvent) {
     event.preventDefault();
     commentStatus = "saving";
@@ -91,8 +98,8 @@
     const sentFor = photo.id;
     try {
       const updated = await onsavecomment(photo, commentPatch(sent));
-      if (photo.id !== sentFor) {
-        // Another photo is open now: the saved one's draft goes if it still holds what was sent.
+      if (!shows(sentFor)) {
+        // Another photo is open now, or none: the saved one's draft goes if it still holds what was sent.
         if (drafts.comments.get(sentFor)?.text === sent) drafts.comments.delete(sentFor);
         return;
       }
@@ -101,6 +108,9 @@
       if (comment === sent) comment = commentBase;
       commentStatus = "saved";
     } catch (e) {
+      // Another photo is open now, or none: the error is not its own, and the saved one's draft stays (spec web-admin,
+      // "Comment error stays with its photo").
+      if (!shows(sentFor)) return;
       commentStatus = "idle";
       commentError =
         e instanceof ApiError && e.fields["comment"]

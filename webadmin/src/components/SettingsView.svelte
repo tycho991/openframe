@@ -68,7 +68,9 @@
   $effect(() => () => displayPoll.stop());
 
   async function switchDisplay() {
-    if (!display) return;
+    // Busy, not disabled, while the request runs: a disabled button loses the keyboard focus (spec web-admin, "Focus on
+    // the display controls").
+    if (!display || switching) return;
     switching = true;
     const on = !display.on;
     await view.guard(async () => {
@@ -91,10 +93,28 @@
   /** The slider's value while it is dragged, `null` otherwise. */
   let dragged = $state<number | null>(null);
   let settingBrightness = $state(false);
+  /** A level chosen while a request runs: sent after it, only the latest one. */
+  let pendingLevel: number | null = null;
 
-  /** Sets the brightness when the slider is let go, so that a drag is one request. */
+  /**
+   * Sets the brightness when the slider is let go, so that a drag is one request. While a request runs the slider stays
+   * usable (spec web-admin, "Focus on the display controls"), and its latest change is sent after the request.
+   */
   async function setBrightness(level: number) {
+    if (settingBrightness) {
+      pendingLevel = level;
+      return;
+    }
     settingBrightness = true;
+    for (let next: number | null = level; next !== null; next = pendingLevel) {
+      pendingLevel = null;
+      await sendBrightness(next);
+    }
+    dragged = null;
+    settingBrightness = false;
+  }
+
+  async function sendBrightness(level: number) {
     await view.guard(async () => {
       try {
         const next = await api.setBrightness(level);
@@ -107,8 +127,6 @@
         throw e;
       }
     });
-    dragged = null;
-    settingBrightness = false;
   }
 
   /** The dim fields carry the brightness notice while the frame may not change its brightness. */
@@ -498,7 +516,12 @@
       {#if display}
         <div class="display-state">
           <span aria-live="polite">{displayText}</span>
-          <button type="button" onclick={switchDisplay} disabled={!display.available || switching}>
+          <button
+            type="button"
+            onclick={switchDisplay}
+            disabled={!display.available}
+            aria-disabled={switching}
+          >
             {display.on ? t("display.turnOff") : t("display.turnOn")}
           </button>
         </div>
@@ -512,7 +535,8 @@
               min="1"
               max="100"
               value={dragged ?? display.brightness.level}
-              disabled={!display.brightness.available || settingBrightness}
+              disabled={!display.brightness.available}
+              aria-disabled={settingBrightness}
               aria-describedby="s-brightness-now-state"
               oninput={(e) => (dragged = e.currentTarget.valueAsNumber)}
               onchange={(e) => void setBrightness(e.currentTarget.valueAsNumber)}

@@ -39,6 +39,8 @@ export const session = new Session();
 /** The pairing is gone (a 401, or this device unpaired itself): back to the pairing dialog, and the drafts go too. */
 export function unpaired(): void {
   session.paired = false;
+  // The notice belongs to the pairing that ended (spec web-admin, "Paired-as notice after the pairing is lost").
+  session.pairedAs = null;
   drafts.clear();
 }
 
@@ -127,6 +129,11 @@ let statePoll: Poll | null = null;
 /** Reads the versions and the transition fallback from the frame now, for example after an action changed them. */
 export function refreshState(): void {
   statePoll?.refresh();
+}
+
+/** Asks the frame for its state now, unless an ask is still running: for repeated asks that must not cut a slow answer. */
+export function nudgeState(): void {
+  statePoll?.nudge();
 }
 
 /**
