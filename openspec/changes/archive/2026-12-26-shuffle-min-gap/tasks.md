@@ -25,6 +25,6 @@ no `:android`, no web UI. Check the places named here against `main` before edit
 ## 3. Checks
 
 - [x] 3.1 `./gradlew check` is green, and `openspec validate shuffle-min-gap` ends with exit 0 and without warnings.
-- [ ] 3.2 Device row in the private device checklist: on the frame with the large library, read `GET /logs?log=slides`
+- [x] 3.2 Device row in the private device checklist: on the frame with the large library, read `GET /logs?log=slides`
   after two pass boundaries and check that no photo comes again across a boundary within 60 slides (at 30 seconds),
   and that every pass still has as many `shown` entries as photos.
