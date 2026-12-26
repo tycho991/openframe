@@ -287,6 +287,35 @@ test.describe("late answers", () => {
     await expect(page.getByLabel("Kommentar")).toHaveValue("Am Strand");
   });
 
+  // Spec web-admin: "Comment error stays with its photo".
+  test("Detail closed during a save that fails: it stays closed without an error in the page", async ({
+    page,
+  }) => {
+    await usb("landscape.jpg", "urlaub/a.jpg");
+    await pairInUi(page);
+    await openAlbum(page, "urlaub");
+    await albumTiles(page, "urlaub").first().click();
+    let release!: () => void;
+    await page.route("**/api/v1/photos/*", async (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      await new Promise<void>((resolve) => (release = resolve));
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "busy", message: "Busy" } }),
+      });
+    });
+    const answered = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await page.getByLabel("Kommentar").fill("Strand");
+    await page.getByRole("button", { name: "Kommentar speichern" }).click();
+    await photoDetail(page).getByRole("button", { name: "Schließen" }).click();
+    await expect(photoDetail(page)).toHaveCount(0);
+    release();
+    await answered;
+    await page.waitForTimeout(300);
+    await expect(photoDetail(page)).toHaveCount(0);
+  });
+
   // Spec web-admin: "New share stays visible".
   test("A share added during a poll stays listed", async ({ page }) => {
     await nextcloudShare("Familie2");
