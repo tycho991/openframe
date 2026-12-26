@@ -203,6 +203,19 @@ class NextcloudConnectorTest {
         assertEquals(emptyList<Any>(), configs.sources.value)
     }
 
+    /** Spec `nextcloud-source` › Malformed login answers; design decision 7 of `core-storage-fixes`. */
+    @Test
+    fun `An unexpected failure after the approval revokes the new app password`() {
+        login.userIdFailure = IllegalArgumentException("Element class kotlinx.serialization.json.JsonArray is not a JsonObject")
+        login.appPassword = "pw-new-2222"
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        login.approved = true
+        assertThrows(IllegalArgumentException::class.java) { connector.pollLogin(flow.flowId, LAPTOP) }
+        background()
+        assertEquals(listOf("pw-new-2222"), login.revokedPasswords)
+        assertEquals(emptyList<Any>(), configs.sources.value)
+    }
+
     @Test
     fun `A password the server refused is not sent again, neither at a new login nor at the removal`() {
         val id = login("https://cloud.example.org", "pw-old-1111")

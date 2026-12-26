@@ -42,8 +42,8 @@ class NextcloudHttp(
     /**
      * Runs [request] and returns the final response. The caller closes it. Throws [SourceException]. The whole call,
      * every redirect and the body included, ends after [totalMs], so that a server that trickles its status line or its
-     * headers cannot hold it. A redirect must stay on the host and never leave `https`; [redirectAllowed] can refuse
-     * more, as the login flow does.
+     * headers cannot hold it. A redirect must stay on the host and the port, may change the port only from `http` to
+     * `https`, and never leaves `https`; [redirectAllowed] can refuse more, as the login flow does.
      */
     fun execute(
         request: Request,
@@ -71,7 +71,13 @@ class NextcloudHttp(
             if (target.host != current.url.host || (current.url.isHttps && !target.isHttps)) {
                 throw SourceException(SourceException.Kind.PROTOCOL, "The server redirects to another address (${target.host})")
             }
+            // The rule of the caller first, so that the login reports its own error.
             redirectAllowed?.invoke(target)?.let { throw it }
+            // The credentials go along: the port stays, and only a move from http to https may change it (design decision
+            // 6 of `core-storage-fixes`).
+            if (target.port != current.url.port && !(!current.url.isHttps && target.isHttps)) {
+                throw SourceException(SourceException.Kind.PROTOCOL, "The server redirects to another port (${target.host}:${target.port})")
+            }
             current = current.newBuilder().url(target).build()
         }
         throw SourceException(SourceException.Kind.PROTOCOL, "Too many redirects from ${request.url.host}")

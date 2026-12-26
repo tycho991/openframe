@@ -245,6 +245,82 @@ class RenderCacheTest {
             assertRegion(Region(0.0, 0.275, 1.0, 0.45), engine.regions.single())
         }
 
+    /** Spec `photo-library` › Renderings survive a power cut; design decision 1 of `core-storage-fixes`. */
+    @Test
+    fun `A rendering is synced before it is renamed`() =
+        runBlocking {
+            val synced = ArrayList<String>()
+            val c =
+                RenderCache(
+                    File(dir, "cache"),
+                    engine,
+                    { File(photos, it.path) },
+                    { screen },
+                    { fillMode },
+                    { budget },
+                    AppLog(TestClock()),
+                    syncFile = { tmp ->
+                        assertTrue(tmp.length() > 0, "the rendering is written when it is synced")
+                        synced += tmp.name
+                    },
+                )
+            try {
+                val file = c.get(entry("a.jpg"), RenderSize.THUMB)
+                assertEquals(listOf(".${file.name}.tmp"), synced)
+            } finally {
+                c.close()
+            }
+        }
+
+    /** Spec `photo-library` › Renderings survive a power cut › Rendering of 0 bytes at start. */
+    @Test
+    fun `A rendering of 0 bytes is dropped at start and rendered again`() =
+        runBlocking {
+            val e = entry("a.jpg")
+            val first = cache()
+            val file = first.get(e, RenderSize.THUMB)
+            first.close()
+            file.writeBytes(ByteArray(0))
+            val c = cache()
+            try {
+                assertFalse(file.exists(), "removed at start")
+                assertTrue(c.get(e, RenderSize.THUMB).length() > 0)
+                assertEquals(2, engine.renders.get())
+            } finally {
+                c.close()
+            }
+        }
+
+    /** Spec `photo-library` › No leftovers of failed renderings › Decoder fails. */
+    @Test
+    fun `A failed rendering leaves no temporary file`() =
+        runBlocking {
+            val failing =
+                object : io.github.tycho991.openframe.core.platform.MediaEngine by engine {
+                    override fun render(
+                        source: File,
+                        target: File,
+                        width: Int,
+                        height: Int,
+                        region: Region,
+                        quality: Int,
+                        frame: PosterFrame,
+                        turn: Int,
+                    ) {
+                        target.writeBytes(ByteArray(10))
+                        throw java.io.IOException("The decoder failed halfway")
+                    }
+                }
+            val folder = File(dir, "cache")
+            val c = RenderCache(folder, failing, { File(photos, it.path) }, { screen }, { fillMode }, { budget }, AppLog(TestClock()))
+            try {
+                assertTrue(runCatching { c.get(entry("a.jpg"), RenderSize.THUMB) }.isFailure)
+                assertEquals(emptyList<String>(), folder.list()!!.filter { it.endsWith(".tmp") })
+            } finally {
+                c.close()
+            }
+        }
+
     @Test
     fun `Repeated request does not render again`() =
         runBlocking {

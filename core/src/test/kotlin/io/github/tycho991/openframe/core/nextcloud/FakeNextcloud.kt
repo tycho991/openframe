@@ -112,6 +112,9 @@ class FakeNextcloud(
 
     @Volatile var loginPollOverride: String? = null
 
+    /** What the user endpoint answers instead of the user, e.g. an answer of the wrong shape. */
+    @Volatile var userInfoOverride: String? = null
+
     /** The server the poll of the login reports, by default [baseUrl]. */
     @Volatile var reportedServer: String? = null
 
@@ -231,7 +234,7 @@ class FakeNextcloud(
             status(404)
         }
 
-    private fun userInfo() = json("""{"ocs":{"meta":{"status":"ok"},"data":{"id":"$userId"}}}""")
+    private fun userInfo() = json(userInfoOverride ?: """{"ocs":{"meta":{"status":"ok"},"data":{"id":"$userId"}}}""")
 
     private fun authorized(
         session: IHTTPSession,

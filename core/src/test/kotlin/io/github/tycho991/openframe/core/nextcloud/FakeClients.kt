@@ -83,7 +83,7 @@ class FakeLoginFlow(
     @Volatile var startFailure: SourceException? = null
 
     /** Thrown when the user ID is asked for after the approval. */
-    @Volatile var userIdFailure: SourceException? = null
+    @Volatile var userIdFailure: Exception? = null
 
     @Volatile var revoked = 0
 
