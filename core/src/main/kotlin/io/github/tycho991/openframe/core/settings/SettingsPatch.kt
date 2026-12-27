@@ -4,11 +4,13 @@ import io.github.tycho991.openframe.core.http.JsonFields
 import io.github.tycho991.openframe.core.singleLine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import java.time.DayOfWeek
 
 /** Result of a change: new settings and the errors per field. */
 data class PatchResult(
@@ -163,8 +165,7 @@ object SettingsPatch {
             val path = "displaySchedule.$key"
             when (key) {
                 "enabled" -> JsonFields.bool(v, path, errors)?.let { d = d.copy(enabled = it) }
-                "weekdays" -> d = d.copy(weekdays = applyWindow(d.weekdays, v, path, errors))
-                "weekend" -> d = d.copy(weekend = applyWindow(d.weekend, v, path, errors))
+                "week" -> d = d.copy(week = applyWeek(d.week, v, path, errors))
                 "wakeMinutes" -> JsonFields.int(v, path, DisplayScheduleSettings.WAKE_MINUTES, errors)?.let { d = d.copy(wakeMinutes = it) }
                 "dimLevel" -> JsonFields.int(v, path, DisplayScheduleSettings.DIM_LEVEL, errors)?.let { d = d.copy(dimLevel = it) }
                 "dimMode" -> enum(v, path, DimMode.serializer(), errors)?.let { d = d.copy(dimMode = it) }
@@ -250,32 +251,98 @@ object SettingsPatch {
         return n
     }
 
-    private fun applyWindow(
-        base: DisplayWindow,
+    /**
+     * Single days of the week; each day sent replaces that day (spec `display-schedule` › Changing single days). The
+     * rules of the week are checked on the week that results; a day with an error keeps its former value.
+     */
+    private fun applyWeek(
+        base: DisplayWeek,
         value: JsonElement,
         path: String,
         errors: MutableMap<String, String>,
-    ): DisplayWindow {
+    ): DisplayWeek {
         if (value !is JsonObject) {
             errors[path] = "Expected an object"
             return base
         }
+        val byKey = DayOfWeek.entries.associateBy(DisplayWeek::key)
         var w = base
+        var dayError = false
         for ((key, v) in value) {
-            val p = "$path.$key"
-            when (key) {
-                "on" -> time(v, p, errors)?.let { w = w.copy(on = it) }
-                "off" -> time(v, p, errors)?.let { w = w.copy(off = it) }
-                "dim" -> if (v is JsonNull) w = w.copy(dim = null) else time(v, p, errors)?.let { w = w.copy(dim = it) }
-                else -> errors[p] = "Unknown field"
+            val day = byKey[key]
+            if (day == null) {
+                errors["$path.$key"] = "Unknown field"
+                continue
             }
+            val before = errors.size
+            day(v, "$path.$key", errors)?.let { w = w.with(day, it) }
+            if (errors.size > before) dayError = true
         }
-        // Checked against the window after the change, so that moving the off time alone can make the dim time invalid.
-        if (!w.dimFits()) {
-            errors.putIfAbsent("$path.dim", "Expected a time after the on time and before the off time")
-            w = w.copy(dim = null)
+        if (!dayError && w.days.all { it.windows.isEmpty() }) {
+            errors[path] = "The week needs at least one window"
+            return base
         }
         return w
+    }
+
+    /** A whole day: its windows and its dim time (spec `display-schedule` › Rules of the week, Dim settings). */
+    private fun day(
+        value: JsonElement,
+        path: String,
+        errors: MutableMap<String, String>,
+    ): DisplayDay? {
+        if (value !is JsonObject) {
+            errors[path] = "Expected an object"
+            return null
+        }
+        val before = errors.size
+        value.keys.filter { it != "windows" && it != "dim" }.forEach { errors["$path.$it"] = "Unknown field" }
+        val windows = windows(value["windows"], "$path.windows", errors)
+        val dimValue = value["dim"]
+        val dim =
+            when {
+                dimValue == null || dimValue is JsonNull -> null
+                else -> time(dimValue, "$path.dim", errors)
+            }
+        if (errors.size > before || windows == null) return null
+        val day = DisplayDay(windows, dim)
+        if (!day.dimFits()) {
+            errors["$path.dim"] = "Expected a time after the start and before the end of one of the day's windows"
+            return null
+        }
+        return day
+    }
+
+    private fun windows(
+        value: JsonElement?,
+        path: String,
+        errors: MutableMap<String, String>,
+    ): List<String>? {
+        if (value !is JsonArray) {
+            errors[path] = "Expected a list of windows HH:MM-HH:MM"
+            return null
+        }
+        val windows = value.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        val ranges = windows.map { w -> w?.let(DisplayDay::range) }
+        val problem =
+            when {
+                windows.size > DisplayDay.MAX_WINDOWS -> "At most ${DisplayDay.MAX_WINDOWS} windows a day"
+
+                ranges.any { it == null } -> "Expected windows HH:MM-HH:MM within the day, the start before the end, the end up to 24:00"
+
+                ranges
+                    .filterNotNull()
+                    .sortedBy { it.first }
+                    .zipWithNext()
+                    .any { (a, b) -> b.first <= a.last } -> "Windows must not overlap"
+
+                else -> null
+            }
+        if (problem != null) {
+            errors[path] = problem
+            return null
+        }
+        return windows.filterNotNull()
     }
 
     private fun applyBrightness(
@@ -305,7 +372,7 @@ object SettingsPatch {
         errors: MutableMap<String, String>,
     ): String? {
         val t = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (t == null || !DisplayWindow.TIME.matches(t)) {
+        if (t == null || !DisplayDay.TIME.matches(t)) {
             errors[key] = "Expected a time HH:MM from 00:00 to 23:59"
             return null
         }

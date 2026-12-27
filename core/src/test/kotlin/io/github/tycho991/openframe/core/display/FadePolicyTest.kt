@@ -5,8 +5,9 @@ import io.github.tycho991.openframe.core.settings.BrightnessMode
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DimMode
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
-import io.github.tycho991.openframe.core.settings.DisplayWindow
 import io.github.tycho991.openframe.core.settings.FramePlace
+import io.github.tycho991.openframe.core.testing.Window
+import io.github.tycho991.openframe.core.testing.withWindows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+
+private val DIMMED = Window("07:00", "22:00", "20:30")
 
 /**
  * Design decisions 2 and 3 of `sun-dimming`: the fades of both dim modes as a pure function of the instant. The
@@ -28,12 +31,10 @@ class FadePolicyTest {
     private val sun =
         DisplayScheduleSettings(
             enabled = true,
-            weekdays = DisplayWindow("07:00", "22:00", "20:30"),
-            weekend = DisplayWindow("07:00", "22:00", "20:30"),
             dimLevel = 20,
             dimMode = DimMode.SUN,
             place = place,
-        )
+        ).withWindows(weekdays = DIMMED, weekend = DIMMED)
     private val fixed = sun.copy(dimMode = DimMode.FIXED)
 
     private fun at(local: String): Instant = LocalDateTime.parse(local).atZone(zone).toInstant()
@@ -194,7 +195,7 @@ class FadePolicyTest {
 
     @Test
     fun `Off time inside the fade`() {
-        val late = fixed.copy(weekdays = DisplayWindow("07:00", "22:00", "21:50"))
+        val late = fixed.withWindows(weekdays = Window("07:00", "22:00", "21:50"), weekend = DIMMED)
         assertBetween(decide("2026-12-21T21:55", late), "fading at 21:55")
         assertEquals(BrightnessTarget.Level(20), decide("2026-12-21T23:00", late).target, "woken later that night")
     }
@@ -246,10 +247,10 @@ class FadePolicyTest {
 
     @Test
     fun `A DST night in mode fixed keeps the dim level`() {
-        val late = fixed.copy(weekend = DisplayWindow("08:00", "03:00", "01:00"))
+        val late = fixed.withWindows(weekdays = DIMMED, weekend = Window("08:00", "03:00", "01:00"))
         assertBetween(decide("2026-10-25T01:15", late), "fading after the dim time")
         assertEquals(BrightnessTarget.Level(20), decide("2026-10-25T02:30", late).target, "in the doubled hour")
-        val spring = fixed.copy(weekend = DisplayWindow("08:00", "04:00", "01:30"))
+        val spring = fixed.withWindows(weekdays = DIMMED, weekend = Window("08:00", "04:00", "01:30"))
         assertBetween(decide("2026-03-29T01:45", spring), "before the gap")
         assertEquals(BrightnessTarget.Level(20), decide("2026-03-29T03:15", spring).target, "after the gap")
     }

@@ -6,6 +6,7 @@ import io.github.tycho991.openframe.core.library.PhotoLibrary
 import io.github.tycho991.openframe.core.places.PlaceIndex
 import io.github.tycho991.openframe.core.platform.MediaEngine
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
+import io.github.tycho991.openframe.core.settings.DisplayDay
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
 import io.github.tycho991.openframe.core.settings.FramePlace
 import io.github.tycho991.openframe.core.settings.Settings
@@ -73,6 +74,8 @@ class LimitsFixtureTest {
             "settings.displaySchedule.wakeMinutes" to
                 range(DisplayScheduleSettings.WAKE_MINUTES, property("DisplaySchedule", "wakeMinutes")),
             "settings.displaySchedule.dimLevel" to range(DisplayScheduleSettings.DIM_LEVEL, property("DisplaySchedule", "dimLevel")),
+            // Stated in the contract as `maxItems`, checked below.
+            "settings.displaySchedule.week.windows" to Limit(max = DisplayDay.MAX_WINDOWS),
             "settings.displaySchedule.place.name" to
                 Limit(minLength = 1, maxLength = FramePlace.NAME_MAX_LENGTH, contract = listOf(property("FramePlace", "name"))),
             "settings.displaySchedule.place.region" to
@@ -138,6 +141,13 @@ class LimitsFixtureTest {
                 if (limit.maxLength != null) assertEquals(limit.maxLength, node.path("maxLength").asInt(), "$name: contract maxLength")
             }
         }
+    }
+
+    @Test
+    fun `The windows of a day are the contract's maxItems`() {
+        val max = fixture.path("settings.displaySchedule.week.windows").path("max").asInt()
+        assertEquals(max, property("DisplayDay", "windows").path("maxItems").asInt())
+        assertEquals(max, property("DisplayDayPatch", "windows").path("maxItems").asInt())
     }
 
     @Test

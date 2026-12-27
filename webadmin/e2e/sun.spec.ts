@@ -23,7 +23,10 @@ const place = (page: Page) => page.getByRole("combobox", { name: "Ort des Rahmen
 test("Dim by the sun", async ({ page }) => {
   await openSettings(page);
   await page.getByRole("radio", { name: "Nach der Sonne" }).check();
-  await expect(page.getByLabel("Montag bis Freitag: dimmen ab")).toBeHidden();
+  // The grid hides the dim times: the selected day offers no dim field.
+  await page.getByRole("button", { name: "Montag, 07:00 bis 22:00" }).click();
+  await expect(page.getByLabel("Aus um")).toBeVisible();
+  await expect(page.getByLabel("Montag: dimmen ab")).toBeHidden();
   await place(page).fill("kass");
   const kassel = page.getByRole("option", { name: /^Kassel, / }).first();
   await kassel.click();
@@ -37,7 +40,8 @@ test("Dim by the sun", async ({ page }) => {
 
   await page.reload();
   await expect(place(page)).toHaveValue(/^Kassel, /);
-  await expect(page.getByLabel("Montag bis Freitag: dimmen ab")).toBeHidden();
+  await page.getByRole("button", { name: "Montag, 07:00 bis 22:00" }).click();
+  await expect(page.getByLabel("Montag: dimmen ab")).toBeHidden();
   // Today's sun times in the frame's zone, which differs from the browser's.
   const label = escapeRegExp(await frameZoneLabel(page));
   await expect(page.getByText(/^Heute: Sonnenaufgang/)).toHaveText(

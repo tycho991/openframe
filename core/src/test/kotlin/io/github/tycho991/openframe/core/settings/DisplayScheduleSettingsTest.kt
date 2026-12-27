@@ -37,20 +37,36 @@ class DisplayScheduleSettingsTest {
         patch: String,
     ): Set<String> = assertThrows<ValidationException> { r.patch(json(patch)) }.fields.keys
 
+    private fun week(r: SettingsRepository) = r.settings.value.displaySchedule.week
+
     @Test
     fun `Defaults`() {
         val d = repo().settings.value.displaySchedule
         assertFalse(d.enabled)
-        assertEquals(DisplayWindow("07:00", "22:00"), d.weekdays)
-        assertEquals(DisplayWindow("08:00", "23:00"), d.weekend)
+        for (day in listOf(d.week.monday, d.week.tuesday, d.week.wednesday, d.week.thursday, d.week.friday)) {
+            assertEquals(DisplayDay(listOf("07:00-22:00")), day)
+        }
+        assertEquals(DisplayDay(listOf("08:00-23:00")), d.week.saturday)
+        assertEquals(DisplayDay(listOf("08:00-23:00")), d.week.sunday)
         assertEquals(5, d.wakeMinutes)
+    }
+
+    @Test
+    fun `Two windows on a day`() {
+        val r = repo()
+        val before = week(r)
+        r.patch(json("""{"displaySchedule":{"week":{"tuesday":{"windows":["06:30-07:15","16:00-22:30"]}}}}"""))
+        assertEquals(before.copy(tuesday = DisplayDay(listOf("06:30-07:15", "16:00-22:30"))), week(r))
     }
 
     @Test
     fun `Invalid time`() {
         val r = repo()
         val before = r.settings.value
-        assertEquals(setOf("displaySchedule.weekdays.off"), rejected(r, """{"displaySchedule":{"weekdays":{"off":"24:00"}}}"""))
+        assertEquals(
+            setOf("displaySchedule.week.monday.windows"),
+            rejected(r, """{"displaySchedule":{"week":{"monday":{"windows":["07:00-24:30"]}}}}"""),
+        )
         assertEquals(before, r.settings.value)
         assertEquals(0, r.version.value)
     }
@@ -58,9 +74,69 @@ class DisplayScheduleSettingsTest {
     @Test
     fun `Only the weekend window`() {
         val r = repo()
-        val before = r.settings.value.displaySchedule
-        r.patch(json("""{"displaySchedule":{"weekend":{"on":"09:30"}}}"""))
-        assertEquals(before.copy(weekend = DisplayWindow("09:30", "23:00")), r.settings.value.displaySchedule)
+        val before = week(r)
+        r.patch(json("""{"displaySchedule":{"week":{"saturday":{"windows":["09:30-23:00"]},"sunday":{"windows":["09:30-23:00"]}}}}"""))
+        val weekend = DisplayDay(listOf("09:30-23:00"))
+        assertEquals(before.copy(saturday = weekend, sunday = weekend), week(r))
+    }
+
+    @Test
+    fun `Overlapping windows`() {
+        assertEquals(
+            setOf("displaySchedule.week.monday.windows"),
+            rejected(repo(), """{"displaySchedule":{"week":{"monday":{"windows":["06:00-09:00","08:00-10:00"]}}}}"""),
+        )
+    }
+
+    @Test
+    fun `Touching windows`() {
+        val r = repo()
+        r.patch(json("""{"displaySchedule":{"week":{"monday":{"windows":["08:00-10:00","06:00-08:00"]}}}}"""))
+        assertEquals(DisplayDay(listOf("08:00-10:00", "06:00-08:00")), week(r).monday)
+    }
+
+    @Test
+    fun `Five windows`() {
+        assertEquals(
+            setOf("displaySchedule.week.thursday.windows"),
+            rejected(
+                repo(),
+                """{"displaySchedule":{"week":{"thursday":{"windows":["01:00-02:00","03:00-04:00","05:00-06:00","07:00-08:00","09:00-10:00"]}}}}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `Empty week`() {
+        val days = listOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        val patch = days.joinToString(",") { """"$it":{"windows":[]}""" }
+        assertEquals(setOf("displaySchedule.week"), rejected(repo(), """{"displaySchedule":{"week":{$patch}}}"""))
+    }
+
+    @Test
+    fun `Window ends before it starts`() {
+        assertEquals(
+            setOf("displaySchedule.week.friday.windows"),
+            rejected(repo(), """{"displaySchedule":{"week":{"friday":{"windows":["22:00-01:00"]}}}}"""),
+        )
+    }
+
+    @Test
+    fun `Only Saturday`() {
+        val r = repo()
+        r.patch(json("""{"displaySchedule":{"week":{"saturday":{"windows":["08:00-23:00"],"dim":"22:00"}}}}"""))
+        val before = week(r)
+        r.patch(json("""{"displaySchedule":{"week":{"saturday":{"windows":["09:00-23:30"]}}}}"""))
+        assertEquals(before.copy(saturday = DisplayDay(listOf("09:00-23:30"))), week(r))
+    }
+
+    @Test
+    fun `Last window removed`() {
+        val r = repo()
+        val others = listOf("tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        r.patch(json("""{"displaySchedule":{"week":{${others.joinToString(",") { """"$it":{"windows":[]}""" }}}}}"""))
+        assertEquals(setOf("displaySchedule.week"), rejected(r, """{"displaySchedule":{"week":{"monday":{"windows":[]}}}}"""))
+        assertEquals(DisplayDay(listOf("07:00-22:00")), week(r).monday)
     }
 
     @Test
@@ -68,31 +144,39 @@ class DisplayScheduleSettingsTest {
         val r = repo()
         assertEquals(
             setOf(
-                "displaySchedule.weekend.on",
-                "displaySchedule.weekend.off",
-                "displaySchedule.weekdays.on",
-                "displaySchedule.weekdays.off",
+                "displaySchedule.week.saturday.windows",
+                "displaySchedule.week.monday.windows",
+                "displaySchedule.week.sunday.dim",
+                "displaySchedule.week.funday",
                 "displaySchedule.foo",
             ),
             rejected(
                 r,
-                """{"displaySchedule":{"weekend":{"on":"25:00","off":"7:00"},"weekdays":{"on":700,"off":"07:60"},"foo":1}}""",
+                """{"displaySchedule":{"week":{"saturday":{"windows":["7:00-08:00"]},"monday":{"windows":"07:00-22:00"},""" +
+                    """"sunday":{"windows":["08:00-23:00"],"dim":"7:00"},"funday":{"windows":[]}},"foo":1}}""",
             ),
         )
         assertEquals(setOf("displaySchedule.wakeMinutes"), rejected(r, """{"displaySchedule":{"wakeMinutes":0}}"""))
         assertEquals(setOf("displaySchedule.wakeMinutes"), rejected(r, """{"displaySchedule":{"wakeMinutes":121}}"""))
-        assertEquals(setOf("displaySchedule.weekend.at"), rejected(r, """{"displaySchedule":{"weekend":{"at":"09:00"}}}"""))
+        assertEquals(
+            setOf("displaySchedule.week.monday.at"),
+            rejected(r, """{"displaySchedule":{"week":{"monday":{"windows":[],"at":"09:00"}}}}"""),
+        )
+        assertEquals(setOf("displaySchedule.week.monday.windows"), rejected(r, """{"displaySchedule":{"week":{"monday":{"dim":null}}}}"""))
         assertEquals(setOf("displaySchedule"), rejected(r, """{"displaySchedule":true}"""))
-        assertEquals(setOf("displaySchedule.weekdays"), rejected(r, """{"displaySchedule":{"weekdays":"07:00"}}"""))
+        assertEquals(setOf("displaySchedule.week"), rejected(r, """{"displaySchedule":{"week":[]}}"""))
+        assertEquals(setOf("displaySchedule.week.monday"), rejected(r, """{"displaySchedule":{"week":{"monday":"07:00-22:00"}}}"""))
+        assertEquals(setOf("displaySchedule.weekdays"), rejected(r, """{"displaySchedule":{"weekdays":{"on":"07:00"}}}"""))
         assertEquals(setOf("displaySchedule.enabled"), rejected(r, """{"displaySchedule":{"enabled":"true"}}"""))
     }
 
     @Test
     fun `Bounds are accepted`() {
         val r = repo()
-        r.patch(json("""{"displaySchedule":{"weekdays":{"on":"00:00","off":"23:59"},"wakeMinutes":120}}"""))
-        r.patch(json("""{"displaySchedule":{"wakeMinutes":1}}"""))
-        assertEquals(DisplayWindow("00:00", "23:59"), r.settings.value.displaySchedule.weekdays)
+        r.patch(json("""{"displaySchedule":{"week":{"monday":{"windows":["00:00-24:00"]}},"wakeMinutes":120}}"""))
+        r.patch(json("""{"displaySchedule":{"week":{"tuesday":{"windows":["00:00-00:01","23:59-24:00"]}},"wakeMinutes":1}}"""))
+        assertEquals(DisplayDay(listOf("00:00-24:00")), week(r).monday)
+        assertEquals(DisplayDay(listOf("00:00-00:01", "23:59-24:00")), week(r).tuesday)
         assertEquals(1, r.settings.value.displaySchedule.wakeMinutes)
     }
 
@@ -113,11 +197,11 @@ class DisplayScheduleSettingsTest {
     fun `The schedule survives a restart`() =
         runBlocking {
             val r = repo()
-            r.patch(json("""{"displaySchedule":{"enabled":true,"weekend":{"on":"09:00"},"wakeMinutes":10}}"""))
+            r.patch(json("""{"displaySchedule":{"enabled":true,"week":{"sunday":{"windows":["09:00-23:00"]}},"wakeMinutes":10}}"""))
             r.flush()
             val d = repo().settings.value.displaySchedule
             assertTrue(d.enabled)
-            assertEquals(DisplayWindow("09:00", "23:00"), d.weekend)
+            assertEquals(DisplayDay(listOf("09:00-23:00")), d.week.sunday)
             assertEquals(10, d.wakeMinutes)
         }
 
@@ -134,8 +218,8 @@ class DisplayScheduleSettingsTest {
     fun `Times can be changed without device administration`() {
         allowed = false
         val r = repo()
-        r.patch(json("""{"displaySchedule":{"enabled":false,"weekdays":{"on":"06:30"},"wakeMinutes":15}}"""))
-        assertEquals("06:30", r.settings.value.displaySchedule.weekdays.on)
+        r.patch(json("""{"displaySchedule":{"enabled":false,"week":{"monday":{"windows":["06:30-22:00"]}},"wakeMinutes":15}}"""))
+        assertEquals(DisplayDay(listOf("06:30-22:00")), r.settings.value.displaySchedule.week.monday)
         assertEquals(15, r.settings.value.displaySchedule.wakeMinutes)
     }
 
@@ -148,7 +232,7 @@ class DisplayScheduleSettingsTest {
             allowed = false
             val restarted = repo()
             assertTrue(restarted.settings.value.displaySchedule.enabled)
-            restarted.patch(json("""{"intervalSeconds":60,"displaySchedule":{"weekend":{"off":"23:30"}}}"""))
+            restarted.patch(json("""{"intervalSeconds":60,"displaySchedule":{"week":{"sunday":{"windows":["08:00-23:30"]}}}}"""))
             assertTrue(restarted.settings.value.displaySchedule.enabled)
             // A client that sends all its settings repeats `enabled: true`; that switches nothing on.
             restarted.patch(json("""{"name":"Hall","displaySchedule":{"enabled":true,"wakeMinutes":7}}"""))

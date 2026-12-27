@@ -4,7 +4,8 @@ import io.github.tycho991.openframe.core.platform.RawBrightness
 import io.github.tycho991.openframe.core.settings.BrightnessMode
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
-import io.github.tycho991.openframe.core.settings.DisplayWindow
+import io.github.tycho991.openframe.core.testing.Window
+import io.github.tycho991.openframe.core.testing.withWindows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -16,7 +17,7 @@ import java.time.ZoneOffset
 
 /** Design decision 4: the order of precedence of the brightness, with `dimmed` and `edge`. 2026-10-21 is a Wednesday. */
 class BrightnessPolicyTest {
-    private val schedule = DisplayScheduleSettings(enabled = true, weekdays = DisplayWindow("07:00", "22:00", "20:30"), dimLevel = 20)
+    private val schedule = DisplayScheduleSettings(enabled = true, dimLevel = 20).withWindows(weekdays = Window("07:00", "22:00", "20:30"))
     private val manual = BrightnessSettings(BrightnessMode.MANUAL, 80)
     private val day = Instant.parse("2026-10-21T15:00:00Z")
     private val evening = Instant.parse("2026-10-21T21:00:00Z")

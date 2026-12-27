@@ -148,10 +148,20 @@ update and info.
 
 ## Display off at night
 
-The frame can switch its display off and on by a schedule, with one window for weekdays and one for the weekend, set
-in the admin interface under "Settings". The display is really off, as after the power button, with the backlight
-off. The power button wakes it at night; it goes off again a few minutes after the last touch. "Turn display off" in
-the settings switches it until the next switching time.
+The frame can switch its display off and on by a weekly plan, set in the admin interface under "Settings". Each day
+from Monday to Sunday has up to four windows in which the display is on, and a day without windows stays off. The
+settings show the week as a grid: drag a block to move it or its ends to change it (snapping to 15 minutes), type
+exact times for the selected block, and copy a day to other days. A window ends at 24:00 at the latest; for a night
+across midnight, end one day's window at 24:00 and start the next day's at 00:00, and the display stays on through
+it. The display is really off, as after the power button, with the backlight off. The power button wakes it at
+night; it goes off again a few minutes after the last touch. "Turn display off" in the settings switches it until the
+next switching time.
+
+In the API the plan is `displaySchedule.week`, one object per day with `windows` (`"HH:MM-HH:MM"`) and `dim`; a patch
+replaces each day it names as a whole. The former `weekdays` and `weekend` windows have left the API, a breaking
+change for clients and automations that set them. A frame updated from an earlier version converts its stored windows
+to the week when it starts, with the same switching and dim times: a window across midnight becomes one until 24:00
+and one from 00:00 the next day, and the same on and off time becomes a whole day.
 
 For this openframe has to be a **device administrator**. It asks for nothing but locking the screen, which is what
 switching the display off is to Android. Activate it once on the frame: press a corner for three seconds, choose
@@ -181,9 +191,10 @@ During a fade, a change on the device stops the fade until its phase ends.
 
 The display schedule dims the display at night in one of two modes:
 
-- **At a fixed time.** Each window can have a dim time of its own. From it the display fades over 30 minutes to the
-  dimmed brightness and keeps it until it goes off, also while it is woken at night; the next morning the normal
-  brightness applies again.
+- **At a fixed time.** Each day can have a dim time of its own, inside one of its windows. From it the display fades
+  over 30 minutes to the dimmed brightness and keeps it until it goes off, also while it is woken at night, and
+  across midnight into a window of the next day that touches it; the next morning the normal brightness applies
+  again.
 - **By the sun.** The frame needs its place, chosen by name in the settings from the shipped place data; it is stored
   only on the frame. While the sun is at −0.833° or higher (sunrise and sunset) the normal brightness applies, at −6°
   or lower (the end of civil dusk) the dimmed one, and in between the display fades by the sun's elevation, in the

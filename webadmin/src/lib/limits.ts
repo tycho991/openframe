@@ -17,6 +17,8 @@ export const LIMITS = {
     "displaySchedule.place.latitude": [-90, 90],
     "displaySchedule.place.longitude": [-180, 180],
   } as Record<string, readonly [number, number]>,
+  /** On windows of a day of the display schedule. */
+  windowsPerDay: 4,
   /** Characters of the frame's place name, region and country. */
   placeName: 200,
   /** The length of a place search, shortest and longest, in characters after trimming. */
