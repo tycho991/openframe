@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/tycho991/openframe/compare/v0.22.0...v0.22.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* keep unreadable folders, typed input and the week grid's times ([#219](https://github.com/tycho991/openframe/issues/219)) ([2f4fc89](https://github.com/tycho991/openframe/commit/2f4fc89bb4d0c08932fabb3e728123ac6bde6dd9))
+
 ## [0.22.0](https://github.com/tycho991/openframe/compare/v0.21.0...v0.22.0) (2026-12-27)
 
 
