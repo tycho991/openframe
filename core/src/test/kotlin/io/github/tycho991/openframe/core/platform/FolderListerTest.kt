@@ -3,6 +3,7 @@ package io.github.tycho991.openframe.core.platform
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.testing.TestClock
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -49,7 +50,7 @@ class FolderListerTest {
         val b = listing.files.getValue("b.PNG")
         assertEquals(20, b.size)
         assertEquals(File(dir, "b.PNG").lastModified(), b.modifiedMs)
-        assertEquals(0, listing.unreadable)
+        assertEquals(emptySet<String>(), listing.unreadable)
     }
 
     /** Spec `photo-library`: Supported videos; design decision 2 of `video-support`: videos are listed by their extension. */
@@ -68,6 +69,37 @@ class FolderListerTest {
         repeat(200) { path += "d$it/" }
         file("${path}deep.jpg")
         assertEquals(setOf("${path}deep.jpg"), JvmFolderLister.list(dir)!!.files.keys)
+    }
+
+    /** Spec `photo-library`: Unreadable folders during a scan. */
+    @Test
+    fun `A subfolder that cannot be listed is named`() {
+        file("a.jpg")
+        file("holiday/2024/b.jpg")
+        val closed = File(dir, "holiday/2024")
+        assertTrue(closed.setReadable(false))
+        try {
+            val listing = JvmFolderLister.list(dir)!!
+            assertEquals(setOf("a.jpg"), listing.files.keys)
+            assertEquals(setOf("holiday/2024"), listing.unreadable)
+            assertTrue(listing.unknown("holiday/2024/b.jpg"))
+            assertFalse(listing.unknown("holiday/2024b.jpg"))
+            assertFalse(listing.unknown("holiday/c.jpg"))
+        } finally {
+            closed.setReadable(true)
+        }
+    }
+
+    /** › Folder deleted during the scan. */
+    @Test
+    fun `A subfolder deleted during the walk is left out`() {
+        file("holiday/b.jpg")
+        val listing =
+            walkFolder(dir) { folder, name, _ ->
+                val sub = File(folder, name)
+                if (sub.isDirectory) FolderEntry.Folder.also { sub.deleteRecursively() } else FolderEntry.Other
+            }!!
+        assertEquals(emptySet<String>(), listing.unreadable)
     }
 
     @Test

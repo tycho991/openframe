@@ -34,6 +34,7 @@
     active,
     timeZone,
     errors = {},
+    pending = $bindable(false),
   }: {
     week: DisplayWeek;
     showDim: boolean;
@@ -41,6 +42,8 @@
     timeZone: string | null;
     /** Field errors of the frame's last answer, by field path. */
     errors?: Record<string, string>;
+    /** Set while a typed time gives no block, so that the form does not save another one than the fields show. */
+    pending?: boolean;
   } = $props();
 
   /** The day names in the interface's language, from a Monday (2026-10-19) onwards. */
@@ -117,12 +120,47 @@
     week = { ...week, [day]: next };
   }
 
+  /**
+   * The start and end as typed while they give no block (design decision 7 of `unlisted-folders-and-week-grid-fixes`),
+   * for the block whose window was [window]; any other change of the block or the selection makes it void.
+   */
+  let typed = $state<{ day: DayKey; index: number; window: string; start: string; end: string } | null>(null);
+  const draft = $derived(
+    typed &&
+      selected?.day === typed.day &&
+      selected.index === typed.index &&
+      week[typed.day].windows[typed.index] === typed.window
+      ? typed
+      : null,
+  );
+  $effect(() => {
+    pending = draft !== null;
+  });
+  $effect(() => () => (pending = false));
+
+  /** Drops a typed time that gives no block, for "Discard changes". */
+  export function dropTyped() {
+    typed = null;
+  }
+
+  /** A time field changed: with the other one it gives a block, or both stay as typed with a message. */
+  function typeTime(day: DayKey, index: number, block: Block, change: { start?: string; end?: string }) {
+    const start = change.start ?? draft?.start ?? fieldTime(block.start);
+    const end = change.end ?? draft?.end ?? fieldTime(block.end);
+    const next = setBlockTimes(week[day], index, start, end);
+    typed = next ? null : { day, index, window: week[day].windows[index]!, start, end };
+    if (next) setDay(day, next);
+  }
+
   const percent = (minutes: number) => `${(minutes / DAY_MINUTES) * 100}%`;
 
-  // Dragging: the block's place at the start, and where the pointer went down.
+  // Dragging: the day and the block's place at the start, and where the pointer went down.
   let drag: {
     day: DayKey;
     index: number;
+    before: DisplayWeek[DayKey];
+    /** Whether the pointer was [DRAG_MIN] away once. */
+    moved: boolean;
     origin: Block;
     x: number;
     width: number;
@@ -130,6 +168,8 @@
   } | null = null;
   /** Pixels at each end of a block that change its start or end instead of moving it. */
   const EDGE = 10;
+  /** Pixels to the side from which a press becomes a drag (spec web-admin, "Pressing and dragging a block"). */
+  const DRAG_MIN = 4;
 
   function pointerDown(event: PointerEvent, day: DayKey, index: number, block: Block) {
     if (event.button !== 0) return;
@@ -143,13 +183,20 @@
         : rect.width > 3 * EDGE && offset > rect.width - EDGE
           ? "end"
           : "move";
-    drag = { day, index, origin: block, x: event.clientX, width: track.getBoundingClientRect().width, mode };
+    const width = track.getBoundingClientRect().width;
+    drag = { day, index, before: week[day], moved: false, origin: block, x: event.clientX, width, mode };
     select(day, index);
     target.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: PointerEvent) {
     if (!drag || drag.width === 0) return;
+    if (Math.abs(event.clientX - drag.x) < DRAG_MIN) {
+      // Back where it began: the times from before, which need not lie on a quarter hour.
+      if (drag.moved) setDay(drag.day, drag.before);
+      return;
+    }
+    drag.moved = true;
     const delta = ((event.clientX - drag.x) / drag.width) * DAY_MINUTES;
     const day = week[drag.day];
     setDay(
@@ -163,6 +210,12 @@
   function pointerUp(event: PointerEvent) {
     if (!drag) return;
     (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+    drag = null;
+  }
+
+  /** The browser took the pointer, for example to scroll the page: the drag did not happen. */
+  function pointerCancel() {
+    if (drag?.moved) setDay(drag.day, drag.before);
     drag = null;
   }
 
@@ -242,7 +295,7 @@
                 onpointerdown={(e) => pointerDown(e, key, index, block)}
                 onpointermove={pointerMove}
                 onpointerup={pointerUp}
-                onpointercancel={pointerUp}
+                onpointercancel={pointerCancel}
                 onfocus={() => select(key, index)}
                 onkeydown={(e) => keyDown(e, key, index)}
               >
@@ -289,12 +342,10 @@
           <input
             id="w-start"
             type="time"
-            value={fieldTime(selectedBlock.start)}
-            onchange={(e) =>
-              setDay(
-                day,
-                setBlockTimes(week[day], index, e.currentTarget.value, fieldTime(selectedBlock.end)),
-              )}
+            value={draft?.start ?? fieldTime(selectedBlock.start)}
+            aria-invalid={draft !== null}
+            aria-describedby={draft ? "w-times-error" : undefined}
+            onchange={(e) => typeTime(day, index, selectedBlock, { start: e.currentTarget.value })}
           />
         </div>
         <div class="field">
@@ -302,12 +353,10 @@
           <input
             id="w-end"
             type="time"
-            value={fieldTime(selectedBlock.end)}
-            onchange={(e) =>
-              setDay(
-                day,
-                setBlockTimes(week[day], index, fieldTime(selectedBlock.start), e.currentTarget.value),
-              )}
+            value={draft?.end ?? fieldTime(selectedBlock.end)}
+            aria-invalid={draft !== null}
+            aria-describedby={draft ? "w-times-error" : undefined}
+            onchange={(e) => typeTime(day, index, selectedBlock, { end: e.currentTarget.value })}
           />
         </div>
         {#if showDim}
@@ -323,6 +372,7 @@
           </div>
         {/if}
       </div>
+      {#if draft}<p class="error" id="w-times-error" role="alert">{t("week.problem.times")}</p>{/if}
       <button type="button" onclick={() => remove(day, index)}>{t("week.delete")}</button>
       <fieldset class="copy">
         <legend>{t("week.copy", { day: names[day].long })}</legend>
@@ -421,7 +471,8 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 45%, transparent);
     cursor: grab;
-    touch-action: none;
+    /* A vertical swipe scrolls the page; only sideways movement reaches the block. */
+    touch-action: pan-y;
   }
   .block.selected {
     background: var(--accent);

@@ -98,7 +98,7 @@ class LocalPhotoSource(
             log.w(TAG, "The photo folder cannot be listed; the scan changes nothing")
             return NOTHING
         }
-        if (listing.unreadable > 0) log.w(TAG, "${listing.unreadable} entries of the photo folder could not be read")
+        if (listing.unreadable.isNotEmpty()) log.w(TAG, "${listing.unreadable.size} entries of the photo folder could not be read")
         val known =
             library.photos.values
                 .filter { it.source == id }
@@ -107,6 +107,7 @@ class LocalPhotoSource(
         // The files of the listing that are still there; a file found gone when it was read is taken out (spec "Files
         // that vanish during a scan"), so its known entry is removed like that of any missing file.
         val present = HashMap(listing.files)
+        val gone = { path: String -> path !in present && !listing.unknown(path) }
         val errors = ReadErrors()
         val rechecked =
             listing.files.count { (path, facts) ->
@@ -141,29 +142,35 @@ class LocalPhotoSource(
             }
             probed[path] = result
             if (clock.monotonicMillis() - lastStep >= STEP_MS) {
-                total += apply(probed, present, errors, known = null, skippedKnown = null)
+                total += apply(probed, present, errors)
                 probed.clear()
                 lastStep = clock.monotonicMillis()
             }
         }
         // Nothing new or changed, and every known file and every known skipped file still there: no edit, no new state.
-        val missing = known.keys.any { it !in present } || skippedKnown.keys.any { it !in present }
-        if (probed.isNotEmpty() || missing) total += apply(probed, present, errors, known, skippedKnown)
+        val missing = known.keys.any(gone) || skippedKnown.keys.any(gone)
+        if (probed.isNotEmpty() || missing) total += apply(probed, present, errors, Removal(known, skippedKnown, gone))
         errors.summarize()
         if (total.added + total.updated + total.removed + total.skipped > 0) log.i(TAG, "Scan: $total")
         return total
     }
 
     /**
-     * Applies [probed] in one edit. With [known] and [skippedKnown], the scan's last step, it also removes the entries of
-     * files that are no longer [present].
+     * What the scan's last step may remove: the entries [known] and [skippedKnown] when it began whose file is [gone]. A
+     * path the listing could not read is not (spec "Unreadable folders during a scan").
      */
+    private class Removal(
+        val known: Map<String, PhotoEntry>,
+        val skippedKnown: Map<String, SkippedFile>,
+        val gone: (String) -> Boolean,
+    )
+
+    /** Applies [probed] in one edit; with [removal], the scan's last step, it also removes the entries of files that are gone. */
     private fun apply(
         probed: Map<String, Result<PhotoEntry>>,
         present: Map<String, FileFacts>,
         errors: ReadErrors,
-        known: Map<String, PhotoEntry>?,
-        skippedKnown: Map<String, SkippedFile>?,
+        removal: Removal? = null,
     ): ScanResult =
         index.edit { edit ->
             var added = 0
@@ -190,19 +197,19 @@ class LocalPhotoSource(
                     }
             }
             var removed = 0
-            if (known != null && skippedKnown != null) {
+            if (removal != null) {
                 // Only entries exactly as they were when the scan began may be removed: a photo added meanwhile (an
                 // upload, also under the name of a photo deleted meanwhile) is not in the file list taken earlier. An
                 // edit keeps the objects of unchanged entries and every change creates a new one, so the identity
                 // tells them apart.
                 for (entry in edit.entries(id)) {
-                    if (entry.path !in present && known[entry.path] === entry) {
+                    if (removal.gone(entry.path) && removal.known[entry.path] === entry) {
                         edit.remove(entry.id)
                         removed++
                     }
                 }
                 for (skip in edit.skipped(id)) {
-                    if (skip.path !in present && skippedKnown[skip.path] == skip) edit.unskip(id, skip.path)
+                    if (removal.gone(skip.path) && removal.skippedKnown[skip.path] == skip) edit.unskip(id, skip.path)
                 }
             }
             ScanResult(added, updated, removed, skipped)

@@ -176,3 +176,85 @@ test("The grid at 360 pixels", async ({ page }) => {
   await block(page, "Sonntag, 08:00 bis 08:15").click();
   await expect(block(page, "Sonntag, 08:00 bis 08:15")).toHaveAttribute("aria-pressed", "true");
 });
+
+// Spec web-admin: "Dim time of a day without blocks" › Day switched off.
+test("Deleting the only block of a day takes its dim time with it", async ({ page }) => {
+  await openSettings(page);
+  await block(page, "Sonntag, 08:00 bis 23:00").click();
+  await page.getByLabel("Sonntag: dimmen ab").fill("21:00");
+  expect((await savedWeek(page)).sunday).toEqual({ windows: ["08:00-23:00"], dim: "21:00" });
+  await block(page, "Sonntag, 08:00 bis 23:00").click();
+  await page.getByRole("button", { name: "Block löschen" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  expect((await savedWeek(page)).sunday).toEqual({ windows: [], dim: null });
+});
+
+// Spec web-admin: "Pressing and dragging a block" › Press with a slight movement.
+test("A press with a slight movement selects the block and keeps its times", async ({ page }) => {
+  await openSettings(page);
+  await setTimes(page, "Montag, 07:00 bis 22:00", "06:40", "22:00");
+  await block(page, "Dienstag, 07:00 bis 22:00").click();
+  const monday = block(page, "Montag, 06:40 bis 22:00");
+  await monday.scrollIntoViewIfNeeded();
+  const box = (await monday.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 1, y);
+  await page.mouse.up();
+  await expect(monday).toHaveAttribute("aria-pressed", "true");
+  // A drag back to where it began gives the times from before, too.
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 5 });
+  await expect(monday).toHaveCount(0);
+  await page.mouse.move(x + 1, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(monday).toBeVisible();
+});
+
+// Spec web-admin: "Scrolling over the week grid" › Swipe over the blocks on a phone.
+test("A swipe over a block scrolls the page", async ({ browser, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium synthesizes touch gestures");
+  const context = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true });
+  const page = await context.newPage();
+  await openSettings(page);
+  const wednesday = block(page, "Mittwoch, 07:00 bis 22:00");
+  await wednesday.scrollIntoViewIfNeeded();
+  const box = (await wednesday.boundingBox())!;
+  const before = await page.evaluate(() => window.scrollY);
+  const cdp = await context.newCDPSession(page);
+  const point = (dx: number, dy: number) => ({
+    touchPoints: [{ x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", ...point(0, 0) });
+  // Up, with the drift to the side a thumb has.
+  for (let i = 1; i <= 12; i++)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", ...point(i, -15 * i) });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 50);
+  await expect(wednesday).toBeVisible();
+  await context.close();
+});
+
+// Spec web-admin: "Typed times that give no block" › Start typed first, Left invalid.
+test("A typed time that gives no block stays with a message and blocks saving", async ({ page }) => {
+  await openSettings(page);
+  await setTimes(page, "Montag, 07:00 bis 22:00", "08:00", "09:00");
+  const [start, end] = [page.getByLabel("An um"), page.getByLabel("Aus um")];
+  await start.fill("16:00");
+  await expect(page.getByRole("alert")).toHaveText("Die Zeit „Aus um“ muss nach „An um“ liegen.");
+  await expect(start).toHaveValue("16:00");
+  await expect(save(page)).toBeDisabled();
+  await end.fill("22:30");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(block(page, "Montag, 16:00 bis 22:30")).toBeVisible();
+  expect((await savedWeek(page)).monday!.windows).toEqual(["16:00-22:30"]);
+
+  await start.fill("23:00");
+  await expect(save(page)).toBeDisabled();
+  await page.getByRole("button", { name: "Änderungen verwerfen" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(start).toHaveValue("16:00");
+  await expect(end).toHaveValue("22:30");
+});

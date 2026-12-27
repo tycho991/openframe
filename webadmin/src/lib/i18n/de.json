@@ -354,6 +354,7 @@
   "week.problem.format": "Eine Zeit ist ungültig.",
   "week.problem.tooMany": "Höchstens {max} Blöcke am Tag.",
   "week.problem.overlap": "Blöcke dürfen sich nicht überschneiden.",
+  "week.problem.times": "Die Zeit „Aus um“ muss nach „An um“ liegen.",
   "week.problem.dim": "Die Dimmzeit muss in einem der Blöcke des Tages liegen.",
   "settings.wakeMinutes": "Nach dem Wecken wieder aus (Minuten)",
   "settings.wakeMinutesHint": "Die Ein/Aus-Taste weckt den Rahmen nachts. Er geht so lange nach der letzten Berührung wieder aus.",

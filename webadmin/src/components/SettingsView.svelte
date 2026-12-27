@@ -9,6 +9,7 @@
   } from "../lib/api/client";
   import { i18n, t, tOr, type Key } from "../lib/i18n/i18n.svelte";
   import { drafts } from "../lib/drafts.svelte";
+  import { keepInput } from "../lib/keepInput";
   import { errorText } from "../lib/i18n/errors";
   import { formatFrameTime, formatSunTime } from "../lib/frameTime";
   import PlaceAttribution from "./PlaceAttribution.svelte";
@@ -132,9 +133,14 @@
   /** Mode "By the sun" without a place cannot be saved, as the frame would refuse it. */
   const placeMissing = $derived(form?.displaySchedule.dimMode === "sun" && !form.displaySchedule.place);
 
+  let weekGrid = $state<WeekGrid>();
+  /** A typed time of the week grid gives no block yet. */
+  let weekPending = $state(false);
+
   /** A week that breaks a rule of the schedule cannot be saved (spec web-admin, "Checking the week while editing"). */
   const weekInvalid = $derived.by(() => {
     if (!form) return false;
+    if (weekPending) return true;
     const check = checkWeek(form.displaySchedule.week);
     return check.empty || Object.keys(check.days).length > 0;
   });
@@ -281,6 +287,7 @@
   function discard() {
     if (!saved) return;
     errors = {};
+    weekGrid?.dropTyped();
     base = saved;
     form = structuredClone($state.snapshot(saved));
   }
@@ -323,12 +330,14 @@
     status = "saving";
     errors = {};
     view.clear();
+    const sent = $state.snapshot(form) as Settings;
     try {
-      const s = await api.patchSettings(patch(base, form));
+      const s = await api.patchSettings(patch(base, sent));
       loads.bump();
       saved = s;
       base = s;
-      form = structuredClone(s);
+      // What was typed meanwhile stays as a draft (spec web-admin, "Input during a save").
+      form = structuredClone(keepInput(sent, $state.snapshot(form) as Settings, s, WHOLE));
       // The header shows the new name at once (spec web-admin, "Edit settings" › Rename the frame).
       if (session.info) session.info = { ...session.info, name: s.name };
       refreshState();
@@ -567,7 +576,9 @@
       <div class="field">
         <span class="field-title" aria-hidden="true">{t("settings.week")}</span>
         <WeekGrid
+          bind:this={weekGrid}
           bind:week={form.displaySchedule.week}
+          bind:pending={weekPending}
           showDim={form.displaySchedule.dimMode === "fixed"}
           active={form.displaySchedule.enabled}
           timeZone={session.timeZone}
@@ -805,7 +816,7 @@
 
     <div class="actions">
       {#if status === "saved"}<span role="status" class="saved">{t("common.saved")}</span>{/if}
-      {#if dirty}
+      {#if dirty || weekPending}
         <button type="button" onclick={discard} disabled={status === "saving"}>{t("common.discard")}</button>
       {/if}
       <button
