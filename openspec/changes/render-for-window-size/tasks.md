@@ -24,7 +24,7 @@ contract, no web UI. Check the places named here against `main` before editing.
 
 ## 3. Checks
 
-- [ ] 3.1 `./gradlew check` is green, and `openspec validate render-for-window-size` ends with exit 0 and without
+- [x] 3.1 `./gradlew check` is green, and `openspec validate render-for-window-size` ends with exit 0 and without
   warnings.
 - [ ] 3.2 Device row in the private device checklist: on an Android 16 tablet with a large screen, with the system's
   aspect-ratio override for openframe set so that portrait is not honoured, `portrait` configured: after a few
