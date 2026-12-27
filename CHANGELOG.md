@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.22.0](https://github.com/tycho991/openframe/compare/v0.21.0...v0.22.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* weekly display schedule with several windows a day ([#217](https://github.com/tycho991/openframe/issues/217))
+
+### Features
+
+* weekly display schedule with several windows a day ([#217](https://github.com/tycho991/openframe/issues/217)) ([78afd18](https://github.com/tycho991/openframe/commit/78afd18476a20ebdceb07ba4ad9bb86e372a6c4d))
+
+
+### Bug Fixes
+
+* **ci:** check the whole checksum file and narrow the renovate-artifacts allowlist ([#207](https://github.com/tycho991/openframe/issues/207)) ([39b1550](https://github.com/tycho991/openframe/commit/39b15508e9991d2af647033b934bb0d5ac962d50))
+* guard the device menu's system screens and fix decoder, refit, notification and HEVC errors ([#210](https://github.com/tycho991/openframe/issues/210)) ([e6fb8dd](https://github.com/tycho991/openframe/commit/e6fb8dd4a3f549a7e172f7503e28bfc6f5122df8))
+* keep originals, renderings and credentials safe across power cuts and odd servers ([#209](https://github.com/tycho991/openframe/issues/209)) ([a6394f7](https://github.com/tycho991/openframe/commit/a6394f7aa289ddc0b9d96580ca13aecc0f9269c4))
+* keep the order right when the photo on screen leaves it ([#198](https://github.com/tycho991/openframe/issues/198)) ([9f1803f](https://github.com/tycho991/openframe/commit/9f1803f8afe213644c32162f4d7ddfeb275b292c))
+* keep the slideshow, server and update dialog going after eight review findings ([#211](https://github.com/tycho991/openframe/issues/211)) ([ab00688](https://github.com/tycho991/openframe/commit/ab006883893090d209faf3e3ab7220176d97696c))
+* keep the web UI right under slow and stale answers ([#208](https://github.com/tycho991/openframe/issues/208)) ([96d4565](https://github.com/tycho991/openframe/commit/96d45656bfe48a15440f9d94c11c9232dbb49d70))
+* render for the format the system keeps the window in ([#214](https://github.com/tycho991/openframe/issues/214)) ([638eb8f](https://github.com/tycho991/openframe/commit/638eb8f9216d553f1a223149965fe624a96c0b39))
+
 ## [0.21.0](https://github.com/tycho991/openframe/compare/v0.20.0...v0.21.0) (2026-12-16)
 
 
