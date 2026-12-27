@@ -12,6 +12,7 @@
     statusLine,
   } from "../lib/sources";
   import { drafts } from "../lib/drafts.svelte";
+  import { keepInput } from "../lib/keepInput";
   import { LIMITS } from "../lib/limits";
   import { api } from "../lib/session.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -97,11 +98,14 @@
     errors = {};
     error = null;
     widen = null;
+    // After the confirmation login [patch] is older than the form, so what was sent is told from the form's base.
+    const sent = { ...$state.snapshot(base), ...patch };
     confirmError = null;
     try {
       const next = await api.patchSource(source.id, patch);
       base = next.settings;
-      form = structuredClone(next.settings);
+      // What was typed since stays as a draft (spec web-admin, "Input during a save").
+      form = structuredClone(keepInput(sent, $state.snapshot(form), next.settings));
       saved = true;
       setTimeout(() => (saved = false), 3000);
       onchanged();

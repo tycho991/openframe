@@ -60,9 +60,10 @@ describe("Editing blocks", () => {
 
   it("Exact time", () => {
     const d = day(["06:00-08:00", "17:00-22:00"]);
-    expect(setBlockTimes(d, 0, "06:40", "08:00").windows).toEqual(["06:40-08:00", "17:00-22:00"]);
-    expect(setBlockTimes(d, 1, "22:00", "00:00").windows).toEqual(["06:00-08:00", "22:00-24:00"]);
-    expect(setBlockTimes(d, 0, "09:00", "08:00")).toBe(d);
+    expect(setBlockTimes(d, 0, "06:40", "08:00")?.windows).toEqual(["06:40-08:00", "17:00-22:00"]);
+    expect(setBlockTimes(d, 1, "22:00", "00:00")?.windows).toEqual(["06:00-08:00", "22:00-24:00"]);
+    expect(setBlockTimes(d, 0, "09:00", "08:00")).toBeNull();
+    expect(setBlockTimes(d, 0, "", "08:00")).toBeNull();
   });
 
   it("New block", () => {
@@ -79,6 +80,12 @@ describe("Editing blocks", () => {
 
   it("Delete", () => {
     expect(removeBlock(day(["06:00-08:00", "17:00-22:00"]), 0).windows).toEqual(["17:00-22:00"]);
+  });
+
+  // "Dim time of a day without blocks" › Day switched off.
+  it("Delete of the last block takes the dim time with it", () => {
+    expect(removeBlock(day(["08:00-23:00"], "21:00"), 0)).toEqual(day([]));
+    expect(removeBlock(day(["06:00-08:00", "17:00-22:00"], "21:00"), 0).dim).toBe("21:00");
   });
 
   it("Keyboard", () => {

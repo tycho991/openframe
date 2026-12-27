@@ -382,8 +382,13 @@ test("A wider folder of an account: another account is refused, the same one con
   popup = page.waitForEvent("popup").catch(() => null);
   await account.getByRole("button", { name: "Mit Nextcloud bestätigen" }).click();
   await popup;
+  // Typed while the login waits: it stays as a draft ("Input during a save" › Source changed during the login).
+  const name = account.locator("input[id$='-label']");
+  await name.fill("Familie");
   await nextcloudApprove();
   await expect(account.getByText("Gespeichert")).toBeVisible({ timeout: 15_000 });
   await expect(folder).toHaveValue("/");
   await expect.poll(saved).toBe("/");
+  await expect(name).toHaveValue("Familie");
+  await expect(account.getByRole("button", { name: "Speichern" })).toBeEnabled();
 });

@@ -421,6 +421,65 @@ class TrashStoreTest {
         assertFalse(File(dir, "trash.json").readText().contains(other.id), "its record went as well")
     }
 
+    /** Spec "Unreadable folders in the trash" › Entry unreadable during the hourly check. */
+    @Test
+    fun `An entry that cannot be listed is kept with its record and file`() {
+        val trash = store()
+        val item = delete(trash, "holiday/a.jpg")
+        val closed = File(photos, ".trash/${item.id}/holiday")
+        assertTrue(closed.setReadable(false))
+        try {
+            trash.purge()
+            assertEquals(listOf(item.id), trash.items().map { it.id })
+        } finally {
+            closed.setReadable(true)
+        }
+        trash.purge()
+        val kept = trash.items().single()
+        assertFalse(kept.damaged)
+        assertEquals("0123456789abcdef", kept.record?.deletedBy)
+        assertTrue(kept.file!!.isFile)
+    }
+
+    /** › Restore of an unreadable entry; and the first build of a start meets one. */
+    @Test
+    fun `An unreadable entry is no candidate for a restore, also after a start`() {
+        val trash = store()
+        val item = delete(trash, "holiday/a.jpg")
+        runBlocking { trash.flush() }
+        val closed = File(photos, ".trash/${item.id}/holiday")
+        assertTrue(closed.setReadable(false))
+        try {
+            assertTrue(trash.fresh(item.id)!!.damaged)
+            assertEquals(listOf(item.id), trash.items().map { it.id })
+            val restarted = store()
+            restarted.purge()
+            assertTrue(restarted.items().single().damaged)
+            closed.setReadable(true)
+            restarted.purge()
+            assertEquals("holiday/a.jpg", restarted.items().single().path)
+            assertEquals(
+                "0123456789abcdef",
+                restarted
+                    .items()
+                    .single()
+                    .record
+                    ?.deletedBy,
+            )
+        } finally {
+            closed.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `Cleaning up an empty entry never deletes a file`() {
+        val folder = folder("1763632800000-0000", "holiday/a.jpg")
+        File(folder, "empty/deeper").mkdirs()
+        TrashStore.deleteEmpty(folder)
+        assertTrue(File(folder, "holiday/a.jpg").isFile)
+        assertFalse(File(folder, "empty").exists())
+    }
+
     /** Review finding: free storage read twice for a folder inside the photo folder is no test of the volume. */
     @Test
     fun `Storage pressure in the photo folder frees entries while other writes change the free storage`() {

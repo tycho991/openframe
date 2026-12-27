@@ -354,6 +354,7 @@
   "week.problem.format": "A time is not valid.",
   "week.problem.tooMany": "At most {max} blocks a day.",
   "week.problem.overlap": "Blocks must not overlap.",
+  "week.problem.times": "“Off at” must be after “On at”.",
   "week.problem.dim": "The dim time must lie inside one of the day's blocks.",
   "settings.wakeMinutes": "Off again after waking (minutes)",
   "settings.wakeMinutesHint": "The power button wakes the frame at night. It goes off again this long after the last touch.",

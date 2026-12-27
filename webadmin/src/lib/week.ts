@@ -86,11 +86,11 @@ export function resizeBlock(
   return withBlock(day, index, block);
 }
 
-/** The block with exact times from the time fields; unchanged if they do not give a block. */
-export function setBlockTimes(day: DisplayDay, index: number, start: string, end: string): DisplayDay {
+/** The day with the block at the exact times of the time fields; `null` if they do not give a block. */
+export function setBlockTimes(day: DisplayDay, index: number, start: string, end: string): DisplayDay | null {
   const s = parseTime(start);
   const e = end === "00:00" ? DAY_MINUTES : parseTime(end, true);
-  if (s === null || e === null || s >= e) return day;
+  if (s === null || e === null || s >= e) return null;
   return withBlock(day, index, { start: s, end: e });
 }
 
@@ -115,8 +115,10 @@ export function addBlock(day: DisplayDay, minute?: number): { day: DisplayDay; i
   return { day: { ...day, windows }, index: windows.length - 1 };
 }
 
+/** The day without the block; without any block it has no dim time either, which could not lie in one. */
 export function removeBlock(day: DisplayDay, index: number): DisplayDay {
-  return { ...day, windows: day.windows.filter((_, i) => i !== index) };
+  const windows = day.windows.filter((_, i) => i !== index);
+  return { windows, dim: windows.length > 0 ? day.dim : null };
 }
 
 /** [from]'s blocks and dim time on each day of [to], replacing what they held. */

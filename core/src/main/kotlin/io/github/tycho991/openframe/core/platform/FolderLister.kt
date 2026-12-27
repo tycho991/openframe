@@ -13,12 +13,18 @@ data class FileFacts(
 
 /**
  * The image and video files below a folder by relative path ("a/b.jpg"), names starting with a dot and everything below folders
- * starting with a dot left out, and how many entries could not be read.
+ * starting with a dot left out, and the relative paths of the files and folders that are there but could not be read.
  */
 data class FolderListing(
     val files: Map<String, FileFacts>,
-    val unreadable: Int = 0,
-)
+    val unreadable: Set<String> = emptySet(),
+) {
+    /**
+     * Whether [path] or a folder above it could not be read, so its absence from [files] says nothing (spec
+     * `photo-library`, "Unreadable folders during a scan").
+     */
+    fun unknown(path: String): Boolean = unreadable.any { path == it || path.startsWith("$it/") }
+}
 
 /**
  * Lists the photo folder for a scan (spec `photo-library`, "Cost of an unchanged scan"): whether an entry is a file,
@@ -33,7 +39,9 @@ fun interface FolderLister {
 /**
  * The walk both listers share: one [File.list] per folder, an explicit stack instead of recursion, and paths built as
  * `prefix + name` with `/`, the same as `File.relativeTo(root).invariantSeparatorsPath`. [visit] is called for every
- * name that does not start with a dot, with the folder's path, and returns the entry's kind and facts.
+ * name that does not start with a dot, with the folder's path, and returns the entry's kind and facts. A folder that
+ * gives no names is asked for once more, which tells one that cannot be listed from one deleted meanwhile (design
+ * decision 1 of `unlisted-folders-and-week-grid-fixes`).
  */
 inline fun walkFolder(
     root: File,
@@ -41,7 +49,7 @@ inline fun walkFolder(
 ): FolderListing? {
     val rootNames = root.list() ?: return null
     val files = HashMap<String, FileFacts>()
-    var unreadable = 0
+    val unreadable = HashSet<String>()
     val stack = ArrayDeque<Triple<File, String, Array<String>>>()
     stack.addLast(Triple(root, "", rootNames))
     while (stack.isNotEmpty()) {
@@ -56,11 +64,15 @@ inline fun walkFolder(
                 is FolderEntry.Folder -> {
                     val sub = File(dir, name)
                     val subNames = sub.list()
-                    if (subNames != null) stack.addLast(Triple(sub, "$prefix$name/", subNames))
+                    if (subNames != null) {
+                        stack.addLast(Triple(sub, "$prefix$name/", subNames))
+                    } else if (visit(dir, name, false) != FolderEntry.Other) {
+                        unreadable += prefix + name
+                    }
                 }
 
                 FolderEntry.Unreadable -> {
-                    unreadable++
+                    unreadable += prefix + name
                 }
 
                 FolderEntry.Other -> {}

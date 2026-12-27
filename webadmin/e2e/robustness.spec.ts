@@ -316,6 +316,34 @@ test.describe("late answers", () => {
     await expect(photoDetail(page)).toHaveCount(0);
   });
 
+  // Spec web-admin: "Input during a save" › Settings typed during a slow save.
+  test("Input typed while the settings are saved stays as a draft", async ({ page }) => {
+    await pairInUi(page);
+    await nav(page, "Einstellungen");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v1/settings", async (route) => {
+      if (route.request().method() === "PATCH") await held;
+      await route.fallback();
+    });
+    const interval = page.locator("#s-interval");
+    const name = page.locator("#s-name");
+    await interval.fill("45");
+    const save = page.getByRole("button", { name: "Speichern" });
+    const answered = page.waitForResponse((r) => r.request().method() === "PATCH");
+    await save.click();
+    await name.fill("Flur");
+    release();
+    await answered;
+    await expect(save).toBeEnabled();
+    await expect(name).toHaveValue("Flur");
+    await expect(interval).toHaveValue("45");
+    await save.click();
+    await expect(save).toBeDisabled();
+    const stored = await apiAsBrowser<{ name: string; intervalSeconds: number }>(page, "/settings");
+    expect(stored).toMatchObject({ name: "Flur", intervalSeconds: 45 });
+  });
+
   // Spec web-admin: "New share stays visible".
   test("A share added during a poll stays listed", async ({ page }) => {
     await nextcloudShare("Familie2");
