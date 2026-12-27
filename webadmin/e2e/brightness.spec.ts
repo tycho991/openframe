@@ -68,31 +68,34 @@ test("No light sensor", async ({ page }) => {
 test("Dim in the evening", async ({ page }) => {
   await pairInUi(page);
   await page.getByRole("link", { name: "Einstellungen" }).click();
-  const weekdays = page.getByLabel("Montag bis Freitag: dimmen ab");
-  // After the off time of the default window, 22:00: rejected at the field.
-  await weekdays.fill("23:00");
-  await page.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Ungültiger Wert");
-  await expect(weekdays).toHaveAttribute("aria-invalid", "true");
-  await weekdays.fill("20:30");
+  await page.getByRole("button", { name: "Mittwoch, 07:00 bis 22:00" }).click();
+  const dim = page.getByLabel("Mittwoch: dimmen ab");
+  // After the end of Wednesday's block, 22:00: marked at Wednesday, and saving is blocked.
+  await dim.fill("23:00");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Mittwoch: Die Dimmzeit muss in einem der Blöcke des Tages liegen.",
+  );
+  await expect(page.getByRole("button", { name: "Speichern" })).toBeDisabled();
+  await dim.fill("20:30");
+  await expect(page.getByTitle("Dimmen ab 20:30")).toHaveCount(1);
   await page.getByLabel("Gedimmte Helligkeit (%)").fill("25");
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status")).toHaveText("Gespeichert");
-  const settings = await apiAsBrowser<{
-    displaySchedule: { weekdays: { dim: string | null }; weekend: { dim: string | null }; dimLevel: number };
-  }>(page, "/settings");
-  expect(settings.displaySchedule.weekdays.dim).toBe("20:30");
-  expect(settings.displaySchedule.weekend.dim).toBeNull();
-  expect(settings.displaySchedule.dimLevel).toBe(25);
-  // Emptied, the field removes the dim time.
-  await weekdays.fill("");
-  await page.getByRole("button", { name: "Speichern" }).click();
-  await expect(page.getByRole("status")).toHaveText("Gespeichert");
-  const after = await apiAsBrowser<{ displaySchedule: { weekdays: { dim: string | null } } }>(
+  type Week = Record<string, { dim: string | null }>;
+  const settings = await apiAsBrowser<{ displaySchedule: { week: Week; dimLevel: number } }>(
     page,
     "/settings",
   );
-  expect(after.displaySchedule.weekdays.dim).toBeNull();
+  expect(settings.displaySchedule.week.wednesday!.dim).toBe("20:30");
+  expect(settings.displaySchedule.week.thursday!.dim).toBeNull();
+  expect(settings.displaySchedule.dimLevel).toBe(25);
+  // Emptied, the field removes the dim time.
+  await page.getByRole("button", { name: "Mittwoch, 07:00 bis 22:00" }).click();
+  await dim.fill("");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+  const after = await apiAsBrowser<{ displaySchedule: { week: Week } }>(page, "/settings");
+  expect(after.displaySchedule.week.wednesday!.dim).toBeNull();
 });
 
 test("Brightness now", async ({ page }) => {

@@ -24,7 +24,7 @@ function usage(sources: string[]): { literals: Set<string>; prefixes: Set<string
   const prefixes = new Set<string>();
   for (const source of sources) {
     for (const m of source.matchAll(/(["'`])([A-Za-z0-9_.-]+)\1/g)) if (m[2]) literals.add(m[2]);
-    for (const m of source.matchAll(/\btOr?\(\s*`([A-Za-z0-9_.-]+\.)\$\{/g)) if (m[1]) prefixes.add(m[1]);
+    for (const m of source.matchAll(/\bt(?:Or)?\(\s*`([A-Za-z0-9_.-]+\.)\$\{/g)) if (m[1]) prefixes.add(m[1]);
     for (const m of source.matchAll(/\boption\(\s*(["'`])([A-Za-z0-9_.-]+)\1\s*,/g))
       if (m[2]) prefixes.add(`${m[2]}.`);
   }

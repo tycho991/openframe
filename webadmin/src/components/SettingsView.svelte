@@ -13,6 +13,8 @@
   import { formatFrameTime, formatSunTime } from "../lib/frameTime";
   import PlaceAttribution from "./PlaceAttribution.svelte";
   import PlaceSearch from "./PlaceSearch.svelte";
+  import WeekGrid from "./WeekGrid.svelte";
+  import { checkWeek, DAYS } from "../lib/week";
   import { poll, Sequence } from "../lib/poll";
   import { api, refreshState, session } from "../lib/session.svelte";
   import { untrack } from "svelte";
@@ -46,15 +48,6 @@
 
   /** The four corners, for the clock and for the caption. */
   const corners = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
-
-  const scheduleTimes = [
-    ["weekdays", "on"],
-    ["weekdays", "off"],
-    ["weekend", "on"],
-    ["weekend", "off"],
-  ] as const;
-
-  const windows = ["weekdays", "weekend"] as const;
 
   /** How often the display state is read while the settings are open, so that changes on the frame show up. */
   const DISPLAY_POLL_MS = 30_000;
@@ -138,6 +131,13 @@
 
   /** Mode "By the sun" without a place cannot be saved, as the frame would refuse it. */
   const placeMissing = $derived(form?.displaySchedule.dimMode === "sun" && !form.displaySchedule.place);
+
+  /** A week that breaks a rule of the schedule cannot be saved (spec web-admin, "Checking the week while editing"). */
+  const weekInvalid = $derived.by(() => {
+    if (!form) return false;
+    const check = checkWeek(form.displaySchedule.week);
+    return check.empty || Object.keys(check.days).length > 0;
+  });
 
   /**
    * Today's sun times at the saved place, in the frame's zone (spec web-admin, "Frame times in the interface"); only
@@ -285,8 +285,11 @@
     form = structuredClone($state.snapshot(saved));
   }
 
-  /** Fields the frame takes only as a whole: the place replaces the stored one, or `null` removes it. */
-  const WHOLE = new Set(["place"]);
+  /**
+   * Fields the frame takes only as a whole: the place replaces the stored one, or `null` removes it, and a day of the
+   * week replaces that day (spec `display-schedule` › Changing single days).
+   */
+  const WHOLE = new Set<string>(["place", ...DAYS]);
 
   /** Only the changed fields, `clock` and `displaySchedule` also partially. */
   function patch(from: object, to: object): Record<string, unknown> {
@@ -561,23 +564,16 @@
       {#if fieldError("displaySchedule.enabled")}<span class="error" role="alert">
           {fieldError("displaySchedule.enabled")}
         </span>{/if}
-      <div class="times">
-        {#each scheduleTimes as [day, edge] (day + edge)}
-          {@const path = `displaySchedule.${day}.${edge}`}
-          <div class="field">
-            <label for="s-{day}-{edge}">{option("settings.display", day + "." + edge)}</label>
-            <input
-              id="s-{day}-{edge}"
-              type="time"
-              required
-              bind:value={form.displaySchedule[day][edge]}
-              aria-invalid={!!errors[path]}
-            />
-            {#if fieldError(path)}<span class="error" role="alert">{fieldError(path)}</span>{/if}
-          </div>
-        {/each}
+      <div class="field">
+        <span class="field-title" aria-hidden="true">{t("settings.week")}</span>
+        <WeekGrid
+          bind:week={form.displaySchedule.week}
+          showDim={form.displaySchedule.dimMode === "fixed"}
+          active={form.displaySchedule.enabled}
+          timeZone={session.timeZone}
+          {errors}
+        />
       </div>
-      <span class="hint">{t("settings.displayTimesHint")}</span>
       <div class="field">
         <span id="s-dim-mode-label">{t("settings.dimMode")}</span>
         <div class="segmented" role="radiogroup" aria-labelledby="s-dim-mode-label">
@@ -613,27 +609,6 @@
           {#if placeError}<span class="error" role="alert">{placeError}</span>{/if}
           {#if sunTimes}<span class="sun-times" aria-live="polite">{sunTimes}</span>{/if}
           <PlaceAttribution id="s-place-attribution" />
-        </div>
-      {:else}
-        <div class="times">
-          {#each windows as day (day)}
-            {@const path = `displaySchedule.${day}.dim`}
-            <div class="field">
-              <label for="s-{day}-dim">{option("settings.display", day + ".dim")}</label>
-              <!-- Empty for no dimming: the frame stores `null`. -->
-              <input
-                id="s-{day}-dim"
-                type="time"
-                bind:value={
-                  () => form!.displaySchedule[day].dim ?? "",
-                  (v) => (form!.displaySchedule[day].dim = v || null)
-                }
-                aria-invalid={!!errors[path]}
-                aria-describedby="s-dim-hint"
-              />
-              {#if fieldError(path)}<span class="error" role="alert">{fieldError(path)}</span>{/if}
-            </div>
-          {/each}
         </div>
       {/if}
       <div class="field">
@@ -833,7 +808,11 @@
       {#if dirty}
         <button type="button" onclick={discard} disabled={status === "saving"}>{t("common.discard")}</button>
       {/if}
-      <button type="submit" class="primary" disabled={!dirty || placeMissing || status === "saving"}>
+      <button
+        type="submit"
+        class="primary"
+        disabled={!dirty || placeMissing || weekInvalid || status === "saving"}
+      >
         {t("common.save")}
       </button>
     </div>
@@ -956,9 +935,8 @@
   .sun-times {
     font-weight: 600;
   }
-  .times {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 14px;
+  .field-title {
+    font-weight: 600;
+    font-size: var(--text-label);
   }
 </style>

@@ -31,6 +31,7 @@ describe("limits", () => {
       expect(LIMITS.placeName, field).toBe(limits[`settings.displaySchedule.place.${field}`]!.maxLength);
     expect(LIMITS.placeQuery).toEqual([limits["places.query"]!.minLength, limits["places.query"]!.maxLength]);
     expect(LIMITS.maxVideoBytes).toBe(limits["media.videoBytes"]!.max);
+    expect(LIMITS.windowsPerDay).toBe(limits["settings.displaySchedule.week.windows"]!.max);
   });
 
   it("no component writes a length limit of its own", () => {

@@ -1657,39 +1657,59 @@ components:
         place: { type: boolean, description: "Show the place name in a line below." }
         position: { $ref: "#/components/schemas/Corner" }
 
-    DisplayTime:
+    DisplayWindowTimes:
       type: string
-      pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
-      description: "Local time of the device as `HH:MM`, 00:00 to 23:59."
+      pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]-(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$"
+      description: >-
+        An on window within its day as `HH:MM-HH:MM` in the device's local time; the start lies before the end, and
+        the end may be `24:00`. Midnight is crossed with a window to `24:00` and one from `00:00` on the next day.
+      example: "06:30-07:15"
 
-    DisplayWindow:
+    DisplayDay:
       type: object
       additionalProperties: false
-      required: ["on", "off", dim]
+      required: [windows, dim]
       description: >-
-        The display is on from `on` to `off`. An `off` before `on` ends the period on the next day; equal times keep
-        the display on for the whole day.
+        One day of the week. The display is on during the windows; windows that touch, also from `24:00` to `00:00` of
+        the next day, are one on period without switching. A day without windows keeps the display off.
       properties:
-        "on": { $ref: "#/components/schemas/DisplayTime" }
-        "off": { $ref: "#/components/schemas/DisplayTime" }
+        windows:
+          type: array
+          maxItems: 4
+          items: { $ref: "#/components/schemas/DisplayWindowTimes" }
+          description: "At most four windows that do not overlap."
         dim:
           type: [string, "null"]
           pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
           description: >-
             In dim mode `fixed`, from this time the display fades over 30 minutes to `dimLevel` and keeps it to the
-            end of the period; `null` for no dimming. It stays stored in dim mode `sun` but does not apply. It lies
-            after `on` and before `off` along the period; with equal times any time but `on`.
+            end of the on period it lies in, also across midnight, but not through a whole next day that is on from
+            `00:00` to `24:00`; `null` for no dimming. It lies after the start and before the end of one of the day's
+            windows. It stays stored in dim mode `sun` but does not apply.
+
+    DisplayWeek:
+      type: object
+      additionalProperties: false
+      required: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+      description: "The days of the week; together they hold at least one window."
+      properties:
+        monday: { $ref: "#/components/schemas/DisplayDay" }
+        tuesday: { $ref: "#/components/schemas/DisplayDay" }
+        wednesday: { $ref: "#/components/schemas/DisplayDay" }
+        thursday: { $ref: "#/components/schemas/DisplayDay" }
+        friday: { $ref: "#/components/schemas/DisplayDay" }
+        saturday: { $ref: "#/components/schemas/DisplayDay" }
+        sunday: { $ref: "#/components/schemas/DisplayDay" }
 
     DisplaySchedule:
       type: object
       additionalProperties: false
-      required: [enabled, weekdays, weekend, wakeMinutes, dimLevel, dimMode, place]
+      required: [enabled, week, wakeMinutes, dimLevel, dimMode, place]
       properties:
         enabled:
           type: boolean
           description: "Can be switched on only while openframe is a device administrator (`GET /display`, `available`)."
-        weekdays: { $ref: "#/components/schemas/DisplayWindow", description: "Monday to Friday." }
-        weekend: { $ref: "#/components/schemas/DisplayWindow", description: "Saturday and Sunday." }
+        week: { $ref: "#/components/schemas/DisplayWeek" }
         wakeMinutes:
           type: integer
           minimum: 1
@@ -1701,7 +1721,7 @@ components:
           maximum: 100
           description: >-
             Brightness in percent at night, while openframe may modify system settings: in dim mode `fixed` from 30
-            minutes after a window's `dim` time, in dim mode `sun` from the end of civil dusk.
+            minutes after a day's `dim` time, in dim mode `sun` from the end of civil dusk.
         dimMode: { $ref: "#/components/schemas/DimMode" }
         place:
           description: >-
@@ -1715,7 +1735,7 @@ components:
       type: string
       enum: [fixed, sun]
       description: >-
-        `fixed` dims from each window's `dim` time, fading over 30 minutes from the day brightness to `dimLevel`.
+        `fixed` dims from each day's `dim` time, fading over 30 minutes from the day brightness to `dimLevel`.
         `sun` follows the sun at `place`: the day brightness while the sun is at −0.833° or higher, `dimLevel` at −6°
         or lower, and a fade by the sun's elevation in between, falling in the evening and rising in the morning. A
         brightness set through `PUT /display` during the dim period (sunset to sunrise in mode `sun`) holds until it
@@ -1776,8 +1796,8 @@ components:
         dimmed:
           type: boolean
           description: >-
-            The display schedule dims the display at the moment: from a `dim` time to the end of that night, or in dim
-            mode `sun` from sunset to sunrise.
+            The display schedule dims the display at the moment: from a day's `dim` time to the end of its on period,
+            or in dim mode `sun` from sunset to sunrise.
         sun:
           description: "Today's sun times at the frame's place in dim mode `sun`; `null` in mode `fixed`."
           oneOf:
@@ -1868,8 +1888,8 @@ components:
       additionalProperties: false
       description: >-
         Like `Settings`, all fields optional, `clock`, `caption`, `displaySchedule` and `brightness` also partially.
-        A `dim` of `null` removes a window's dim time; `displaySchedule.place` is replaced as a whole. An unknown
-        field gives 400.
+        A day of `displaySchedule.week` and `displaySchedule.place` are replaced as a whole. An unknown field gives
+        400.
       properties:
         name:
           type: string
@@ -1902,8 +1922,7 @@ components:
           additionalProperties: false
           properties:
             enabled: { type: boolean }
-            weekdays: { $ref: "#/components/schemas/DisplayWindowPatch" }
-            weekend: { $ref: "#/components/schemas/DisplayWindowPatch" }
+            week: { $ref: "#/components/schemas/DisplayWeekPatch" }
             wakeMinutes: { type: integer, minimum: 1, maximum: 120 }
             dimLevel: { type: integer, minimum: 1, maximum: 100 }
             dimMode: { $ref: "#/components/schemas/DimMode" }
@@ -1921,13 +1940,31 @@ components:
             level: { type: integer, minimum: 1, maximum: 100 }
         videoSound: { type: boolean }
 
-    DisplayWindowPatch:
+    DisplayWeekPatch:
       type: object
       additionalProperties: false
-      description: Like `DisplayWindow`, all fields optional.
+      description: >-
+        Single days of the week. Each day sent replaces that day's windows and dim time as a whole; days not sent stay
+        unchanged. The week that results must hold at least one window.
       properties:
-        "on": { $ref: "#/components/schemas/DisplayTime" }
-        "off": { $ref: "#/components/schemas/DisplayTime" }
+        monday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        tuesday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        wednesday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        thursday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        friday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        saturday: { $ref: "#/components/schemas/DisplayDayPatch" }
+        sunday: { $ref: "#/components/schemas/DisplayDayPatch" }
+
+    DisplayDayPatch:
+      type: object
+      additionalProperties: false
+      required: [windows]
+      description: "Like `DisplayDay`; without `dim` the day has no dim time."
+      properties:
+        windows:
+          type: array
+          maxItems: 4
+          items: { $ref: "#/components/schemas/DisplayWindowTimes" }
         dim:
           type: [string, "null"]
           pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"

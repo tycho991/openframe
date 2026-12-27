@@ -8,6 +8,8 @@ import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.testing.FakeDisplayPower
 import io.github.tycho991.openframe.core.testing.FakeNetworkLink
 import io.github.tycho991.openframe.core.testing.TestClock
+import io.github.tycho991.openframe.core.testing.Window
+import io.github.tycho991.openframe.core.testing.withWindows
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -263,7 +265,7 @@ class DisplayControllerTest {
         clock.instant = Instant.parse("2026-10-21T23:00:00Z")
         start()
         minutes(6)
-        schedule { it.copy(weekdays = it.weekdays.copy(off = "23:30")) }
+        schedule { it.withWindows(weekdays = Window("07:00", "23:30")) }
         assertTrue(power.screenOn)
         assertEquals(DisplayCause.SCHEDULE, state.cause)
     }
@@ -271,7 +273,7 @@ class DisplayControllerTest {
     @Test
     fun `Schedule changed while on calls for off after the grace`() {
         start()
-        schedule { it.copy(weekdays = it.weekdays.copy(off = "14:00")) }
+        schedule { it.withWindows(weekdays = Window("07:00", "14:00")) }
         assertTrue(power.screenOn)
         assertEquals(DisplayCause.WAKE, state.cause)
         minutes(6)
