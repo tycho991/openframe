@@ -1,3 +1,5 @@
+import java.util.Properties
+
 pluginManagement {
     repositories {
         gradlePluginPortal()
@@ -32,10 +34,15 @@ rootProject.name = "openframe"
 
 include(":core")
 
-// :android needs the Android SDK. Without an SDK, :core and the web UI can still be built and tested.
+// :android needs the Android SDK. Without an SDK, :core and the web UI can still be built and tested. AGP reads
+// local.properties as a properties file (spaces around the key and the "=" are allowed), so this does the same.
 val androidSdk =
     System.getenv("ANDROID_HOME")?.ifBlank { null } ?: System.getenv("ANDROID_SDK_ROOT")?.ifBlank { null }
-        ?: file("local.properties").takeIf { it.exists() }?.readLines()?.firstOrNull { it.startsWith("sdk.dir=") }
+        ?: file("local.properties")
+            .takeIf { it.isFile }
+            ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+            ?.getProperty("sdk.dir")
+            ?.ifBlank { null }
 if (androidSdk != null) {
     include(":android")
 } else {

@@ -6,9 +6,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 permissions: {}
-# A new push of Renovate cancels the older run; its push would fail anyway, the branch has moved on.
+# A new push of Renovate cancels the older run; its push would fail anyway, the branch has moved on. The run that this
+# workflow's own push creates gets a group of its own: once somebody approves it, it finds no patch and reports nothing,
+# so it must not cancel the run whose job `report` still waits for the checks.
 concurrency:
-  group: renovate-artifacts-${{ github.head_ref }}
+  group: renovate-artifacts-${{ github.head_ref }}-${{ github.actor == 'github-actions[bot]' && 'own-push' || 'push' }}
   cancel-in-progress: true
 env:
   LC_ALL: C.UTF-8
@@ -176,11 +178,33 @@ jobs:
             gh api "repos/$REPOSITORY/statuses/$SHA" -f state="$1" -f context="$2" -f description="$3" \
               ${4:+-f target_url="$4"} > /dev/null
           }
+          # >>> run_conclusion (tested by scripts/renovate-artifacts-test.sh)
+          # Prints the conclusion of a run once it is completed. `gh run watch` only waits: it also ends when one of its
+          # requests fails, so the result is read from the run itself. Fails if the run cannot be read for a while.
+          run_conclusion() {
+            local id=$1 failed=0 answer
+            while [ "$failed" -lt 30 ]; do
+              gh run watch "$id" --repo "$REPOSITORY" --interval 30 > /dev/null || true
+              if answer=$(gh run view "$id" --repo "$REPOSITORY" --json status,conclusion \
+                --jq '"\(.status) \(.conclusion)"'); then
+                if [ "${answer% *}" = completed ]; then
+                  echo "${answer#* }"
+                  return
+                fi
+                failed=0
+              else
+                failed=$((failed + 1))
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          # <<< run_conclusion
           for workflow in ci openspec-drift; do
             id=
             for _ in $(seq 30); do
               id=$(gh run list --repo "$REPOSITORY" --workflow "$workflow.yml" --commit "$SHA" --event workflow_dispatch \
-                --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+                --limit 1 --json databaseId --jq '.[0].databaseId // empty') || id=
               [ -n "$id" ] && break
               sleep 10
             done
@@ -189,9 +213,11 @@ jobs:
               continue
             fi
             url="https://github.com/$REPOSITORY/actions/runs/$id"
-            if gh run watch "$id" --repo "$REPOSITORY" --exit-status --interval 30 > /dev/null; then
+            if ! conclusion=$(run_conclusion "$id"); then
+              status error "$workflow" "The dispatched run could not be read" "$url"
+            elif [ "$conclusion" = success ]; then
               status success "$workflow" "Dispatched run passed" "$url"
             else
-              status failure "$workflow" "Dispatched run failed" "$url"
+              status failure "$workflow" "Dispatched run ended with $conclusion" "$url"
             fi
           done

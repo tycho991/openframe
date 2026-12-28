@@ -255,8 +255,10 @@ next to the place setting; `SOURCE.txt` next to the data, and the same note unde
 dumps it was built from and the changes. The data is regenerated on purpose, not on every build:
 
 ```bash
-# Dumps from https://download.geonames.org/export/dump/, into a folder outside the repository
-python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesASCII.txt core/src/main/resources/places
+# Dumps into a folder outside the repository; -R keeps the server's timestamps, which date the .txt file
+curl -R --remote-name-all https://download.geonames.org/export/dump/{cities500.zip,alternateNamesV2.zip,admin1CodesASCII.txt}
+python3 scripts/build-places.py <folder>/cities500.zip <folder>/alternateNamesV2.zip <folder>/admin1CodesASCII.txt \
+  core/src/main/resources/places
 ```
 
 ## Videos

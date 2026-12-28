@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# Table tests for check_generated in .github/workflows/renovate-artifacts.yml, the allowlist of the push job: which
-# staged changes the workflow may commit to a Renovate branch. The function is cut out of the workflow between its
-# "# >>> check_generated" and "# <<< check_generated" lines, so the test runs exactly what the workflow runs. Each case
-# stages a change in a throwaway repository and expects the function to pass or fail.
+# Table tests for two functions of .github/workflows/renovate-artifacts.yml. Each is cut out of the workflow between its
+# "# >>> <name>" and "# <<< <name>" lines, so the test runs exactly what the workflow runs.
+#
+# - check_generated, the allowlist of the push job: which staged changes the workflow may commit to a Renovate branch.
+#   Each case stages a change in a throwaway repository and expects the function to pass or fail.
+# - run_conclusion, which the report job waits with: each case plays the answers of a fake `gh`.
 #
 # Needs git and bash only: scripts/renovate-artifacts-test.sh
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 workflow="$root/.github/workflows/renovate-artifacts.yml"
-body=$(sed -n "/# >>> check_generated /,/# <<< check_generated\$/p" "$workflow" | sed 's/^          //')
-[ -n "$body" ] || { echo "Function check_generated not found in $workflow" >&2; exit 1; }
-eval "$body"
+for function in check_generated run_conclusion; do
+  body=$(sed -n "/# >>> $function /,/# <<< $function\$/p" "$workflow" | sed 's/^          //')
+  [ -n "$body" ] || { echo "Function $function not found in $workflow" >&2; exit 1; }
+  eval "$body"
+done
 
 repo=$(mktemp -d)
 trap 'rm -rf "$repo"' EXIT
@@ -70,6 +74,41 @@ case_ fail "other file in a skill" 'echo x > .agents/skills/openspec-propose/run
 case_ fail "build file" 'echo changed > build.gradle.kts'
 case_ fail "removed build file" 'rm build.gradle.kts'
 case_ fail "workflow" 'mkdir -p .github/workflows && echo x > .github/workflows/x.yml'
+
+# `gh run view` gives one line of $answers after the other, the last one again and again; "error" fails. `gh run watch`
+# always fails, as after a lost request: it must not decide anything.
+answers="$repo/.git/answers"
+gh() {
+  local line
+  [ "$2" = view ] || return 1
+  line=$(head -n 1 "$answers")
+  if [ "$(wc -l < "$answers")" -gt 1 ]; then sed -i 1d "$answers"; fi
+  [ "$line" != error ] || return 1
+  echo "$line"
+}
+sleep() { :; }
+export REPOSITORY=example/repo
+
+# expected output ("fails" if the function fails), a description, then the answers.
+conclusion_() {
+  local expect=$1 name=$2 result
+  shift 2
+  printf '%s\n' "$@" > "$answers"
+  result=$(run_conclusion 1) || result=fails
+  if [ "$result" = "$expect" ]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: expected $expect, got $result"
+    failures=$((failures + 1))
+  fi
+}
+
+conclusion_ success "passed run although the watch failed" "completed success"
+conclusion_ failure "failed run" "completed failure"
+conclusion_ cancelled "cancelled run" "completed cancelled"
+conclusion_ success "still running after the watch ended" "in_progress " "in_progress " "completed success"
+conclusion_ success "lost requests" error error "in_progress " error "completed success"
+conclusion_ fails "run that cannot be read" error
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures case(s) failed" >&2
