@@ -132,3 +132,48 @@ test("One request per drag", async ({ page }) => {
   expect(sent).toBeGreaterThan(70);
   await expect.poll(frameBrightness).toBe(`${sent} manual`);
 });
+
+// Spec web-admin: "Slider drag during a request".
+test("A drag that began before the answer keeps its value", async ({ page }) => {
+  await pairInUi(page);
+  await page.getByRole("link", { name: "Einstellungen" }).click();
+  const slider = page.getByRole("slider", { name: "Helligkeit jetzt" });
+  await expect(slider).toHaveValue("50");
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/display", async (route) => {
+    if (route.request().method() === "PUT") await released;
+    await route.continue();
+  });
+  await slider.fill("60");
+  await expect(slider).toHaveAttribute("aria-disabled", "true");
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.6, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.85, y, { steps: 5 });
+  const shown = await slider.inputValue();
+  expect(Number(shown)).toBeGreaterThan(75);
+  release();
+  await expect(slider).toHaveAttribute("aria-disabled", "false");
+  await expect(slider).toHaveValue(shown);
+  await expect(page.getByText(`${shown} %`, { exact: true })).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(frameBrightness).toBe(`${shown} manual`);
+});
+
+// Spec web-admin: "Errors of the week fields for screen readers".
+test("The dim field names its error and the missing permission", async ({ page }) => {
+  await brightnessPermission(false);
+  await pairInUi(page);
+  await page.getByRole("link", { name: "Einstellungen" }).click();
+  await page.getByRole("button", { name: "Mittwoch, 07:00 bis 22:00" }).click();
+  const dim = page.getByLabel("Mittwoch: dimmen ab");
+  await expect(dim).toHaveAttribute("aria-invalid", "false");
+  await expect(dim).toHaveAccessibleDescription(/Der Rahmen darf seine Helligkeit noch nicht ändern/);
+  await dim.fill("23:00");
+  await expect(dim).toHaveAttribute("aria-invalid", "true");
+  await expect(dim).toHaveAccessibleDescription(/^Mittwoch: Die Dimmzeit muss in einem der Blöcke/);
+  await expect(page.getByLabel("An um")).toHaveAttribute("aria-invalid", "false");
+});

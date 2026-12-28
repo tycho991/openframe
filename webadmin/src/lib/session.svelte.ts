@@ -1,5 +1,6 @@
 import { ApiError, createApi, localTokenStore, type Client, type Info, type State } from "./api/client";
 import { drafts } from "./drafts.svelte";
+import { logins } from "./logins.svelte";
 import { poll, type Poll } from "./poll";
 import { hasUnsavedInput, reloadAction } from "./update";
 
@@ -36,12 +37,13 @@ class Session {
 
 export const session = new Session();
 
-/** The pairing is gone (a 401, or this device unpaired itself): back to the pairing dialog, and the drafts go too. */
+/** The pairing is gone (a 401, or this device unpaired itself): back to the pairing dialog; drafts and logins go too. */
 export function unpaired(): void {
   session.paired = false;
   // The notice belongs to the pairing that ended (spec web-admin, "Paired-as notice after the pairing is lost").
   session.pairedAs = null;
   drafts.clear();
+  logins.clear();
 }
 
 export const api = createApi({

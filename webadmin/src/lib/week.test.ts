@@ -4,16 +4,29 @@ import {
   applyKey,
   checkWeek,
   copyDay,
+  dropUnfitDims,
   keyAction,
   localNow,
   moveBlock,
   parseWindow,
+  pressMode,
   removeBlock,
   resizeBlock,
   setBlockTimes,
   type DisplayDay,
   type DisplayWeek,
+  type KeyPress,
 } from "./week";
+
+const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({
+  key,
+  shiftKey: false,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  repeat: false,
+  ...more,
+});
 
 const day = (windows: string[], dim: string | null = null): DisplayDay => ({ windows, dim });
 const empty = day([]);
@@ -90,14 +103,26 @@ describe("Editing blocks", () => {
 
   it("Keyboard", () => {
     const d = day(["06:00-08:00"]);
-    expect(applyKey(d, 0, keyAction("ArrowRight", false) as { kind: "move"; delta: number }).windows).toEqual(
+    expect(applyKey(d, 0, keyAction(press("ArrowRight")) as { kind: "move"; delta: number }).windows).toEqual(
       ["06:15-08:15"],
     );
-    expect(applyKey(d, 0, keyAction("ArrowLeft", true) as { kind: "end"; delta: number }).windows).toEqual([
-      "06:00-07:45",
-    ]);
-    expect(keyAction("Delete", false)).toEqual({ kind: "delete" });
-    expect(keyAction("a", false)).toBeNull();
+    expect(
+      applyKey(d, 0, keyAction(press("ArrowLeft", { shiftKey: true })) as { kind: "end"; delta: number })
+        .windows,
+    ).toEqual(["06:00-07:45"]);
+    expect(keyAction(press("Delete"))).toEqual({ kind: "delete" });
+    expect(keyAction(press("a"))).toBeNull();
+  });
+
+  // Spec web-admin: "One block per Delete", "Browser shortcuts in the week grid".
+  it("one Delete for a held key, none of the browser's shortcuts", () => {
+    expect(keyAction(press("Delete", { repeat: true }))).toBeNull();
+    expect(keyAction(press("Backspace", { repeat: true }))).toBeNull();
+    // Holding an arrow goes on moving the block.
+    expect(keyAction(press("ArrowRight", { repeat: true }))).toEqual({ kind: "move", delta: 15 });
+    for (const modifier of ["altKey", "ctrlKey", "metaKey"] as const)
+      for (const key of ["ArrowLeft", "ArrowRight", "Delete", "Backspace"])
+        expect(keyAction(press(key, { [modifier]: true })), `${modifier} ${key}`).toBeNull();
   });
 });
 
@@ -158,5 +183,63 @@ describe("today in the frame's zone", () => {
 
   it("midnight is minute 0", () => {
     expect(localNow(new Date("2026-10-18T22:00:00Z"), "Europe/Berlin")).toEqual({ day: "monday", minute: 0 });
+  });
+});
+
+// Spec web-admin: "Hidden dim times".
+describe("Dim times the grid hides", () => {
+  const unfit = week({
+    monday: day(["07:00-20:00"], "21:00"),
+    tuesday: day(["07:00-22:00"], "21:00"),
+    wednesday: day([], "21:00"),
+  });
+
+  it("do not count while they are hidden", () => {
+    expect(checkWeek(unfit).days).toEqual({ monday: ["dim"], wednesday: ["dim"] });
+    expect(checkWeek(unfit, false).days).toEqual({});
+  });
+
+  it("are dropped only where they lie in no block", () => {
+    const dropped = dropUnfitDims(unfit);
+    expect(dropped.monday).toEqual(day(["07:00-20:00"]));
+    expect(dropped.tuesday).toEqual(day(["07:00-22:00"], "21:00"));
+    expect(dropped.wednesday).toEqual(empty);
+    expect(unfit.monday.dim).toBe("21:00");
+  });
+});
+
+// Spec web-admin: "Resizing short blocks", "Touching short blocks".
+describe("Press on a block", () => {
+  const mouse = { touch: false, selected: false };
+  const finger = { touch: true, selected: false };
+  const again = { touch: true, selected: true };
+
+  it("has two ends and a middle for the mouse, however short the block is", () => {
+    for (const width of [12, 24, 300]) {
+      const box = { left: 100, right: 100 + width };
+      expect(pressMode(101, box, 600, mouse)).toBe("start");
+      expect(pressMode(100 + width / 2, box, 600, mouse)).toBe("move");
+      expect(pressMode(99 + width, box, 600, mouse)).toBe("end");
+      expect(pressMode(99, box, 600, mouse)).toBeNull();
+    }
+    // 10 px of a long block.
+    expect(pressMode(109, { left: 100, right: 400 }, 600, mouse)).toBe("start");
+    expect(pressMode(111, { left: 100, right: 400 }, 600, mouse)).toBe("move");
+  });
+
+  it("takes a finger within 44 px, whose second press beside it moves that end", () => {
+    const box = { left: 100, right: 112 };
+    for (const x of [84, 106, 128]) expect(pressMode(x, box, 240, finger), String(x)).toBe("move");
+    expect(pressMode(83, box, 240, finger)).toBeNull();
+    expect(pressMode(129, box, 240, finger)).toBeNull();
+    expect(pressMode(90, box, 240, again)).toBe("start");
+    expect(pressMode(106, box, 240, again)).toBe("move");
+    expect(pressMode(120, box, 240, again)).toBe("end");
+  });
+
+  it("keeps the 44 px inside the day at its edges", () => {
+    expect(pressMode(43, { left: 0, right: 12 }, 240, finger)).toBe("move");
+    expect(pressMode(197, { left: 228, right: 240 }, 240, finger)).toBe("move");
+    expect(pressMode(195, { left: 228, right: 240 }, 240, finger)).toBeNull();
   });
 });

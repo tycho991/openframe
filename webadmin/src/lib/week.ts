@@ -128,14 +128,35 @@ export function copyDay(week: DisplayWeek, from: DayKey, to: readonly DayKey[]):
   return next;
 }
 
+/**
+ * The week without the dim times that lie in no block of their day (spec web-admin, "Hidden dim times"): the grid does
+ * not show them in the dim mode `sun`, and the frame would refuse them.
+ */
+export function dropUnfitDims(week: DisplayWeek): DisplayWeek {
+  const next = { ...week };
+  for (const key of DAYS) if (!dimFits(week[key])) next[key] = { ...week[key], dim: null };
+  return next;
+}
+
+/** Whether the day has no dim time, or one inside one of its blocks. */
+function dimFits(day: DisplayDay): boolean {
+  if (day.dim === null) return true;
+  const dim = parseTime(day.dim);
+  return dim !== null && blocks(day).some((b) => dim > b.start && dim < b.end);
+}
+
 /** A rule a day breaks, as the key of its message. */
 export type DayProblem = "format" | "tooMany" | "overlap" | "dim";
 
 /**
  * The rules of the display schedule (spec `display-schedule` › Rules of the week, Dim settings), as the frame checks
- * them: per day the problems found, and whether the week has no window at all.
+ * them: per day the problems found, and whether the week has no window at all. Without [dims] the dim times are left out,
+ * for the dim mode that hides them.
  */
-export function checkWeek(week: DisplayWeek): {
+export function checkWeek(
+  week: DisplayWeek,
+  dims = true,
+): {
   days: Partial<Record<DayKey, DayProblem[]>>;
   empty: boolean;
 } {
@@ -148,10 +169,7 @@ export function checkWeek(week: DisplayWeek): {
     if (day.windows.length > LIMITS.windowsPerDay) problems.push("tooMany");
     const sorted = parsed.filter((b): b is Block => b !== null).sort((a, b) => a.start - b.start);
     if (sorted.some((b, i) => i > 0 && b.start < sorted[i - 1]!.end)) problems.push("overlap");
-    if (day.dim !== null) {
-      const dim = parseTime(day.dim);
-      if (dim === null || !sorted.some((b) => dim > b.start && dim < b.end)) problems.push("dim");
-    }
+    if (dims && !dimFits(day)) problems.push("dim");
     if (problems.length > 0) days[key] = problems;
   }
   return { days, empty: DAYS.every((d) => week[d].windows.length === 0) };
@@ -177,15 +195,22 @@ export function localNow(date: Date, zone: string | null): { day: DayKey; minute
   return { day, minute: (Number(part("hour")) % 24) * 60 + Number(part("minute")) };
 }
 
-/** What a key does to the focused block (spec web-admin, "Editing blocks" › Keyboard); `null` for other keys. */
+/** The parts of a keyboard event that [keyAction] reads. */
+export type KeyPress = Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "repeat">;
+
+/**
+ * What a key does to the focused block (spec web-admin, "Editing blocks" › Keyboard); `null` for other keys, for those
+ * of the browser's shortcuts, and for a held Delete, which removes one block only.
+ */
 export function keyAction(
-  key: string,
-  shift: boolean,
+  press: KeyPress,
 ): { kind: "move"; delta: number } | { kind: "end"; delta: number } | { kind: "delete" } | null {
-  if (key === "Delete" || key === "Backspace") return { kind: "delete" };
+  const { key } = press;
+  if (press.altKey || press.ctrlKey || press.metaKey) return null;
+  if (key === "Delete" || key === "Backspace") return press.repeat ? null : { kind: "delete" };
   const delta = key === "ArrowRight" ? SNAP : key === "ArrowLeft" ? -SNAP : 0;
   if (delta === 0) return null;
-  return shift ? { kind: "end", delta } : { kind: "move", delta };
+  return press.shiftKey ? { kind: "end", delta } : { kind: "move", delta };
 }
 
 /** The block after a key's move or change of its end, within the day. */
@@ -199,4 +224,36 @@ export function applyKey(
   return action.kind === "move"
     ? moveBlock(day, index, block, action.delta)
     : resizeBlock(day, index, block, "end", block.end + action.delta);
+}
+
+/** Pixels at each end of a block that change its start or end instead of moving it. */
+const EDGE = 10;
+/** The smallest touch target (spec web-admin, "Touch targets"). */
+const TARGET = 44;
+
+export type PressMode = "move" | "start" | "end";
+
+/**
+ * What a press at [x] does to the block that lies from [left] to [right], all in pixels of a day's row that is [row]
+ * wide; `null` if the press is not the block's (design decision 6 of `webadmin-review-fixes-2`). With the mouse every
+ * block has two ends and a middle. A finger needs more room: a block narrower than a touch target also takes a press
+ * beside it, which moves its end on that side once it is [selected].
+ */
+export function pressMode(
+  x: number,
+  { left, right }: { left: number; right: number },
+  row: number,
+  { touch, selected }: { touch: boolean; selected: boolean },
+): PressMode | null {
+  const width = right - left;
+  if (x >= left && x <= right) {
+    const edge = touch ? (width > 3 * EDGE ? EDGE : 0) : Math.min(EDGE, width / 3);
+    if (x - left < edge) return "start";
+    return right - x < edge ? "end" : "move";
+  }
+  if (!touch || width >= TARGET) return null;
+  const from = clamp((left + right - TARGET) / 2, 0, Math.max(0, row - TARGET));
+  if (x < from || x > from + TARGET) return null;
+  if (!selected) return "move";
+  return x < left ? "start" : "end";
 }

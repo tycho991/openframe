@@ -64,6 +64,16 @@
       commentStatus = "idle";
     });
   });
+  // Changed on another device: a field without unsaved input takes it over (spec web-admin, "Comment changed elsewhere").
+  $effect(() => {
+    const next = photo.comment ?? "";
+    untrack(() => {
+      if (comment !== commentBase || next === commentBase) return;
+      commentBase = next;
+      comment = next;
+      commentStatus = "idle";
+    });
+  });
   const commentUsed = $derived(commentLength(comment));
   const commentChanged = $derived(comment !== commentBase);
 
