@@ -15,6 +15,7 @@ its <configuration> (verify-metadata, verify-signatures, trusted artifacts and k
 """
 
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -118,8 +119,8 @@ def fetch(url):
                 return None
             if e.code not in (429, 500, 502, 503, 504):
                 raise
-        except urllib.error.URLError:
-            pass
+        except (OSError, http.client.HTTPException):
+            pass  # no connection (URLError), or one that stalled or broke off while the body was read
         time.sleep(2**attempt)
     raise RuntimeError(f"{url}: no answer after 5 attempts")
 

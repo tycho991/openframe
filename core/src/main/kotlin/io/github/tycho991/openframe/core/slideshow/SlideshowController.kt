@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
@@ -150,6 +151,11 @@ class SlideshowController(
      * screen again, as a change of the fill mode does.
      */
     shownOrientation: Flow<Orientation>? = null,
+    /**
+     * Emits on every change of the library: a hidden photo that is deleted changes nothing in [visible], but leaves the
+     * screen (design decision 5 of `core-review-fixes-2`).
+     */
+    private val libraryChanges: Flow<Any> = emptyFlow(),
 ) {
     private val shownOrientation: Flow<Orientation> = shownOrientation ?: settings.map { it.orientation }
 
@@ -209,6 +215,11 @@ class SlideshowController(
         data class Rendered(
             val photo: PhotoEntry,
             val file: File,
+        ) : Command
+
+        /** The photo [id] was on screen when it left the library. */
+        data class Gone(
+            val id: String,
         ) : Command
 
         data class Pause(
@@ -345,6 +356,19 @@ class SlideshowController(
         scope.launch {
             combine(visible, settings.map { it.order }.distinctUntilChanged()) { photos, order -> Command.Library(photos, order) }
                 .collect { commands.send(it) }
+        }
+        scope.launch {
+            // Told once: a photo that waits for the next one to be rendered must not start that search over on every change.
+            var told: String? = null
+            libraryChanges.collect {
+                val gone =
+                    (_state.value as? SlideState.Showing)
+                        ?.photo
+                        ?.id
+                        ?.takeUnless(exists)
+                if (gone != null && gone != told) commands.send(Command.Gone(gone))
+                told = gone
+            }
         }
         scope.launch {
             combine(settings.map { it.fillMode }, shownOrientation) { fill, orientation -> fill to orientation }
@@ -538,6 +562,16 @@ class SlideshowController(
                 if (current?.id == command.id && !isResting) {
                     log.e(TAG, "Photo not decodable, skipped: ${current.path}")
                     leaving = Leave.FAILED
+                    show(+1)
+                }
+            }
+
+            is Command.Gone -> {
+                // Still in the order: the update of the visible photos follows and moves on (onLibrary). While resting,
+                // wake() looks for it.
+                val current = (_state.value as? SlideState.Showing)?.photo
+                if (current?.id == command.id && command.id !in playlist && !isResting) {
+                    leaving = Leave.REMOVED
                     show(+1)
                 }
             }

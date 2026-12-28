@@ -52,15 +52,17 @@ object ScheduleConversion {
      * The week with the same switching and dim times: a window becomes a window on each of its days, equal on and off
      * times the whole day, and a window across midnight a window to `24:00` and one from `00:00` on the next day. A dim
      * time goes to the day on which it lies; a day that gets two keeps the one of the window that starts on that day.
-     * A dim time the week cannot hold (at the very start of a day's first window) is dropped.
+     * A dim time the week cannot hold (at the very start of a day's first window) is dropped, and one whose dim period would
+     * end later than before, as the on period goes on into the next day's window (design decision 8 of
+     * `core-review-fixes-2`).
      */
     fun convert(
         weekdays: Window,
         weekend: Window,
     ): Result {
         val windows = DayOfWeek.entries.associateWith { ArrayList<IntRange>() }
-        val ownDim = HashMap<DayOfWeek, Int>()
-        val tailDim = HashMap<DayOfWeek, Int>()
+        val ownDim = HashMap<DayOfWeek, FormerDim>()
+        val tailDim = HashMap<DayOfWeek, FormerDim>()
         val dropped = ArrayList<String>()
         for (day in DayOfWeek.entries) {
             val w = if (day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY) weekend else weekdays
@@ -71,12 +73,12 @@ object ScheduleConversion {
             when {
                 on == off -> {
                     windows.getValue(day) += 0 until DisplayDay.MINUTES_PER_DAY
-                    if (dim != null) ownDim[day] = dim
+                    if (dim != null) ownDim[day] = FormerDim(dim, DisplayDay.MINUTES_PER_DAY)
                 }
 
                 on < off -> {
                     windows.getValue(day) += on until off
-                    if (dim != null) ownDim[day] = dim
+                    if (dim != null) ownDim[day] = FormerDim(dim, off)
                 }
 
                 else -> {
@@ -84,30 +86,67 @@ object ScheduleConversion {
                     if (off > 0) windows.getValue(next) += 0 until off
                     when {
                         dim == null -> Unit
-                        dim > on -> ownDim[day] = dim
-                        else -> tailDim[next] = dim
+
+                        dim > on -> ownDim[day] = FormerDim(dim, DisplayDay.MINUTES_PER_DAY + off)
+
+                        // The start of the next day is no dim time there: the last minute of this day is.
+                        dim == 0 -> ownDim[day] = FormerDim(DisplayDay.MINUTES_PER_DAY - 1, DisplayDay.MINUTES_PER_DAY + off)
+
+                        else -> tailDim[next] = FormerDim(dim, off)
                     }
                 }
             }
         }
+        val mergedWindows = windows.mapValues { merge(it.value) }
         val days =
             DayOfWeek.entries.associateWith { day ->
-                val merged = merge(windows.getValue(day))
+                val merged = mergedWindows.getValue(day)
                 val own = ownDim[day]
                 val tail = tailDim[day]
                 if (own != null && tail != null) {
-                    dropped += "${DisplayWeek.key(day)}: dim time ${DisplayDay.time(tail)} dropped, ${DisplayDay.time(own)} kept"
+                    dropped += "${DisplayWeek.key(day)}: dim time ${DisplayDay.time(tail.at)} dropped, ${DisplayDay.time(own.at)} kept"
                 }
-                val dim = (own ?: tail)?.let(DisplayDay::time)
+                val former = own ?: tail
+                val dim = former?.let { DisplayDay.time(it.at) }
                 val result = DisplayDay(merged.map { DisplayDay.window(it.first, it.last + 1) }, dim)
-                if (result.dimFits()) {
-                    result
-                } else {
-                    dropped += "${DisplayWeek.key(day)}: dim time $dim dropped, it lies at the start of a window"
-                    result.copy(dim = null)
+                when {
+                    !result.dimFits() -> {
+                        dropped += "${DisplayWeek.key(day)}: dim time $dim dropped, it lies at the start of a window"
+                        result.copy(dim = null)
+                    }
+
+                    former != null && dimEnd(day, former.at, mergedWindows) > former.end -> {
+                        dropped += "${DisplayWeek.key(day)}: dim time $dim dropped, it would last into the next day's window"
+                        result.copy(dim = null)
+                    }
+
+                    else -> {
+                        result
+                    }
                 }
             }
         return Result(DisplayWeek.of(days), dropped)
+    }
+
+    /** A dim time of the former schedule at a minute of its day and the end of its window, in minutes from that day's start. */
+    private class FormerDim(
+        val at: Int,
+        val end: Int,
+    )
+
+    /**
+     * Where the dim period from [at] on [day] ends in the week of [windows], in minutes from the start of [day], as
+     * `DisplaySchedule.dimAt` has it: at the end of the on period, or at the midnight before a next day that is on all day.
+     */
+    private fun dimEnd(
+        day: DayOfWeek,
+        at: Int,
+        windows: Map<DayOfWeek, List<IntRange>>,
+    ): Int {
+        val end = windows.getValue(day).first { at in it }.last + 1
+        if (end < DisplayDay.MINUTES_PER_DAY) return end
+        val tail = windows.getValue(day.plus(1)).firstOrNull()?.takeIf { it.first == 0 } ?: return end
+        return if (tail.last + 1 == DisplayDay.MINUTES_PER_DAY) end else end + tail.last + 1
     }
 
     private fun merge(ranges: List<IntRange>): List<IntRange> {

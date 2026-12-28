@@ -28,6 +28,7 @@ import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
@@ -113,7 +114,10 @@ class DisplayActivity : Activity() {
     private var requested: Orientation? = null
     private var requestedAtMs = 0L
     private val settleCheck = Runnable { reportWindow() }
+
+    /** The texts in the frame's language, and the locale they are in; set by [applyLanguage]. */
     private var localized: Resources? = null
+    private var shownLocale: Locale? = null
     private var hintVisible = false
     private var showingEmpty = false
 
@@ -245,6 +249,13 @@ class DisplayActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         arrangeForOrientation()
         reportWindow()
+        // The activity stays through a change of Android's language, which `auto` follows (spec `slideshow-display`,
+        // "Change of Android's language").
+        val s = settings ?: return
+        if (locale(s.language) == shownLocale) return
+        applyLanguage(s)
+        updateHint()
+        updateEmpty()
     }
 
     /**
@@ -500,8 +511,9 @@ class DisplayActivity : Activity() {
             launch {
                 combine(core.pairing.display, core.clients.clients) { display, _ -> display }
                     .collect { display ->
-                        // On request from the web UI the hint with the code stays up.
-                        if (display.requested && !hintVisible) setHintVisible(true, autoHide = false)
+                        // On request from the web UI the hint with the code stays up, also one that a tap opened (spec
+                        // `admin-access`, "Requested code in an open hint").
+                        if (display.requested && (!hintVisible || hintAutoHides)) setHintVisible(true, autoHide = false)
                         if (!display.requested && hintVisible && !hintAutoHides) setHintVisible(false)
                         syncPairingShown()
                         updateHint()
@@ -552,16 +564,7 @@ class DisplayActivity : Activity() {
     private fun applySettings(s: Settings) {
         val previous = settings
         settings = s
-        if (previous?.language != s.language || localized == null) {
-            localized = localizedResources(s.language)
-            hintPause.text = text(R.string.hint_pause)
-            loading.text = text(R.string.loading)
-            findViewById<TextView>(R.id.empty_title).text = text(if (safeMode) R.string.safe_title else R.string.empty_title)
-            emptyCodeLabel.text = text(R.string.pairing_code)
-            findViewById<TextView>(R.id.hint_code_label).text = text(R.string.pairing_code)
-            emptyQr.text = text(R.string.qr_scan)
-            hintQr.text = text(R.string.qr_scan)
-        }
+        applyLanguage(s)
         if (requested != s.orientation) {
             requested = s.orientation
             requestedAtMs = SystemClock.uptimeMillis()
@@ -575,13 +578,28 @@ class DisplayActivity : Activity() {
             main.postDelayed(settleCheck, ORIENTATION_SETTLE_MS)
         }
         reportWindow()
-        clock.apply(s.clock, locale(s.language))
         caption.apply(s.caption)
         videoLayer?.setSound(s.videoSound)
         if (previous?.fillMode != s.fillMode) videoLayer?.relayout()
         updateCaptionOffsets()
         updateHint()
         updateEmpty()
+    }
+
+    /** The texts and the clock in the language of [s]; the hint and the empty state are filled by their own updates. */
+    private fun applyLanguage(s: Settings) {
+        val locale = locale(s.language)
+        if (locale != shownLocale) {
+            shownLocale = locale
+            localized = localizedResources(locale)
+            loading.text = text(R.string.loading)
+            findViewById<TextView>(R.id.empty_title).text = text(if (safeMode) R.string.safe_title else R.string.empty_title)
+            emptyCodeLabel.text = text(R.string.pairing_code)
+            findViewById<TextView>(R.id.hint_code_label).text = text(R.string.pairing_code)
+            emptyQr.text = text(R.string.qr_scan)
+            hintQr.text = text(R.string.qr_scan)
+        }
+        clock.apply(s.clock, locale)
     }
 
     private fun render(state: SlideState) {
@@ -709,7 +727,8 @@ class DisplayActivity : Activity() {
     private fun updateEmpty() {
         val c = core ?: return
         val address = c.adminUrl()
-        val reachable = address != null && !c.settings.localOnly.value
+        val localOnly = c.settings.localOnly.value
+        val reachable = address != null && !localOnly
         val portTaken = c.serverState.value is ServerState.Failed
         if (safeMode) {
             emptyBody.text = if (reachable) text(R.string.safe_body, address!!) else text(R.string.safe_body_unreachable)
@@ -723,6 +742,7 @@ class DisplayActivity : Activity() {
             if (root.absolutePath.startsWith(filesDir.absolutePath)) {
                 when {
                     reachable -> text(R.string.empty_body_internal, address!!)
+                    localOnly -> text(R.string.empty_local_only_internal)
                     portTaken -> text(R.string.empty_port_taken_internal)
                     else -> text(R.string.empty_no_network_internal)
                 }
@@ -730,6 +750,7 @@ class DisplayActivity : Activity() {
                 val folder = if (root.absolutePath.startsWith(shared.absolutePath)) root.relativeTo(shared).path else root.path
                 when {
                     reachable -> text(R.string.empty_body, address!!, folder)
+                    localOnly -> text(R.string.empty_local_only, folder)
                     portTaken -> text(R.string.empty_port_taken, folder)
                     else -> text(R.string.empty_no_network, folder)
                 }
@@ -822,7 +843,9 @@ class DisplayActivity : Activity() {
 
     /**
      * Landscape: the QR code to the right of the empty state's text and at the end of the hint row.
-     * Portrait: the QR code above both.
+     * Portrait: the QR code above both. In landscape the text column has a weight, so that the row measures the QR code
+     * first and the text wraps into the rest, however few dp the screen has (spec `slideshow-display`, "QR code next to
+     * the text of the empty state").
      */
     private fun arrangeForOrientation() {
         val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -831,6 +854,12 @@ class DisplayActivity : Activity() {
         emptyState.orientation = if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         emptyState.removeView(emptyQr)
         emptyState.addView(emptyQr, if (portrait) 0 else 1)
+        findViewById<View>(R.id.empty_text).layoutParams =
+            if (portrait) {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            } else {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
         (hintQr.parent as LinearLayout).removeView(hintQr)
         if (portrait) hint.addView(hintQr, 0) else hintRow.addView(hintQr)
     }
@@ -1006,9 +1035,9 @@ class DisplayActivity : Activity() {
     /** Language on the frame, the same as for the core's place names; it changes without restart. */
     private fun locale(language: FrameLanguage): Locale = language.locale((application as FrameApp).core.platform)
 
-    private fun localizedResources(language: FrameLanguage): Resources {
+    private fun localizedResources(locale: Locale): Resources {
         val config = Configuration(resources.configuration)
-        config.setLocale(locale(language))
+        config.setLocale(locale)
         return createConfigurationContext(config).resources
     }
 
@@ -1017,11 +1046,25 @@ class DisplayActivity : Activity() {
         vararg args: Any,
     ): String = (localized ?: resources).getString(id, *args)
 
+    /** Whether [event], in the coordinates of the window, lies on this view. */
+    private fun View.covers(event: MotionEvent): Boolean {
+        val (left, top) = IntArray(2).also(::getLocationInWindow)
+        return event.x >= left && event.x < left + width && event.y >= top && event.y < top + height
+    }
+
     private inner class GestureListener : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            setHintVisible(!hintVisible)
+            // The button has taken the tap already (spec `slideshow-display`, "Pause button in the hint").
+            if (hintPause.isShown && hintPause.covers(e)) return true
+            val requested =
+                core
+                    ?.pairing
+                    ?.display
+                    ?.value
+                    ?.requested == true
+            setHintVisible(!hintVisible, autoHide = !requested)
             return true
         }
 

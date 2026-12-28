@@ -100,6 +100,8 @@ val buildWebadmin by tasks.registering(Exec::class) {
         webadminDir.file("package-lock.json"),
         webadminDir.file("vite.config.ts"),
         webadminDir.file("svelte.config.js"),
+        webadminDir.file("tsconfig.json"),
+        webadminDir.file(".npmrc"),
         webadminDir.file("index.html"),
         rootProject.layout.projectDirectory.file("api/openapi.yaml"),
     )
@@ -141,7 +143,8 @@ extensions.getByType(AndroidComponentsExtension::class.java).onVariants { varian
 
 // The frame mirrors the design tokens of the web UI as ds_<token> resources (design-system, design.md,
 // decisions 2 and 3). Both files are written by hand in a fixed shape, one declaration per line, so regular
-// expressions are enough; a declaration in another shape shows up as a missing token, not as silence.
+// expressions are enough. A declaration in another shape does not pass in silence: in tokens.css it shows up as a
+// missing token, and every ds_ name in the resources has to be part of a checked declaration.
 val checkDesignTokens by tasks.registering {
     group = "verification"
     description = "Checks that every ds_* resource equals its token in webadmin/src/styles/tokens.css."
@@ -163,11 +166,16 @@ val checkDesignTokens by tasks.registering {
 
         val problems = mutableListOf<String>()
         val resource = Regex("""<(color|dimen) name="ds_([a-z0-9_]+)">([^<]*)</\1>""")
+        val anyName = Regex("""\bname\s*=\s*["'](ds_[^"']*)["']""")
         for (file in resources.files.sorted()) {
-            for (match in resource.findAll(file.readText())) {
+            val text = file.readText()
+            val where = file.relativeTo(root)
+            anyName.findAll(resource.replace(text, "")).forEach {
+                problems += "${it.groupValues[1]} in $where is not written as <color|dimen name=\"ds_…\">value</…>"
+            }
+            for (match in resource.findAll(text)) {
                 val (kind, name, value) = match.destructured
                 val token = name.replace('_', '-')
-                val where = file.relativeTo(root)
                 val css = tokens[token]
                 if (css == null) {
                     problems += "$token: ds_$name in $where has no token --$token in tokens.css"

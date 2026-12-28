@@ -395,6 +395,7 @@ class FrameCore(
             clock = clock,
             slideLog = slideLog,
             shownOrientation = windowFormat.shown,
+            libraryChanges = index.library,
         )
 
     /**

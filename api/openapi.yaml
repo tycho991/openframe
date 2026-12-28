@@ -106,6 +106,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -196,6 +197,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -249,6 +251,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -352,6 +355,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -387,6 +391,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -419,6 +424,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -636,6 +642,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -754,6 +761,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -848,6 +856,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -896,6 +905,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -944,6 +954,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -983,6 +994,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -1062,6 +1074,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "408": { $ref: "#/components/responses/RequestTimeout" }
+        "411": { $ref: "#/components/responses/LengthRequired" }
         "415": { $ref: "#/components/responses/UnsupportedMedia" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "421": { $ref: "#/components/responses/MisdirectedHost" }
@@ -1247,13 +1260,20 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    LengthRequired:
+      description: "A body sent with `Transfer-Encoding` instead of `Content-Length` (`length_required`). The frame closes the connection."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     MisdirectedHost:
       description: "The `Host` is not a local name or address of the frame (`misdirected_host`), as with DNS rebinding. Open the frame by the IP address it shows."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     InternalError:
-      description: "Unexpected error on the frame (`internal_error`)."
+      description: >-
+        Unexpected error on the frame (`internal_error`). Deleting a photo can also fail with `delete_failed`, an upload
+        with `move_failed` or `album_unreadable`: the frame could not move the file or read the album's folder.
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1380,6 +1400,7 @@ components:
         enabled: { type: boolean }
         folder:
           type: string
+          maxLength: 1024
           description: >-
             Folder as `/a/b`, `/` for the top: below the account's files or below the shared folder. Empty for an
             account until one is chosen: then nothing syncs.
@@ -1394,7 +1415,11 @@ components:
       properties:
         name: { type: string, description: "Control characters become a space, then leading and trailing whitespace is removed; the length applies after this." }
         enabled: { type: boolean }
-        folder: { type: string }
+        folder:
+          type: string
+          description: >-
+            At most 1024 characters. Spaces around the whole text are removed, those of a name inside the path stay; for
+            a last name that ends with a space, add a `/`.
         includeSubfolders: { type: boolean }
         removeVanished: { type: boolean }
         intervalMinutes: { type: integer }
@@ -1542,7 +1567,6 @@ components:
           description: 16 bytes in Base64url without padding, from `#pair=` of a pairing link.
         deviceName:
           type: string
-          maxLength: 64
           description: |
             Control characters become a space, then leading and trailing whitespace is removed and the
             name is cut to 64 characters. If the name is missing or empty after this, it is derived from

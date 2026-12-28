@@ -107,6 +107,47 @@ class NextcloudConnectorTest {
         assertEquals(emptyList<Any>(), configs.sources.value)
     }
 
+    /** Spec `nextcloud-source`: Login survives a short outage. */
+    @Test
+    fun `A login stays pending through an outage and completes afterwards`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        for (kind in listOf(SourceException.Kind.UNREACHABLE, SourceException.Kind.SERVER, SourceException.Kind.THROTTLED)) {
+            login.pollFailure = SourceException(kind, "outage")
+            assertEquals("pending", connector.pollLogin(flow.flowId, LAPTOP).state, kind.name)
+        }
+        login.pollFailure = null
+        login.approved = true
+        assertEquals("done", connector.pollLogin(flow.flowId, LAPTOP).state)
+    }
+
+    @Test
+    fun `An outage does not prolong a login`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        login.pollFailure = SourceException(SourceException.Kind.UNREACHABLE, "outage")
+        clock.advance(Duration.ofMinutes(20))
+        assertEquals("expired", connector.pollLogin(flow.flowId, LAPTOP).state)
+    }
+
+    @Test
+    fun `Another error while waiting for the approval ends the login`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        login.pollFailure = SourceException(SourceException.Kind.PROTOCOL, "no login answer")
+        assertEquals("protocol", connector.pollLogin(flow.flowId, LAPTOP).code)
+        login.pollFailure = null
+        assertEquals("expired", connector.pollLogin(flow.flowId, LAPTOP).state)
+    }
+
+    /** Spec `nextcloud-source`: Login time and a clock that is set. */
+    @Test
+    fun `A clock set during a login neither ends nor prolongs it`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        clock.instant = clock.instant.plus(Duration.ofDays(365))
+        assertEquals("pending", connector.pollLogin(flow.flowId, LAPTOP).state)
+        clock.instant = clock.instant.minus(Duration.ofDays(700))
+        clock.advance(Duration.ofMinutes(20))
+        assertEquals("expired", connector.pollLogin(flow.flowId, LAPTOP).state)
+    }
+
     @Test
     fun `A new login replaces the one before`() {
         val first = connector.startLogin("https://cloud.example.org", LAPTOP)

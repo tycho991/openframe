@@ -4,9 +4,11 @@ import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
 import io.github.tycho991.openframe.core.settings.DisplayWeek
 import io.github.tycho991.openframe.core.testing.Window
 import io.github.tycho991.openframe.core.testing.day
+import io.github.tycho991.openframe.core.testing.weekOf
 import io.github.tycho991.openframe.core.testing.withWindows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -172,6 +174,16 @@ class DisplayScheduleTest {
     fun `Day without windows`() {
         val s = defaults.copy(week = defaults.week.copy(sunday = day()))
         assertEquals(period(false, "2026-10-24T23:00", "2026-10-26T07:00"), DisplaySchedule.periodAt(at("2026-10-25T12:00"), s))
+    }
+
+    /** Spec `display-schedule`: Window skipped by the clock change; 2027-03-28 is the Sunday of the change. */
+    @Test
+    fun `The only window in the skipped hour`() {
+        val s = defaults.copy(week = weekOf(DayOfWeek.SUNDAY to day("02:30-03:15")))
+        val gap = period(false, "2027-03-21T03:15", "2027-04-04T02:30", berlin)
+        for (moment in listOf("2027-03-21T04:00", "2027-03-22T12:00", "2027-03-28T12:00", "2027-04-04T01:00")) {
+            assertEquals(gap, DisplaySchedule.periodAt(at(moment, berlin), s), moment)
+        }
     }
 
     @Test

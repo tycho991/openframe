@@ -161,7 +161,9 @@ In the API the plan is `displaySchedule.week`, one object per day with `windows`
 replaces each day it names as a whole. The former `weekdays` and `weekend` windows have left the API, a breaking
 change for clients and automations that set them. A frame updated from an earlier version converts its stored windows
 to the week when it starts, with the same switching and dim times: a window across midnight becomes one until 24:00
-and one from 00:00 the next day, and the same on and off time becomes a whole day.
+and one from 00:00 the next day, and the same on and off time becomes a whole day. A dim time at 00:00 becomes 23:59 of
+the day before. One that would now hold through the next day, because its window touched that day's, is left out and
+named in the log.
 
 For this openframe has to be a **device administrator**. It asks for nothing but locking the screen, which is what
 switching the display off is to Android. Activate it once on the frame: press a corner for three seconds, choose
@@ -255,8 +257,10 @@ next to the place setting; `SOURCE.txt` next to the data, and the same note unde
 dumps it was built from and the changes. The data is regenerated on purpose, not on every build:
 
 ```bash
-# Dumps from https://download.geonames.org/export/dump/, into a folder outside the repository
-python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesASCII.txt core/src/main/resources/places
+# Dumps into a folder outside the repository; -R keeps the server's timestamps, which date the .txt file
+curl -R --remote-name-all https://download.geonames.org/export/dump/{cities500.zip,alternateNamesV2.zip,admin1CodesASCII.txt}
+python3 scripts/build-places.py <folder>/cities500.zip <folder>/alternateNamesV2.zip <folder>/admin1CodesASCII.txt \
+  core/src/main/resources/places
 ```
 
 ## Videos

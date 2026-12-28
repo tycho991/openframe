@@ -5,9 +5,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.Button
 import android.widget.TextView
 import io.github.tycho991.openframe.R
 import io.github.tycho991.openframe.core.FrameCore
+import io.github.tycho991.openframe.core.http.ServerState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,11 +26,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.Duration
 
 /**
  * Spec `admin-access` › Code only while shown on the frame › Local-only mode (design decision 9 of
- * `android-platform-fixes`). The display binds the real [FrameService], which hands out a light core with an empty
+ * `android-platform-fixes`); Requested code in an open hint; spec `slideshow-display` › Pause button in the hint (design
+ * decisions 1 and 2 of `android-review-fixes-2`). The display binds the real [FrameService], which hands out a light core with an empty
  * library and no paired device.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -69,11 +74,15 @@ class PairingOnDisplayTest {
         return controller
     }
 
-    /** A single tap in the middle, which shows or hides the hint once the double-tap timeout has passed. */
-    private fun tap(activity: DisplayActivity) {
+    /** A single tap, in the middle by default, which shows or hides the hint once the double-tap timeout has passed. */
+    private fun tap(
+        activity: DisplayActivity,
+        x: Float = 160f,
+        y: Float = 100f,
+    ) {
         val time = SystemClock.uptimeMillis()
-        activity.dispatchTouchEvent(MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, 500f, 300f, 0))
-        activity.dispatchTouchEvent(MotionEvent.obtain(time, time + 50, MotionEvent.ACTION_UP, 500f, 300f, 0))
+        activity.dispatchTouchEvent(MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, x, y, 0))
+        activity.dispatchTouchEvent(MotionEvent.obtain(time, time + 50, MotionEvent.ACTION_UP, x, y, 0))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }
 
@@ -114,5 +123,71 @@ class PairingOnDisplayTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
         assertNull(core.pairing.display.value.code)
         assertFalse(core.pairing.display.value.codeLocked)
+    }
+
+    private fun hint(activity: DisplayActivity) = activity.findViewById<View>(R.id.hint).visibility
+
+    private fun idleFor(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
+
+    /** What `POST /pairing/code` does. */
+    private fun requestCode() {
+        waitFor("server up") { core.serverState.value is ServerState.Running }
+        val port = (core.serverState.value as ServerState.Running).port
+        val connection = URL("http://127.0.0.1:$port/api/v1/pairing/code").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        assertEquals(204, connection.responseCode)
+        waitFor("request reached the display") { core.pairing.display.value.requested }
+        idle()
+    }
+
+    /** `admin-access` › Requested code in an open hint › Hint already open. */
+    @Test
+    fun `A requested code stays in a hint that a tap opened`() {
+        val activity = display()
+        tap(activity)
+        assertEquals(View.VISIBLE, hint(activity))
+        requestCode()
+        idleFor(60)
+        assertEquals("the tap's 8 seconds no longer count", View.VISIBLE, hint(activity))
+    }
+
+    /** `admin-access` › Requested code in an open hint › Hint opened again. */
+    @Test
+    fun `A hint opened again during a request stays up`() {
+        val activity = display()
+        requestCode()
+        assertEquals(View.VISIBLE, hint(activity))
+        tap(activity)
+        assertEquals("a tap still closes it", View.GONE, hint(activity))
+        tap(activity)
+        assertEquals(View.VISIBLE, hint(activity))
+        idleFor(60)
+        assertEquals(View.VISIBLE, hint(activity))
+    }
+
+    @Test
+    fun `A hint without a request still hides itself`() {
+        val activity = display()
+        tap(activity)
+        assertEquals(View.VISIBLE, hint(activity))
+        idleFor(10)
+        assertEquals(View.GONE, hint(activity))
+    }
+
+    /** `slideshow-display` › Pause button in the hint, both scenarios. */
+    @Test
+    fun `Pause keeps the hint, a tap next to it closes it`() {
+        val activity = display()
+        requestCode()
+        val pause = activity.findViewById<Button>(R.id.hint_pause)
+        val (left, top) = IntArray(2).also(pause::getLocationInWindow)
+        assertTrue("the button is laid out", pause.width > 0 && pause.height > 0)
+        tap(activity, left + pause.width / 2f, top + pause.height / 2f)
+        waitFor("paused") { core.slideshow.paused.value }
+        idle()
+        assertEquals("Resume", pause.text.toString())
+        assertEquals(View.VISIBLE, hint(activity))
+        tap(activity)
+        assertEquals(View.GONE, hint(activity))
     }
 }

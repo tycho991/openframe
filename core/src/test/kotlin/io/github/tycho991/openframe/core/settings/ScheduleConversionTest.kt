@@ -8,6 +8,7 @@ import io.github.tycho991.openframe.core.testing.Window
 import io.github.tycho991.openframe.core.testing.day
 import kotlinx.coroutines.test.TestScope
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -16,6 +17,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.random.Random
 
 /** Spec `display-schedule` › Schedule stored before the weekly plan; design decision 6 of `weekly-display-schedule`. */
 class ScheduleConversionTest {
@@ -95,6 +97,75 @@ class ScheduleConversionTest {
         assertEquals(5, result.dropped.size)
     }
 
+    /** Spec `display-schedule`: Converted dim times that would hold longer. */
+    @Test
+    fun `Friday night into a long Saturday`() {
+        val result = convert(Window("20:00", "02:00", "22:00"), Window("01:00", "23:00"))
+        assertEquals(day("00:00-02:00", "20:00-24:00"), result.week.friday)
+        assertEquals("22:00", result.week.monday.dim)
+        assertEquals("22:00", result.week.thursday.dim)
+        assertEquals(listOf("friday: dim time 22:00 dropped, it would last into the next day's window"), result.dropped)
+    }
+
+    @Test
+    fun `A dim time after midnight in a window that overlaps the day's is dropped`() {
+        val result = convert(Window("20:00", "02:00", "01:00"), Window("01:30", "23:00"))
+        assertEquals(day("00:00-23:00"), result.week.saturday)
+        assertEquals("01:00", result.week.friday.dim)
+        assertEquals(1, result.dropped.size)
+    }
+
+    @Test
+    fun `A dim time before a day that is on all day stays`() {
+        val result = convert(Window("07:00", "00:00", "22:00"), Window("08:00", "08:00"))
+        assertEquals("22:00", result.week.friday.dim)
+        assertEquals(emptyList<String>(), result.dropped)
+    }
+
+    /** Spec `display-schedule`: Converted dim time at midnight. */
+    @Test
+    fun `Dimmed from midnight`() {
+        val result = convert(Window("18:00", "02:00", "00:00"), Window("08:00", "23:00"))
+        assertEquals(day("18:00-24:00", dim = "23:59"), result.week.monday)
+        assertEquals(day("00:00-02:00", "18:00-24:00", dim = "23:59"), result.week.friday)
+        assertEquals(day("00:00-02:00", "08:00-23:00"), result.week.saturday)
+        assertEquals(emptyList<String>(), result.dropped)
+        val settings = DisplayScheduleSettings(enabled = true, week = result.week)
+        val at = ZonedDateTime.parse("2026-10-24T01:59:00Z")
+        assertEquals(Instant.parse("2026-10-24T02:00:00Z"), DisplaySchedule.dimAt(at, settings)?.end)
+    }
+
+    /** For any stored windows the week switches as before and never dims when the stored windows did not, but for 23:59. */
+    @Test
+    fun `A converted week never dims longer than before`() {
+        val random = Random(7)
+        val times = listOf("00:00", "00:30", "01:00", "02:00", "07:00", "08:00", "20:00", "22:00", "23:00")
+        val zone = ZoneId.of("UTC")
+
+        fun window(): Window {
+            val on = times.random(random)
+            val off = times.random(random)
+            val fits = times.filter { dim -> if (on < off) dim > on && dim < off else on == off || dim > on || dim < off }
+            return Window(on, off, fits.randomOrNull(random))
+        }
+        var dropped = 0
+        repeat(60) {
+            val former = FormerSchedule(window(), window())
+            val result = convert(former.weekdays, former.weekend)
+            dropped += result.dropped.count { it.endsWith("it would last into the next day's window") }
+            val settings = DisplayScheduleSettings(enabled = true, week = result.week)
+            var at = ZonedDateTime.parse("2026-10-19T00:00:00Z").withZoneSameInstant(zone)
+            repeat(7 * 48) {
+                assertEquals(FormerDisplaySchedule.periodAt(at, former), DisplaySchedule.periodAt(at, settings), "$former at $at")
+                if (DisplaySchedule.dimAt(at, settings) != null) {
+                    assertNotNull(FormerDisplaySchedule.dimAt(at, former), "$former dims at $at: ${result.week}")
+                }
+                at = at.plusMinutes(30)
+            }
+        }
+        assertTrue(dropped > 0, "the sample holds such windows")
+    }
+
     @Test
     fun `Overlapping tail and evening merge`() {
         val week = convert(Window("20:00", "09:00"), Window("08:00", "23:00")).week
@@ -128,8 +199,8 @@ class ScheduleConversionTest {
 
     /**
      * Stored windows whose week switches and dims as before. Left out are the known differences: a day that gets two
-     * dim times, a window across midnight that overlaps the next day's window (the new dim period runs to the end of
-     * the merged period), and a dim period across midnight into a day that is on all day (it ends at that midnight).
+     * dim times, a dim time of 00:00 (a minute early), a window across midnight that touches or overlaps the next day's
+     * window (its dim time is dropped, see above), and a dim period across midnight into a day that is on all day (it ends at that midnight).
      */
     private val formerSchedules =
         listOf(

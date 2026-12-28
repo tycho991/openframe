@@ -143,6 +143,9 @@ class SlideshowControllerTest {
     ) {
         val visible = MutableStateFlow(photos)
         val library = photos.map { it.id }.toMutableSet()
+
+        /** Counts the changes of [library] that the controller learns of. */
+        val changes = MutableStateFlow(0)
         val settings = MutableStateFlow(settings)
         val images =
             FakeImages().apply {
@@ -166,6 +169,7 @@ class SlideshowControllerTest {
                 clock = clock,
                 slideLog = slides,
                 shownOrientation = shownOrientation,
+                libraryChanges = changes,
             ).also {
                 it.start()
                 scope.runCurrent()
@@ -835,6 +839,38 @@ class SlideshowControllerTest {
             s.visible.value = photos - photos[1]
             runCurrent()
             assertEquals(photos[2], s.shown(), "immediately to the next photo")
+        }
+
+    /** Spec `slideshow-display`: Hidden photo on screen deleted. */
+    @Test
+    fun `A hidden photo that is deleted on screen leaves at once, also while paused`() =
+        runTest {
+            for (paused in listOf(false, true)) {
+                val s = Setup(this, photos)
+                s.controller.setPaused(paused)
+                s.visible.value = photos - photos[0]
+                s.changes.value++
+                runCurrent()
+                assertEquals(photos[0], s.shown(), "hidden: it stays until the next change")
+                s.library -= photos[0].id
+                s.changes.value++
+                runCurrent()
+                assertEquals(photos[1], s.shown(), "deleted: the next photo at once")
+                assertEquals(paused, s.controller.paused.value)
+                assertEquals(1, s.slideLines().count { "removed" in it }, "${s.slideLines()}")
+            }
+        }
+
+    @Test
+    fun `A visible photo that is deleted moves on once`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.library -= photos[0].id
+            s.changes.value++
+            runCurrent()
+            s.visible.value = photos - photos[0]
+            runCurrent()
+            assertEquals(photos[1], s.shown())
         }
 
     @Test
