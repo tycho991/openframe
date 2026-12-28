@@ -258,3 +258,130 @@ test("A typed time that gives no block stays with a message and blocks saving", 
   await expect(start).toHaveValue("16:00");
   await expect(end).toHaveValue("22:30");
 });
+
+/** The middle of [target] and the width of its day's row, once it is in view. */
+async function place(target: ReturnType<typeof block>) {
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const row = (await target.locator("..").boundingBox())!;
+  return { box, x: box.x + box.width / 2, y: box.y + box.height / 2, hour: row.width / 24 };
+}
+
+// Spec web-admin: "Resizing short blocks" › One hour with the mouse.
+test("A block of one hour is resized at its ends with the mouse", async ({ page }) => {
+  await openSettings(page);
+  await setTimes(page, "Montag, 07:00 bis 22:00", "08:00", "09:00");
+  const { box, x, y, hour } = await place(block(page, "Montag, 08:00 bis 09:00"));
+  expect(box.width).toBeLessThan(30);
+  const right = box.x + box.width - 3;
+  await page.mouse.move(right, y);
+  await page.mouse.down();
+  await page.mouse.move(right + hour, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(block(page, "Montag, 08:00 bis 10:00")).toBeVisible();
+  await page.mouse.move(box.x + 3, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 3 - hour, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(block(page, "Montag, 07:00 bis 10:00")).toBeVisible();
+  // Its middle still moves it.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + hour, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(block(page, "Montag, 08:00 bis 11:00")).toBeVisible();
+  // The grip at the selected block's end sticks out of it and belongs to that end.
+  const grown = (await block(page, "Montag, 08:00 bis 11:00").boundingBox())!;
+  await page.mouse.move(grown.x + grown.width + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(grown.x + grown.width + 2 + hour, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(block(page, "Montag, 08:00 bis 12:00")).toBeVisible();
+});
+
+// Spec web-admin: "Touching short blocks" › Finger beside a block of 15 minutes; "Resizing short blocks" › One hour
+// with a finger.
+test("A finger hits a short block beside it and drags its end", async ({ browser, browserName }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true });
+  const page = await context.newPage();
+  await openSettings(page);
+  await setTimes(page, "Mittwoch, 07:00 bis 22:00", "12:00", "12:15");
+  const short = block(page, "Mittwoch, 12:00 bis 12:15");
+  for (const dx of [-15, 15]) {
+    await block(page, "Dienstag, 07:00 bis 22:00").tap();
+    await expect(short).toHaveAttribute("aria-pressed", "false");
+    const { x, y } = await place(short);
+    await page.touchscreen.tap(x + dx, y);
+    await expect(short).toHaveAttribute("aria-pressed", "true");
+  }
+  // A tap changes nothing.
+  await expect(short).toBeVisible();
+
+  if (browserName === "chromium") {
+    // Only Chromium synthesizes touch gestures.
+    await setTimes(page, "Mittwoch, 12:00 bis 12:15", "08:00", "09:00");
+    const { x, y, hour } = await place(block(page, "Mittwoch, 08:00 bis 09:00"));
+    const cdp = await context.newCDPSession(page);
+    const at = (dx: number) => ({ touchPoints: [{ x: x + 14 + dx, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", ...at(0) });
+    for (let i = 1; i <= 6; i++)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", ...at((i / 6) * 3 * hour) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(block(page, "Mittwoch, 08:00 bis 12:00")).toBeVisible();
+  }
+  await context.close();
+});
+
+// Spec web-admin: "One block per Delete" › Delete held down.
+test("Delete held down removes one block and leaves the focus at the day", async ({ page }) => {
+  await openSettings(page);
+  await setTimes(page, "Montag, 07:00 bis 22:00", "06:00", "07:00");
+  const add = page.getByRole("button", { name: "Block am Montag hinzufügen" });
+  await add.click();
+  await add.click();
+  const monday = page.getByRole("button", { name: /^Montag, / });
+  await expect(monday).toHaveCount(3);
+  await block(page, "Montag, 06:00 bis 07:00").focus();
+  // The repeated `down` of a held key.
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Delete");
+  await page.keyboard.up("Delete");
+  await expect(add).toBeFocused();
+  await expect(monday).toHaveCount(2);
+  // Pressed again without a block in focus: nothing.
+  await page.keyboard.press("Delete");
+  await expect(monday).toHaveCount(2);
+  // The button of the panel leaves the focus there, too.
+  await block(page, "Montag, 08:00 bis 09:00").click();
+  await page.getByRole("button", { name: "Block löschen" }).click();
+  await expect(monday).toHaveCount(1);
+  await expect(add).toBeFocused();
+});
+
+// Spec web-admin: "Browser shortcuts in the week grid". Ctrl instead of Alt, which would leave the page.
+test("A shortcut of the browser does not move the block", async ({ page }) => {
+  await openSettings(page);
+  const monday = block(page, "Montag, 07:00 bis 22:00");
+  await monday.focus();
+  await page.keyboard.press("Control+ArrowRight");
+  await page.keyboard.press("Control+Delete");
+  await expect(monday).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(block(page, "Montag, 07:15 bis 22:15")).toBeFocused();
+});
+
+// Spec web-admin: "Errors of the week fields for screen readers".
+test("The time fields of overlapping blocks are marked as invalid with the day's message", async ({
+  page,
+}) => {
+  await openSettings(page);
+  await block(page, "Montag, 07:00 bis 22:00").click();
+  const [start, end] = [page.getByLabel("An um"), page.getByLabel("Aus um")];
+  await expect(start).toHaveAttribute("aria-invalid", "false");
+  await page.getByRole("button", { name: "Block am Montag hinzufügen" }).click();
+  await start.fill("21:00");
+  await end.fill("23:00");
+  for (const field of [start, end]) {
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription("Montag: Blöcke dürfen sich nicht überschneiden.");
+  }
+});

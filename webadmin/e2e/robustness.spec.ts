@@ -637,6 +637,49 @@ test.describe("uploads", () => {
     await expect(dialog.getByRole("button", { name: "Hochladen starten" })).toBeEnabled();
   });
 
+  // Spec web-admin: "Upload dialog and the browser's close" › Escape several times. The browser may close the dialog
+  // against `preventDefault()`; `close()` stands for that in the browsers that do not.
+  for (const how of ["Escape", "close"] as const)
+    test(`The upload dialog stays open while a file is sent, and Upload works afterwards (${how})`, async ({
+      page,
+    }) => {
+      // Fully sent, as far as the page knows, while the route holds the request: Cancel then waits for the answer.
+      await page.addInitScript(() => {
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function (body) {
+          send.call(this, body);
+          this.upload.dispatchEvent(new ProgressEvent("load"));
+        };
+      });
+      await pairInUi(page);
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/api/v1/photos*", async (route) => {
+        if (route.request().method() === "POST") await released;
+        await route.continue();
+      });
+      const upload = page.getByRole("button", { name: "Hochladen", exact: true });
+      const dialog = page.getByRole("dialog");
+      const close = () =>
+        how === "Escape"
+          ? page.keyboard.press("Escape")
+          : dialog.evaluate((el) => (el as HTMLDialogElement).close());
+      await upload.click();
+      await dialog.getByTestId("upload-input").setInputFiles(path.join(FIXTURES, "landscape.jpg"));
+      await dialog.getByRole("button", { name: "Hochladen starten" }).click();
+      await expect(dialog.locator(".files li")).toHaveClass(/\bsent\b/);
+      for (let i = 0; i < 3; i++) {
+        await close();
+        await expect(dialog).toBeVisible();
+      }
+      release();
+      await expect(dialog.getByRole("status")).toBeVisible();
+      await close();
+      await expect(dialog).toHaveCount(0);
+      await upload.click();
+      await expect(dialog).toBeVisible();
+    });
+
   test("Cancel during an upload: uploaded files stay, the rest offer to try again and upload once", async ({
     page,
     browserName,
@@ -755,6 +798,34 @@ test("Filter changed with a selection: three stay selected and Hide applies to a
   await expect(bar).toContainText("3 ausgewählt");
   await bar.getByRole("button", { name: "Ausblenden" }).click();
   await expect.poll(async () => (await apiAsBrowser<PhotoPage>(page, "/photos?visible=false")).total).toBe(3);
+});
+
+// Spec web-admin: "Selection during a batch action".
+test("Photo selected while others are hidden: it stays selected", async ({ page }) => {
+  for (const name of ["a", "b", "c"]) await usb("landscape.jpg", `urlaub/${name}.jpg`);
+  await pairInUi(page);
+  await openAlbum(page, "urlaub");
+  const tiles = albumTiles(page, "urlaub");
+  await page.getByRole("button", { name: "Auswählen" }).click();
+  await tiles.nth(0).click();
+  await tiles.nth(1).click();
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/photos:batch", async (route) => {
+    await released;
+    await route.continue();
+  });
+  const bar = page.getByRole("toolbar");
+  await bar.getByRole("button", { name: "Ausblenden" }).click();
+  await tiles.nth(2).click();
+  await expect(bar).toContainText("3 ausgewählt");
+  release();
+  await expect(bar).toContainText("1 ausgewählt");
+  expect((await apiAsBrowser<PhotoPage>(page, "/photos?visible=false")).total).toBe(2);
+  // Without another photo the mode ends.
+  await bar.getByRole("button", { name: "Ausblenden" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Auswählen" })).toBeVisible();
 });
 
 test("Rename the frame: the header shows the new name without reloading, also one saved elsewhere", async ({

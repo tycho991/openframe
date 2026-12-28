@@ -40,7 +40,7 @@ when it is there, also when it came while the component was not mounted. A confi
 which the source card saves when it takes the result. Only asking while the section is open, as the finding suggests, is
 not enough: the answer to a question that is under way when the user leaves would be lost, and the frame gives it once.
 
-Cancelling, removing the source and losing the pairing end the login. The address typed for a new account is kept with
+Cancelling, discarding the refused change, removing the source and losing the pairing end the login. The address typed for a new account is kept with
 the login, so the form looks the same when the user comes back.
 
 A question that fails because the frame is unreachable is asked again at the usual interval. Any other error ends the
@@ -73,7 +73,7 @@ Alternative: clear the dim time while the block is moved. Rejected: a drag acros
 The track gets the pointer events, because a press beside a block does not hit the block. A press on a block always
 belongs to that block; beside them the nearest one gets it. Two short blocks close together therefore share the space
 between them. The pointer is captured by the block, so that a double click on it does not count as one on a free spot.
-The selected block shows a grip at each end. Alternative: a list of the day's blocks to choose from. Rejected: a second
+The selected block shows a grip at each end; a press on the part outside the block counts as one on that end. Alternative: a list of the day's blocks to choose from. Rejected: a second
 display of the same thing, and the ends still could not be dragged.
 
 The touch target audit cannot see such a target in the block's box, so a test presses beside a short block instead.

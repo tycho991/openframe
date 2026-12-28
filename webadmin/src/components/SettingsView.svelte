@@ -15,7 +15,7 @@
   import PlaceAttribution from "./PlaceAttribution.svelte";
   import PlaceSearch from "./PlaceSearch.svelte";
   import WeekGrid from "./WeekGrid.svelte";
-  import { checkWeek, DAYS } from "../lib/week";
+  import { checkWeek, DAYS, dropUnfitDims } from "../lib/week";
   import { poll, Sequence } from "../lib/poll";
   import { api, refreshState, session } from "../lib/session.svelte";
   import { untrack } from "svelte";
@@ -100,11 +100,14 @@
       return;
     }
     settingBrightness = true;
+    let sent = level;
     for (let next: number | null = level; next !== null; next = pendingLevel) {
       pendingLevel = null;
+      sent = next;
       await sendBrightness(next);
     }
-    dragged = null;
+    // A drag that began meanwhile goes on with its own value (spec web-admin, "Slider drag during a request").
+    if (dragged === sent) dragged = null;
     settingBrightness = false;
   }
 
@@ -141,7 +144,7 @@
   const weekInvalid = $derived.by(() => {
     if (!form) return false;
     if (weekPending) return true;
-    const check = checkWeek(form.displaySchedule.week);
+    const check = checkWeek(form.displaySchedule.week, form.displaySchedule.dimMode === "fixed");
     return check.empty || Object.keys(check.days).length > 0;
   });
 
@@ -330,6 +333,9 @@
     status = "saving";
     errors = {};
     view.clear();
+    // The grid hides the dim times in this mode, and the frame refuses one outside the blocks (spec "Hidden dim times").
+    if (form.displaySchedule.dimMode === "sun")
+      form.displaySchedule.week = dropUnfitDims(form.displaySchedule.week);
     const sent = $state.snapshot(form) as Settings;
     try {
       const s = await api.patchSettings(patch(base, sent));
@@ -583,6 +589,7 @@
           active={form.displaySchedule.enabled}
           timeZone={session.timeZone}
           {errors}
+          dimHintId="s-dim-hint"
         />
       </div>
       <div class="field">

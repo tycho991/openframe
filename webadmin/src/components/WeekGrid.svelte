@@ -4,6 +4,7 @@
    * a day", "Checking the week while editing", "Today and the current time in the week grid"; design decision 8 of
    * `weekly-display-schedule`). It changes [week] like any other field of the settings form.
    */
+  import { tick } from "svelte";
   import { formatFrameTime } from "../lib/frameTime";
   import { i18n, t } from "../lib/i18n/i18n.svelte";
   import { LIMITS } from "../lib/limits";
@@ -20,12 +21,14 @@
     moveBlock,
     parseTime,
     parseWindow,
+    pressMode,
     removeBlock,
     resizeBlock,
     setBlockTimes,
     type Block,
     type DayKey,
     type DisplayWeek,
+    type PressMode,
   } from "../lib/week";
 
   let {
@@ -35,6 +38,7 @@
     timeZone,
     errors = {},
     pending = $bindable(false),
+    dimHintId,
   }: {
     week: DisplayWeek;
     showDim: boolean;
@@ -44,6 +48,8 @@
     errors?: Record<string, string>;
     /** Set while a typed time gives no block, so that the form does not save another one than the fields show. */
     pending?: boolean;
+    /** The element with the form's hint about dimming, which describes the dim field too. */
+    dimHintId?: string;
   } = $props();
 
   /** The day names in the interface's language, from a Monday (2026-10-19) onwards. */
@@ -63,16 +69,16 @@
   $effect(() => {
     let timer: ReturnType<typeof setTimeout>;
     // Reads only its own date: reading `now` here would make the effect depend on it and run again on each tick.
-    const tick = () => {
+    const step = () => {
       const date = new Date();
       now = date;
-      timer = setTimeout(tick, 60_000 - (date.getTime() % 60_000) + 50);
+      timer = setTimeout(step, 60_000 - (date.getTime() % 60_000) + 50);
     };
-    tick();
+    step();
     const visible = () => {
       if (document.visibilityState === "visible") {
         clearTimeout(timer);
-        tick();
+        step();
       }
     };
     document.addEventListener("visibilitychange", visible);
@@ -90,7 +96,7 @@
     }),
   );
 
-  const check = $derived(checkWeek(week));
+  const check = $derived(checkWeek(week, showDim));
 
   /** The messages of a day: the rules it breaks, then the frame's answer naming it. */
   function messages(key: DayKey): string[] {
@@ -104,6 +110,16 @@
       .filter((m): m is string => !!m);
     return [...own, ...frame];
   }
+
+  const dayErrorId = (key: DayKey) => `w-error-${key}`;
+
+  /** Whether the start and end fields of [key] show times that a message at the day is about. */
+  const windowsInvalid = (key: DayKey) =>
+    (check.days[key] ?? []).some((p) => p === "format" || p === "overlap") ||
+    !!errors[`displaySchedule.week.${key}.windows`];
+
+  const dimInvalid = (key: DayKey) =>
+    (check.days[key] ?? []).includes("dim") || !!errors[`displaySchedule.week.${key}.dim`];
 
   let selected = $state<{ day: DayKey; index: number } | null>(null);
   const selectedBlock = $derived(
@@ -164,29 +180,48 @@
     origin: Block;
     x: number;
     width: number;
-    mode: "move" | "start" | "end";
+    mode: PressMode;
   } | null = null;
-  /** Pixels at each end of a block that change its start or end instead of moving it. */
-  const EDGE = 10;
   /** Pixels to the side from which a press becomes a drag (spec web-admin, "Pressing and dragging a block"). */
   const DRAG_MIN = 4;
 
-  function pointerDown(event: PointerEvent, day: DayKey, index: number, block: Block) {
+  /**
+   * The block of [track] that a press belongs to, and what it does to it: the pressed one, or for a finger the nearest
+   * one whose touch target it hits (spec web-admin, "Touching short blocks").
+   */
+  function pressedBlock(event: PointerEvent, day: DayKey, track: HTMLElement) {
+    const row = track.getBoundingClientRect();
+    const x = event.clientX - row.left;
+    const touch = event.pointerType !== "mouse";
+    const own = (event.target as Element).closest(".block");
+    let best: { button: HTMLElement; index: number; mode: PressMode; distance: number } | null = null;
+    for (const button of track.querySelectorAll<HTMLElement>(".block")) {
+      if (own && button !== own) continue;
+      const rect = button.getBoundingClientRect();
+      const [left, right] = [rect.left - row.left, rect.right - row.left];
+      const index = Number(button.dataset.index);
+      const isSelected = selected?.day === day && selected.index === index;
+      const how = { touch, selected: isSelected };
+      // The grips of the selected block stick out of it a little; a press there is one on its end.
+      const mode =
+        pressMode(x, { left, right }, row.width, how) ??
+        (own ? pressMode(Math.min(right, Math.max(left, x)), { left, right }, row.width, how) : null);
+      const distance = Math.max(left - x, x - right, 0);
+      if (mode && (!best || distance < best.distance)) best = { button, index, mode, distance };
+    }
+    return best && { ...best, width: row.width };
+  }
+
+  function pointerDown(event: PointerEvent, day: DayKey) {
     if (event.button !== 0) return;
-    const target = event.currentTarget as HTMLElement;
-    const track = target.parentElement!;
-    const rect = target.getBoundingClientRect();
-    const offset = event.clientX - rect.left;
-    const mode =
-      rect.width > 3 * EDGE && offset < EDGE
-        ? "start"
-        : rect.width > 3 * EDGE && offset > rect.width - EDGE
-          ? "end"
-          : "move";
-    const width = track.getBoundingClientRect().width;
-    drag = { day, index, before: week[day], moved: false, origin: block, x: event.clientX, width, mode };
+    const pressed = pressedBlock(event, day, event.currentTarget as HTMLElement);
+    const origin = pressed && parseWindow(week[day].windows[pressed.index] ?? "");
+    if (!pressed || !origin) return;
+    const { index, mode, width } = pressed;
+    drag = { day, index, before: week[day], moved: false, origin, x: event.clientX, width, mode };
     select(day, index);
-    target.setPointerCapture(event.pointerId);
+    // By the block, also for a press beside it: a double click on it is none on a free spot of the row.
+    pressed.button.setPointerCapture(event.pointerId);
   }
 
   function pointerMove(event: PointerEvent) {
@@ -207,9 +242,8 @@
     );
   }
 
-  function pointerUp(event: PointerEvent) {
-    if (!drag) return;
-    (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+  /** The browser ends the pointer capture by itself. */
+  function pointerUp() {
     drag = null;
   }
 
@@ -220,10 +254,10 @@
   }
 
   function keyDown(event: KeyboardEvent, day: DayKey, index: number) {
-    const action = keyAction(event.key, event.shiftKey);
+    const action = keyAction(event);
     if (!action) return;
     event.preventDefault();
-    if (action.kind === "delete") remove(day, index);
+    if (action.kind === "delete") void remove(day, index);
     else setDay(day, applyKey(week[day], index, action));
   }
 
@@ -240,9 +274,14 @@
     add(day, ((event.clientX - rect.left) / rect.width) * DAY_MINUTES);
   }
 
-  function remove(day: DayKey, index: number) {
+  const addButtons: Partial<Record<DayKey, HTMLButtonElement>> = {};
+
+  /** The focus goes to the day's "+": it would stay on the next block, or get lost with the panel's button. */
+  async function remove(day: DayKey, index: number) {
     setDay(day, removeBlock(week[day], index));
     selected = null;
+    await tick();
+    addButtons[day]?.focus();
   }
 
   function copy() {
@@ -280,22 +319,26 @@
           <abbr title={names[key].long}>{names[key].short}</abbr>
         </span>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="track" ondblclick={(e) => addAt(e, key)}>
+        <div
+          class="track"
+          ondblclick={(e) => addAt(e, key)}
+          onpointerdown={(e) => pointerDown(e, key)}
+          onpointermove={pointerMove}
+          onpointerup={pointerUp}
+          onpointercancel={pointerCancel}
+        >
           {#each week[key].windows as window, index (index)}
             {@const block = parseWindow(window)}
             {#if block}
               <button
                 type="button"
                 class="block"
+                data-index={index}
                 class:selected={selected?.day === key && selected.index === index}
                 style:left={percent(block.start)}
                 style:width={percent(block.end - block.start)}
                 aria-label={blockLabel(key, block)}
                 aria-pressed={selected?.day === key && selected.index === index}
-                onpointerdown={(e) => pointerDown(e, key, index, block)}
-                onpointermove={pointerMove}
-                onpointerup={pointerUp}
-                onpointercancel={pointerCancel}
                 onfocus={() => select(key, index)}
                 onkeydown={(e) => keyDown(e, key, index)}
               >
@@ -315,6 +358,7 @@
         <button
           type="button"
           class="add"
+          bind:this={addButtons[key]}
           aria-label={t("week.add", { day: names[key].long })}
           onclick={() => add(key)}
         >
@@ -322,7 +366,9 @@
         </button>
       </div>
       {#if dayMessages.length > 0}
-        <p class="error day-error" role="alert">{names[key].long}: {dayMessages.join(" ")}</p>
+        <p class="error day-error" id={dayErrorId(key)} role="alert">
+          {names[key].long}: {dayMessages.join(" ")}
+        </p>
       {/if}
     {/each}
   </div>
@@ -334,6 +380,8 @@
   {#if selected && selectedBlock}
     {@const day = selected.day}
     {@const index = selected.index}
+    {@const timesInvalid = draft !== null || windowsInvalid(day)}
+    {@const timesError = draft ? "w-times-error" : timesInvalid ? dayErrorId(day) : undefined}
     <div class="selected-panel">
       <span class="panel-title">{blockLabel(day, selectedBlock)}</span>
       <div class="fields">
@@ -343,8 +391,8 @@
             id="w-start"
             type="time"
             value={draft?.start ?? fieldTime(selectedBlock.start)}
-            aria-invalid={draft !== null}
-            aria-describedby={draft ? "w-times-error" : undefined}
+            aria-invalid={timesInvalid}
+            aria-describedby={timesError}
             onchange={(e) => typeTime(day, index, selectedBlock, { start: e.currentTarget.value })}
           />
         </div>
@@ -354,8 +402,8 @@
             id="w-end"
             type="time"
             value={draft?.end ?? fieldTime(selectedBlock.end)}
-            aria-invalid={draft !== null}
-            aria-describedby={draft ? "w-times-error" : undefined}
+            aria-invalid={timesInvalid}
+            aria-describedby={timesError}
             onchange={(e) => typeTime(day, index, selectedBlock, { end: e.currentTarget.value })}
           />
         </div>
@@ -367,13 +415,16 @@
               id="w-dim"
               type="time"
               value={week[day].dim ?? ""}
+              aria-invalid={dimInvalid(day)}
+              aria-describedby={[dimInvalid(day) && dayErrorId(day), dimHintId].filter(Boolean).join(" ") ||
+                undefined}
               onchange={(e) => setDay(day, { ...week[day], dim: e.currentTarget.value || null })}
             />
           </div>
         {/if}
       </div>
       {#if draft}<p class="error" id="w-times-error" role="alert">{t("week.problem.times")}</p>{/if}
-      <button type="button" onclick={() => remove(day, index)}>{t("week.delete")}</button>
+      <button type="button" onclick={() => void remove(day, index)}>{t("week.delete")}</button>
       <fieldset class="copy">
         <legend>{t("week.copy", { day: names[day].long })}</legend>
         <div class="copy-days">
@@ -457,6 +508,8 @@
       var(--outline) 25%
     );
     min-width: 0;
+    /* As for the blocks: a finger beside a short one drags it, a vertical swipe scrolls. */
+    touch-action: pan-y;
   }
   .inactive .block {
     opacity: 0.55;
@@ -478,6 +531,23 @@
     background: var(--accent);
     outline: 2px solid var(--text);
     outline-offset: 1px;
+  }
+  /* The ends that can be dragged. */
+  .block.selected::before,
+  .block.selected::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -4px;
+    width: 6px;
+    height: 16px;
+    transform: translateY(-50%);
+    border-radius: 3px;
+    background: var(--text);
+  }
+  .block.selected::after {
+    right: -4px;
+    left: auto;
   }
   .dim {
     position: absolute;

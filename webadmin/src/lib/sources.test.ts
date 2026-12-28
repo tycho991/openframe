@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SourceErrorCode } from "./api/client";
+import { ApiError, type SourceErrorCode } from "./api/client";
 import de from "./i18n/de.json";
 import en from "./i18n/en.json";
 import { sourceErrorKeys } from "./i18n/errorCodes";
@@ -242,6 +242,15 @@ describe("Polling a login", () => {
     const result = await run([pending, { ...pending, state: "expired" }, pending, pending]);
     expect(result.outcome).toEqual({ state: "expired" });
     expect(result.asked).toBe(2);
+  });
+
+  // Spec web-admin: "Account login goes on" › Short network problem.
+  it("asks again after a question that did not reach the frame", async () => {
+    const gone = new ApiError(0, "network", "Failed to fetch");
+    const result = await run([pending, gone, gone, { ...pending, state: "done", sourceId: "s1" }]);
+    expect(result.failure).toBeNull();
+    expect(result.asked).toBe(4);
+    expect(result.outcome).toEqual({ state: "done", sourceId: "s1" });
   });
 
   it("hands over the error of a question that failed", async () => {

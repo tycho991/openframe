@@ -93,6 +93,17 @@
     else onclose();
   }
 
+  /**
+   * The dialog closed. A browser may do that by itself, after several Escapes also against `preventDefault()`: while
+   * files are sent it opens again (spec "Upload dialog and the browser's close"), otherwise the app closes it too.
+   */
+  function closed() {
+    if (running) {
+      uploads.cancel();
+      dialog.showModal();
+    } else onclose();
+  }
+
   function onDrop(event: DragEvent) {
     event.preventDefault();
     dragging = false;
@@ -106,6 +117,7 @@
     e.preventDefault();
     cancelOrClose();
   }}
+  onclose={closed}
   aria-labelledby="upload-title"
 >
   <h2 id="upload-title">{t("upload.title")}</h2>

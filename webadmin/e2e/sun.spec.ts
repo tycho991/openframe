@@ -95,3 +95,60 @@ test("The attribution is next to the frame's place", async ({ page }) => {
   );
   await expect(place(page)).toHaveAttribute("aria-describedby", /s-place-attribution/);
 });
+
+// Spec web-admin: "Place field without a choice".
+test("A typed text without a choice gives way to the place", async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole("radio", { name: "Nach der Sonne" }).check();
+  await place(page).fill("Berl");
+  await place(page).press("Tab");
+  await expect(place(page)).toHaveValue("");
+  await place(page).fill("kass");
+  await page
+    .getByRole("option", { name: /^Kassel, / })
+    .first()
+    .click();
+  await place(page).fill("Berl");
+  await place(page).press("Tab");
+  await expect(place(page)).toHaveValue(/^Kassel, /);
+  // The search for the text does not open its list any more.
+  await page.waitForTimeout(700);
+  await expect(page.locator("#s-place-list")).toBeHidden();
+});
+
+// Spec web-admin: "Hidden dim times".
+test("A hidden dim time outside the blocks does not block saving", async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole("button", { name: "Montag, 07:00 bis 22:00" }).click();
+  await page.getByLabel("Montag: dimmen ab").fill("21:00");
+  await page.getByRole("button", { name: "Dienstag, 07:00 bis 22:00" }).click();
+  await page.getByLabel("Dienstag: dimmen ab").fill("21:00");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status")).toHaveText("Gespeichert");
+
+  await page.getByRole("radio", { name: "Nach der Sonne" }).check();
+  await place(page).fill("kass");
+  await page
+    .getByRole("option", { name: /^Kassel, / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Montag, 07:00 bis 22:00" }).click();
+  await page.getByLabel("Aus um").fill("20:00");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const save = page.getByRole("button", { name: "Speichern" });
+  await expect(save).toBeEnabled();
+  // Back to a fixed time: the dim time is still there, with its message.
+  await page.getByRole("radio", { name: "Zu einer festen Uhrzeit" }).check();
+  await expect(page.getByRole("alert")).toHaveText(/^Montag: Die Dimmzeit/);
+  await expect(page.getByLabel("Montag: dimmen ab")).toHaveValue("21:00");
+  await expect(save).toBeDisabled();
+  await page.getByRole("radio", { name: "Nach der Sonne" }).check();
+  await save.click();
+  await expect(save).toBeDisabled();
+  type Days = Record<string, { windows: string[]; dim: string | null }>;
+  const week = async () =>
+    (await apiAsBrowser<{ displaySchedule: { week: Days } }>(page, "/settings")).displaySchedule.week;
+  await expect.poll(async () => (await week()).monday).toEqual({ windows: ["07:00-20:00"], dim: null });
+  expect((await week()).tuesday).toEqual({ windows: ["07:00-22:00"], dim: "21:00" });
+  await expect(page.getByRole("button", { name: "Änderungen verwerfen" })).toHaveCount(0);
+});

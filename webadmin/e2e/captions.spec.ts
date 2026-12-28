@@ -120,6 +120,32 @@ test.describe("Edit the comment", () => {
     expect((await photos(page)).items[0].comment).toBe("Omas Geburtstag");
   });
 
+  // Spec web-admin: "Comment changed elsewhere".
+  test("A comment from another device shows in the open detail, unless something is typed", async ({
+    page,
+  }) => {
+    await usb("landscape.jpg", "a.jpg");
+    await pairInUi(page);
+    const id = (await photos(page)).items[0].id;
+    const elsewhere = (comment: string) =>
+      apiAsBrowser(page, `/photos/${id}`, { method: "PATCH", body: { comment } });
+    const detail = await openPhoto(page);
+    const field = detail.getByLabel("Kommentar");
+    await expect(field).toHaveValue("");
+    await elsewhere("Sommer");
+    await expect(field).toHaveValue("Sommer", { timeout: 30_000 });
+    await expect(detail.getByRole("button", { name: "Kommentar speichern" })).toBeDisabled();
+
+    await field.fill("Winter");
+    await elsewhere("Herbst");
+    // The library's change reaches the page with its next poll and reloads the photos.
+    await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/photos", { timeout: 30_000 });
+    await page.waitForLoadState("networkidle");
+    await expect(field).toHaveValue("Winter");
+    await detail.getByRole("button", { name: "Änderungen verwerfen" }).click();
+    await expect(field).toHaveValue("Herbst");
+  });
+
   test("Text too long", async ({ page }) => {
     await usb("landscape.jpg", "a.jpg");
     await pairInUi(page);

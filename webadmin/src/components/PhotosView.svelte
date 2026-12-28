@@ -484,11 +484,17 @@
     selected.clear();
   }
 
+  /** The photos of a batch action leave the selection; others chosen meanwhile stay (spec "Selection during a batch action"). */
+  function deselect(ids: string[]) {
+    for (const id of ids) selected.delete(id);
+    if (selected.size === 0) selecting = false;
+  }
+
   async function batch(action: "hide" | "show" | "delete") {
     const ids = [...selected.keys()];
     await guard(async () => {
       const result = await api.batch(action, ids);
-      endSelection();
+      deselect(ids);
       await reloadLibrary();
       if (result.failed.length > 0) showError(t("photos.batchFailed", { count: result.failed.length }), null);
     });
@@ -505,7 +511,7 @@
         // Only a deleted open photo closes the detail; another one opened meanwhile stays.
         if (detail && ids.includes(detail.id)) detail = null;
         for (const id of ids) drafts.comments.delete(id);
-        endSelection();
+        deselect(ids);
         await reloadLibrary();
         await loadTrash();
         if (result.failed.length > 0)
