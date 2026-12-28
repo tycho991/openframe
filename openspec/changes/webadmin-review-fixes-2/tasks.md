@@ -38,5 +38,5 @@ Each test fails before its fix.
 
 ## 5. Checks
 
-- [ ] 5.1 `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e` are green, and `openspec validate
+- [x] 5.1 `npm run lint`, `npm run typecheck`, `npm test` and `npm run e2e` are green, and `openspec validate
   webadmin-review-fixes-2` ends with exit 0 and without warnings.
