@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Tests for the shape check of scripts/verify-new-checksums.py, which needs no network.
+"""Tests for the shape check and the retries of scripts/verify-new-checksums.py, without network.
 
 Run: python3 -I scripts/verify-new-checksums-test.py
 """
 
+import http.client
 import importlib.util
 import pathlib
 import sys
 import unittest
+import unittest.mock
+import urllib.error
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
@@ -104,6 +107,66 @@ class StructureTest(unittest.TestCase):
         new = document(component(f'<sha256 value="{A}"/>'))
         ET.SubElement(new, verify.NS + "configuration")
         self.assertNotEqual(self.errors(new), [])
+
+
+class Response:
+    """Stands for an open connection; reading its body gives the bytes or raises the error."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+class FetchTest(unittest.TestCase):
+    URL = "https://repo.example.com/lib-1.0.jar"
+
+    def fetch(self, *answers):
+        with (
+            unittest.mock.patch.object(verify.urllib.request, "urlopen", side_effect=answers) as urlopen,
+            unittest.mock.patch.object(verify.time, "sleep"),
+        ):
+            try:
+                return verify.fetch(self.URL)
+            finally:
+                self.requests = urlopen.call_count
+
+    def http_error(self, code):
+        error = urllib.error.HTTPError(self.URL, code, "", None, None)
+        self.addCleanup(error.close)
+        return error
+
+    def test_a_download_that_stalls_or_breaks_off_is_repeated(self):
+        for error in (
+            TimeoutError("timed out"),
+            ConnectionResetError("reset"),
+            http.client.IncompleteRead(b"half"),
+        ):
+            with self.subTest(error=error):
+                self.assertEqual(self.fetch(Response(error), Response(b"whole")), b"whole")
+                self.assertEqual(self.requests, 2)
+
+    def test_no_connection_and_a_busy_server_are_repeated(self):
+        for error in (urllib.error.URLError("no route"), self.http_error(429), self.http_error(503)):
+            with self.subTest(error=error):
+                self.assertEqual(self.fetch(error, Response(b"whole")), b"whole")
+
+    def test_a_missing_file_is_none_at_once(self):
+        self.assertIsNone(self.fetch(self.http_error(404)))
+        self.assertEqual(self.requests, 1)
+
+    def test_five_failures_end_the_check(self):
+        with self.assertRaisesRegex(RuntimeError, "no answer after 5 attempts"):
+            self.fetch(*[Response(TimeoutError())] * 5)
 
 
 if __name__ == "__main__":
