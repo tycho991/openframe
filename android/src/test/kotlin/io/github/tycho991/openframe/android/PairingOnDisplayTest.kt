@@ -165,6 +165,19 @@ class PairingOnDisplayTest {
         assertEquals(View.VISIBLE, hint(activity))
     }
 
+    /** `admin-access` › Request code on the frame: also the second time, after a tap closed the hint of the first. */
+    @Test
+    fun `A second request opens the hint that a tap closed`() {
+        val activity = display()
+        requestCode()
+        tap(activity)
+        assertEquals(View.GONE, hint(activity))
+        requestCode()
+        waitFor("hint open again") { hint(activity) == View.VISIBLE }
+        idleFor(60)
+        assertEquals("the second hint stays up as well", View.VISIBLE, hint(activity))
+    }
+
     @Test
     fun `A hint without a request still hides itself`() {
         val activity = display()
