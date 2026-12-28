@@ -163,6 +163,31 @@ test("A drag that began before the answer keeps its value", async ({ page }) => 
   await expect.poll(frameBrightness).toBe(`${shown} manual`);
 });
 
+// Spec web-admin: "Slider dragged back".
+test("A drag that ends where it began follows the frame again", async ({ page }) => {
+  await pairInUi(page);
+  await page.getByRole("link", { name: "Einstellungen" }).click();
+  const slider = page.getByRole("slider", { name: "Helligkeit jetzt" });
+  await expect(slider).toHaveValue("50");
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const middle = box.x + box.width / 2;
+  await page.mouse.move(middle, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, y, { steps: 5 });
+  expect(Number(await slider.inputValue())).toBeGreaterThan(70);
+  // The thumb follows the pointer from where it was pressed, so the way back to 50 can end a few pixels off the middle.
+  for (let dx = 8; dx >= -8 && (await slider.inputValue()) !== "50"; dx--)
+    await page.mouse.move(middle + dx, y);
+  await expect(slider).toHaveValue("50");
+  await page.mouse.up();
+  await apiAsBrowser(page, "/display", { method: "PUT", body: { brightness: 70 } });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(slider).toHaveValue("70");
+  await expect(page.getByText("70 %", { exact: true })).toBeVisible();
+});
+
 // Spec web-admin: "Errors of the week fields for screen readers".
 test("The dim field names its error and the missing permission", async ({ page }) => {
   await brightnessPermission(false);

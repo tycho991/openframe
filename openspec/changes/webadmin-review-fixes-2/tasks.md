@@ -26,6 +26,8 @@ Each test fails before its fix.
 - [x] 3.2 `PlaceSearch.svelte` returns to the choice on blur (design decision 9). Verify: e2e for "Typed and left".
 - [x] 3.3 Hidden dim times do not block saving and are dropped by it (design decision 5). Verify: `week.test.ts`, and e2e
   for both scenarios of "Hidden dim times".
+- [x] 3.4 `SettingsView.svelte` ends a drag that led back to its start (design decision 4). Verify: e2e for "Changed
+  elsewhere after a drag without a change".
 
 ## 4. Week grid
 

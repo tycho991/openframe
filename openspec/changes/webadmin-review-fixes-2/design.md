@@ -4,8 +4,8 @@
 
 - `PhotoDetail.svelte` fills the comment field in an effect that depends on the photo's ID alone.
 - `pollLogin` in `lib/sources.ts` ends at the first failed question. The flow it asks for is state of `SourcesView` or
-  `SourceCard`, and both stop it when they are unmounted. The frame gives the result of a login only once: the question
-  after it is answered with `expired`.
+  `SourceCard`, and both stop it when they are unmounted. The frame gave the result of a login only once; since
+  `core-review-fixes-2` it repeats it for a while.
 - `UploadPanel.svelte` prevents the dialog's `cancel` event. Chromium closes the dialog without a cancelable event when
   it gets close requests without a user action in between.
 - `WeekGrid.svelte` offers the ends of a block only when it is wider than 30 px. In the settings form, at most 720 px
@@ -22,7 +22,6 @@
 **Non-Goals:**
 
 - Telling the user that a comment was changed elsewhere while they type one; the draft stays as before.
-- A result of the login that got lost on its way: the frame would have to keep it.
 - A login that survives a reload of the page.
 
 ## Decisions
@@ -38,7 +37,7 @@ new one as text and base. This is how `SourceCard` treats a form without changes
 each ends, whatever section is shown. A component starts a login there, shows it while it runs, and takes its result
 when it is there, also when it came while the component was not mounted. A confirmation login keeps the refused change,
 which the source card saves when it takes the result. Only asking while the section is open, as the finding suggests, is
-not enough: the answer to a question that is under way when the user leaves would be lost, and the frame gives it once.
+not enough: the answer to a question that is under way when the user leaves would be lost, and the frame gave it once.
 
 Cancelling, discarding the refused change, removing the source and losing the pairing end the login. The address typed for a new account is kept with
 the login, so the form looks the same when the user comes back.
@@ -53,7 +52,9 @@ closing reaches the app like the button.
 
 ### 4. The slider keeps a newer value
 
-After the last request `dragged` is cleared only while it still holds the level that was sent.
+After the last request `dragged` is cleared only while it still holds the level that was sent. A slider dragged back to
+where it began sends no `change`, so `dragged` is also cleared after the pointer is released, unless a request runs. The
+`change` event comes after `pointerup`, hence in a task of its own.
 
 ### 5. Hidden dim times are dropped on saving
 

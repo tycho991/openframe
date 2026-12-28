@@ -108,6 +108,14 @@ connection. `Connection.run` therefore runs the session loop itself, with the sa
 - `SourceSettings.folder` gets `maxLength: 1024`, the patch names it in its description, and `LimitsFixtureTest` compares
   it with the frame's constant.
 
+### 13. The result of a login is kept
+
+`NextcloudConnector` keeps the last result per device, with the flow's ID, for 20 minutes on the monotonic clock. The
+server gives the app password once, so the frame cannot ask it again; without this a lost answer turned a finished login
+into an expired one. An unexpected error (500) is not kept: that flow is unknown afterwards, as before. The kept result
+renews no permission to widen a folder. Alternative: keep it until the browser confirms it. Rejected: a new request for a
+case that a time limit covers.
+
 ## Risks / Trade-offs
 
 - [A converted schedule loses a dim time that someone wanted] → it is logged and can be set again in the week plan; it

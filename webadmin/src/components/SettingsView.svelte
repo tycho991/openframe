@@ -111,6 +111,16 @@
     settingBrightness = false;
   }
 
+  /**
+   * The slider was let go. Dragged back to where it began it reports no change, so nothing would end the drag (spec
+   * web-admin, "Slider dragged back"). A change comes right after this event, therefore the wait for it.
+   */
+  function releaseSlider() {
+    setTimeout(() => {
+      if (!settingBrightness) dragged = null;
+    });
+  }
+
   async function sendBrightness(level: number) {
     await view.guard(async () => {
       try {
@@ -374,6 +384,8 @@
     return tOr(`${prefix}.${value}`, value);
   }
 </script>
+
+<svelte:window onpointerup={releaseSlider} onpointercancel={releaseSlider} />
 
 <h1>{t("nav.settings")}</h1>
 {#if view.text}<p class="error" role="alert">{view.text}</p>{/if}

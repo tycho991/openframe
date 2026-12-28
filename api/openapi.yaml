@@ -1013,7 +1013,8 @@ paths:
       summary: Ask whether the user has approved the login.
       description: >-
         Makes the frame ask the server once. Only the device that started the flow sees it; for any other device, and
-        for an unknown or old flow, it is `expired`. On `done` the account is a source: a new one, or, for a server and
+        for an unknown or old flow, it is `expired`. How a login ended is reported again to that device for 20 minutes,
+        until it starts another one. On `done` the account is a source: a new one, or, for a server and
         user that already are a source, that source with the new credentials. For a confirmation login `done` means
         that the approved account is that source's account: its new app password is revoked and the source keeps its
         credentials; any other account fails with `other_account`, its app password is revoked, and no source changes.
