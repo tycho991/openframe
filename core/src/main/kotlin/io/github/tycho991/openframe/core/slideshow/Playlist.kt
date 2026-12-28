@@ -91,6 +91,9 @@ class Playlist(
         return (before != null && before !in photos).also { if (it) advanced = true }
     }
 
+    /** Whether the photo [id] is in the order. */
+    operator fun contains(id: String): Boolean = id in photos
+
     /** Moves to the next photo and begins a new pass after the last one. */
     fun next(): PhotoEntry? {
         if (pass.isEmpty()) return null

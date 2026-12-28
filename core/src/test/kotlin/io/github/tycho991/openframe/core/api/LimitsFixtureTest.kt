@@ -86,7 +86,7 @@ class LimitsFixtureTest {
             "settings.displaySchedule.place.longitude" to range(FramePlace.LONGITUDE, property("FramePlace", "longitude")),
             "settings.brightness.level" to range(BrightnessSettings.LEVEL, property("Brightness", "level")),
             "source.name" to Limit(maxLength = StoredSource.NAME_MAX_LENGTH, contract = listOf(property("SourceSettings", "name"))),
-            "source.folder" to Limit(maxLength = StoredSource.FOLDER_MAX_LENGTH),
+            "source.folder" to Limit(maxLength = StoredSource.FOLDER_MAX_LENGTH, contract = listOf(property("SourceSettings", "folder"))),
             "source.intervalMinutes" to range(StoredSource.INTERVAL_MINUTES, property("SourceSettings", "intervalMinutes")),
             "source.originalsBudgetMb" to range(StoredSource.BUDGET_MB, property("SourceSettings", "originalsBudgetMb")),
             "sources.count" to Limit(max = StoredSource.MAX_SOURCES),
@@ -96,7 +96,8 @@ class LimitsFixtureTest {
             "device.name" to
                 Limit(
                     maxLength = DEVICE_NAME_MAX_LENGTH,
-                    contract = listOf(property("PairingRequest", "deviceName"), property("ClientUpdate", "name")),
+                    // Not in `PairingRequest`: the frame shortens a longer name.
+                    contract = listOf(property("ClientUpdate", "name")),
                 ),
             "pairing.code" to Limit(length = PairingManager.CODE_LENGTH),
             "places.query" to

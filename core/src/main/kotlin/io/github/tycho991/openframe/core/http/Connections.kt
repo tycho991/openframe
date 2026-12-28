@@ -171,6 +171,9 @@ internal class BoundedAsyncRunner(
     private val running = LinkedHashMap<NanoHTTPD.ClientHandler, Tracked?>()
     private var count = 0L
 
+    /** Set by [closeAll]: the server has stopped, and a connection its listener still hands in is closed. */
+    private var closed = false
+
     val size: Int @Synchronized get() = running.size
 
     override fun exec(handler: NanoHTTPD.ClientHandler) {
@@ -181,6 +184,7 @@ internal class BoundedAsyncRunner(
         val tracked = handler as? Tracked
         val (victim, admitted, name) =
             synchronized(this) {
+                if (closed) return@synchronized Triple(null, false, "")
                 val address = tracked?.address
                 val same = running.entries.filter { it.value?.address == address }
                 val idle = { e: Map.Entry<NanoHTTPD.ClientHandler, Tracked?> -> e.value?.input?.idle == true }
@@ -214,8 +218,13 @@ internal class BoundedAsyncRunner(
         synchronized(this) { running.remove(handler) }
     }
 
+    /** Closes every connection, also those that arrive later (design decision 1 of `core-review-fixes-2`): a server is started once. */
     override fun closeAll() {
-        val all = synchronized(this) { running.keys.toList().also { running.clear() } }
+        val all =
+            synchronized(this) {
+                closed = true
+                running.keys.toList().also { running.clear() }
+            }
         all.forEach { it.close() }
     }
 }

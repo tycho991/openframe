@@ -271,6 +271,28 @@ class JvmMediaEngineTest {
         assertNull(MediaFormats.detect(webm.copyOf(6)), "cut off before the DocType")
     }
 
+    /** Spec `photo-library`: Brands of MP4 files. */
+    @Test
+    fun `Further major brands and the compatible brands make an MP4`() {
+        fun ftyp(
+            major: String,
+            vararg compatible: String,
+            size: Int = 16 + 4 * compatible.size,
+        ) = (byteArrayOf(0, 0, 0, size.toByte()) + "ftyp$major".toByteArray(Charsets.US_ASCII) + ByteArray(4))
+            .plus(compatible.joinToString("").toByteArray(Charsets.US_ASCII))
+            .copyOf(MediaFormats.HEADER_BYTES)
+        for (brand in listOf("iso4", "iso5", "iso6", "mp71", "MSNV", "XAVC", "dash", "M4VH", "M4VP")) {
+            assertEquals(MediaFormat.MP4, MediaFormats.detect(ftyp(brand)), brand)
+        }
+        assertEquals(MediaFormat.MP4, MediaFormats.detect(ftyp("CAEP", "CAEP", "mp42")))
+        assertNull(MediaFormats.detect(ftyp("CAEP", "CAEP", "abcd")), "no known brand")
+        assertNull(MediaFormats.detect(ftyp("CAEP", "CAEP", "mp42", size = 20)), "beyond the end of the box")
+        for (brand in listOf("avif", "avis", "M4A ", "crx ")) {
+            assertNull(MediaFormats.detect(ftyp(brand, "mif1", "isom", "mp42")), "$brand is no video")
+        }
+        assertEquals(MediaFormat.HEIF, MediaFormats.detect(ftyp("heic", "mif1", "mp42")))
+    }
+
     /** Spec `photo-library`: Supported videos › Phone clip. */
     @Test
     fun `Supported videos - Phone clip`() {
