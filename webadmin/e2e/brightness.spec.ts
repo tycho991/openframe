@@ -177,7 +177,9 @@ test("A drag that ends where it began follows the frame again", async ({ page })
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.8, y, { steps: 5 });
   expect(Number(await slider.inputValue())).toBeGreaterThan(70);
-  await page.mouse.move(middle, y, { steps: 5 });
+  // The thumb follows the pointer from where it was pressed, so the way back to 50 can end a few pixels off the middle.
+  for (let dx = 8; dx >= -8 && (await slider.inputValue()) !== "50"; dx--)
+    await page.mouse.move(middle + dx, y);
   await expect(slider).toHaveValue("50");
   await page.mouse.up();
   await apiAsBrowser(page, "/display", { method: "PUT", body: { brightness: 70 } });

@@ -313,11 +313,10 @@ class SourcesApiTest {
         assertEquals("https://cloud.example.org", s.serverUrl)
         assertEquals("", s.settings.folder, "an account waits for its folder")
         assertFalse(s.status.syncing)
-        // The flow is used up.
-        assertEquals(
-            "expired",
-            ApiJson.decodeFromString(SourceLoginStateDto.serializer(), frame.get("/api/v1/sources/login/${flow.flowId}").body()).state,
-        )
+        // Asked again, the frame repeats the result; the account is a source once.
+        val again = ApiJson.decodeFromString(SourceLoginStateDto.serializer(), frame.get("/api/v1/sources/login/${flow.flowId}").body())
+        assertEquals(done, again)
+        assertEquals(listOf(done.sourceId), list().map { it.id })
     }
 
     @Test
