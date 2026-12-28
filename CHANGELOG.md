@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.22.2](https://github.com/tycho991/openframe/compare/v0.22.1...v0.22.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ci:** keep Renovate's check reports, retry broken downloads and forbid test.only ([#225](https://github.com/tycho991/openframe/issues/225)) ([e9e82f2](https://github.com/tycho991/openframe/commit/e9e82f2a2eec0011b81da9b0e61bf68f435d84a6))
+* core errors found in the review of 0.22.0 ([#227](https://github.com/tycho991/openframe/issues/227)) ([3fa6f73](https://github.com/tycho991/openframe/commit/3fa6f73cbfa67ceec42b6356d076dcaf745aa3cd))
+* keep logins, comments and input, and make short schedule blocks editable ([#224](https://github.com/tycho991/openframe/issues/224)) ([611425c](https://github.com/tycho991/openframe/commit/611425c1b9f7403a98d2a9d6a1e0b5d3f1ba74e3))
+* keep requested pairing codes up, follow Android's language and show the QR code on small screens ([#226](https://github.com/tycho991/openframe/issues/226)) ([193864c](https://github.com/tycho991/openframe/commit/193864c017c331ab47bd6f1f30d3dabbd063f0fa))
+* open the hint again for a second code request ([#229](https://github.com/tycho991/openframe/issues/229)) ([8914891](https://github.com/tycho991/openframe/commit/8914891708a8af6f40e915608c897036d047f511))
+* report the result of a login again and end a slider drag that led back ([#230](https://github.com/tycho991/openframe/issues/230)) ([e61f8ca](https://github.com/tycho991/openframe/commit/e61f8cae9e47962758a149af991d9a6f6f551d42))
+
 ## [0.22.1](https://github.com/tycho991/openframe/compare/v0.22.0...v0.22.1) (2026-12-27)
 
 
