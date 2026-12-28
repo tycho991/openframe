@@ -6,6 +6,9 @@
 # should be refreshed, not on every build; the output is committed. Running it twice on the same dumps gives
 # byte-identical files.
 #
+# Download the .txt file with its timestamp (curl -R -O or wget -N): its date in SOURCE.txt is the file's modification
+# time, which is the day of the download otherwise. The zip files carry their dates inside.
+#
 # Format (read by core/.../places/PlaceIndex.kt). Both .bin files are one gzip stream (no file name, mtime 0);
 # inside, all numbers are big-endian.
 #
@@ -118,7 +121,8 @@ def read_places(path):
 
 
 def read_regions(path):
-    """"CC.code" -> (GeoNames name, GeoNames ID) from admin1CodesASCII.txt, and the file's modification date."""
+    """"CC.code" -> (GeoNames name, GeoNames ID) from admin1CodesASCII.txt, and the file's modification date
+    (the server's only if the download kept it, see the usage above)."""
     regions = {}
     with open(path, encoding="utf-8", newline="\n") as f:
         for line in f:
