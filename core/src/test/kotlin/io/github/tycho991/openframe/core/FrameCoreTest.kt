@@ -59,6 +59,26 @@ class FrameCoreTest {
         }
     }
 
+    /** Spec `slideshow-display`: Hidden photo on screen deleted, with the library's own changes. */
+    @Test
+    fun `A photo hidden and then deleted leaves the screen while paused`() {
+        for (i in 1..4) Fixtures.copy("landscape.jpg", File(File(dir, "photos"), "p$i.jpg"))
+        TestFrame(dir).use { frame ->
+            fun shown() = (frame.core.slideshow.state.value as? SlideState.Showing)?.photo?.id
+            waitFor { shown() != null }
+            assertEquals(200, frame.send("POST", "/api/v1/slideshow", """{"action":"pause"}""").statusCode())
+            val id = shown()!!
+            assertEquals(200, frame.send("PATCH", "/api/v1/photos/$id", """{"hidden":true}""").statusCode())
+            waitFor {
+                frame.core.visiblePhotos.value
+                    .none { it.id == id }
+            }
+            assertEquals(id, shown())
+            assertEquals(204, frame.send("DELETE", "/api/v1/photos/$id").statusCode())
+            waitFor(message = "the next photo") { shown().let { it != null && it != id } }
+        }
+    }
+
     /** Spec `photo-library`: Rendered sizes follow the index › Renderings from before the update. */
     @Test
     fun `The start removes renderings of photos that are not in the index`() {

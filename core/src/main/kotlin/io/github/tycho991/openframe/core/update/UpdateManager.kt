@@ -338,7 +338,10 @@ class UpdateManager(
     private fun nextAttemptAt(): Long? {
         if (unsupported || !loaded) return null
         val s = stored
-        val last = s.lastAttemptAt ?: return clock.millis()
+        val now = clock.millis()
+        // An attempt in the future: the clock was ahead and has been set back (spec `app-update`, Checks after the clock was
+        // ahead). Less than a minute is a small correction, which must not start another check.
+        val last = s.lastAttemptAt?.takeIf { it <= now + MIN_INTERVAL_MS } ?: return now
         if (firstAtOnce || refetch) return last + MIN_INTERVAL_MS
         val retry = retryWithin?.takeIf { s.failures > 0 }?.let { maxOf(it, last + MIN_INTERVAL_MS) }
         val next = last + retryDelayMs(s.failures)

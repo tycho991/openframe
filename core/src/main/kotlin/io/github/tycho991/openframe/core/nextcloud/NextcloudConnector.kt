@@ -43,7 +43,8 @@ class NextcloudConnector(
     private class Flow(
         val id: String,
         val start: LoginStart,
-        val startedAtMs: Long,
+        /** On the monotonic clock: setting the wall clock neither ends nor prolongs a login. */
+        val startedAtMono: Long,
         /** The account source a confirmation login is for, `null` for a login that adds or renews a source. */
         val confirmSourceId: String?,
     )
@@ -82,9 +83,9 @@ class NextcloudConnector(
                 if (e.kind == SourceException.Kind.INSECURE_LOGIN) throw HttpException(502, "nextcloud_insecure_login", e.message.orEmpty())
                 throw HttpException(502, "nextcloud_unreachable", e.message.orEmpty())
             }
-        val started = Flow(randomId(), start, clock.millis(), confirmSourceId)
+        val started = Flow(randomId(), start, clock.monotonicMillis(), confirmSourceId)
         flows[clientId] = started
-        return StartedLogin(started.id, start.loginUrl, Instant.ofEpochMilli(started.startedAtMs + LOGIN_VALIDITY_MS))
+        return StartedLogin(started.id, start.loginUrl, Instant.ofEpochMilli(clock.millis() + LOGIN_VALIDITY_MS))
     }
 
     /** The server of the account source [id] for a confirmation login. */
@@ -114,13 +115,14 @@ class NextcloudConnector(
 
     /** Ends the flows that expired and those of clients that are no longer paired, so a revoked device's flow ends. */
     private fun sweep() {
-        val now = clock.millis()
-        flows.entries.removeAll { (client, flow) -> now - flow.startedAtMs >= LOGIN_VALIDITY_MS || !paired(client) }
+        val now = clock.monotonicMillis()
+        flows.entries.removeAll { (client, flow) -> now - flow.startedAtMono >= LOGIN_VALIDITY_MS || !paired(client) }
     }
 
     /**
      * Asks the server once whether the user has approved the flow [flowId] of [clientId]; a flow of another client counts
-     * as unknown (`expired`) and stays as it is. On approval the account becomes a source, or a source that is the same
+     * as unknown (`expired`) and stays as it is. A server that does not answer, answers with an error or asks to wait leaves
+     * the login pending until it expires (design decision 3 of `core-review-fixes-2`). On approval the account becomes a source, or a source that is the same
      * server and user gets the new credentials and keeps its photos and settings; either way [clientId] may widen its
      * folder for a while. A confirmation login only checks the account and revokes its new app password. An app password
      * the frame cannot use after the approval is revoked again in the background (spec "No orphaned app passwords").
@@ -138,6 +140,7 @@ class NextcloudConnector(
             try {
                 login.poll(current.start)
             } catch (e: SourceException) {
+                if (e.kind in OUTAGE) return LoginState("pending")
                 flows.remove(clientId)
                 return LoginState("failed", error = e.message, code = e.kind.code)
             }
@@ -318,5 +321,9 @@ class NextcloudConnector(
 
     companion object {
         const val LOGIN_VALIDITY_MS = 20 * 60_000L
+
+        /** Errors of a poll that pass by themselves. */
+        private val OUTAGE =
+            setOf(SourceException.Kind.UNREACHABLE, SourceException.Kind.SERVER, SourceException.Kind.THROTTLED)
     }
 }

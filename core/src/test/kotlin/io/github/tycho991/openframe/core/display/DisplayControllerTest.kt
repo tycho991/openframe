@@ -789,6 +789,25 @@ class DisplayControllerTest {
         assertEquals(listOf("off", "on", "off"), power.calls)
     }
 
+    /** Spec `display-schedule`: Manual on kept when the frame wakes › Update dialog at night. */
+    @Test
+    fun `A manual on at night survives the installation dialog`() {
+        clock.instant = Instant.parse("2026-10-21T23:30:00Z")
+        start()
+        minutes(6)
+        manual(true)
+        controller.wake()
+        controller.hold(clock.monotonic + Duration.ofMinutes(10).toMillis(), "the installation dialog")
+        minutes(2)
+        controller.release()
+        scope.runCurrent()
+        assertEquals(DisplayState(true, true, DisplayCause.MANUAL, Instant.parse("2026-10-22T22:00:00Z")), state)
+        until("2026-10-22T21:59")
+        assertTrue(power.screenOn, "still on after the minutes after waking")
+        minutes(1)
+        assertFalse(power.screenOn)
+    }
+
     /** Spec `app-update`: Display awake during the installation dialog: the hold ends by itself at its deadline. */
     @Test
     fun `A hold ends at its deadline`() {

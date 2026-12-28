@@ -38,9 +38,10 @@ data class DimPeriod(
 object DisplaySchedule {
     /**
      * Days around the moment that are looked at. Unless every day is on all day (one endless period), a week has an off
-     * moment, so no on period is longer than a week.
+     * moment, so no on period is longer than a week. The only window of a week can be left out once, in the hour the spring
+     * DST change skips ([stretches]), so on periods are at most two weeks apart.
      */
-    private const val SEARCH_DAYS = 8L
+    private const val SEARCH_DAYS = 15L
 
     fun periodAt(
         at: ZonedDateTime,
@@ -54,7 +55,7 @@ object DisplaySchedule {
             if (instant < end) return Period(true, start, end)
             previousEnd = end
         }
-        // Not reached: the search covers more than a week, and every valid week has a window.
+        // Not reached: the search covers more than two weeks, and every valid week has a window.
         return Period(false, previousEnd, null)
     }
 

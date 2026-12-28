@@ -84,6 +84,7 @@ class NanoHttpServer internal constructor(
     override fun serve(session: IHTTPSession): Response {
         val connection = current.get()
         connection?.beginRequest()
+        if (session.headers["transfer-encoding"] != null) return lengthRequired(session, connection)
         val length = session.headers["content-length"]?.toLongOrNull()
         val json = isJson(session.headers["content-type"])
         var unread: BoundedInputStream? = null
@@ -156,6 +157,27 @@ class NanoHttpServer internal constructor(
         return finish(nano, connection, close)
     }
 
+    /**
+     * 411 for a body without a length (design decision 10 of `core-review-fixes-2`). The body is read away first, so that
+     * a client that still sends does not lose the answer to a reset; the connection closes in any case.
+     */
+    private fun lengthRequired(
+        session: IHTTPSession,
+        connection: ConnectionInput?,
+    ): Response {
+        connection?.beginDrain()
+        try {
+            skipChunks(session.inputStream)
+        } catch (e: IOException) {
+            // The rest did not come in time; the answer goes out anyway.
+        }
+        val answer =
+            HttpResponse
+                .error(HttpException(411, "length_required", "A request body needs a Content-Length"))
+                .withHeaders(HttpPipeline.SECURITY_HEADERS)
+        return finish(toNano(answer, null), connection, close = true)
+    }
+
     private fun finish(
         nano: Response,
         connection: ConnectionInput?,
@@ -202,7 +224,7 @@ class NanoHttpServer internal constructor(
 
     /** A connection with its address and input, for the runner's limits; [serve] finds the input on its thread. */
     private inner class Connection(
-        socket: Socket,
+        private val socket: Socket,
         override val input: ConnectionInput,
     ) : ClientHandler(input, socket),
         BoundedAsyncRunner.Tracked {
@@ -211,9 +233,36 @@ class NanoHttpServer internal constructor(
         override fun run() {
             current.set(input)
             try {
-                super.run()
+                serveRequests()
             } finally {
                 current.remove()
+                close()
+                runner.closed(this)
+            }
+        }
+
+        /**
+         * NanoHTTPD's loop over the requests of a connection. NanoHTTPD decodes path and query while it reads the headers
+         * and lets a malformed percent sign end the connection without an answer; here it gets a 400 (design decision 11
+         * of `core-review-fixes-2`).
+         */
+        private fun serveRequests() {
+            try {
+                val output = socket.getOutputStream()
+                val session = HTTPSession(getTempFileManagerFactory().create(), input, output, socket.inetAddress)
+                while (!socket.isClosed) {
+                    try {
+                        session.execute()
+                    } catch (e: IllegalArgumentException) {
+                        output.write(malformedRequest())
+                        output.flush()
+                        return
+                    }
+                }
+            } catch (e: IOException) {
+                // The client is gone, a deadline passed or the server stopped.
+            } catch (e: Exception) {
+                log?.e(TAG, "Error on a connection", e)
             }
         }
     }
@@ -389,6 +438,32 @@ class NanoHttpServer internal constructor(
     }
 
     companion object {
+        /** A whole 400 answer, for a request that never became one of NanoHTTPD's. */
+        private fun malformedRequest(): ByteArray {
+            val answer = HttpResponse.error(HttpException.badRequest("Malformed percent sign in the address")) as HttpResponse.Json
+            val body = answer.body.toByteArray(Charsets.UTF_8)
+            val headers =
+                HttpPipeline.SECURITY_HEADERS +
+                    mapOf("Content-Type" to JSON_TYPE, "Content-Length" to body.size.toString(), "Connection" to "close")
+            val head = "HTTP/1.1 400 Bad Request\r\n" + headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" } + "\r\n"
+            return head.toByteArray(Charsets.US_ASCII) + body
+        }
+
+        /** Reads a chunked body away: until what ends its last chunk, the end of the stream or [MAX_DRAIN_BYTES]. */
+        private fun skipChunks(input: InputStream) {
+            val end = "0\r\n\r\n".toByteArray(Charsets.US_ASCII)
+            val buf = ByteArray(8192)
+            var tail = ByteArray(0)
+            var total = 0L
+            while (total < MAX_DRAIN_BYTES) {
+                val n = input.read(buf)
+                if (n < 0) return
+                total += n
+                tail = (tail + buf.copyOf(n)).let { it.copyOfRange(maxOf(0, it.size - end.size), it.size) }
+                if (tail.contentEquals(end)) return
+            }
+        }
+
         private const val TAG = "server"
         private const val REFUSAL_LOG_MS = 60_000L
 
@@ -464,6 +539,7 @@ class NanoHttpServer internal constructor(
             mapOf(
                 405 to "Method Not Allowed",
                 408 to "Request Timeout",
+                411 to "Length Required",
                 413 to "Payload Too Large",
                 421 to "Misdirected Request",
                 429 to "Too Many Requests",

@@ -249,7 +249,7 @@ class DisplayController(
 
     /**
      * Wakes the display as the power button does (design decision 8 of `app-auto-update`): on, also without device
-     * administration; a manual off ends, and in an off period it stays on for the minutes after waking.
+     * administration; a manual off ends, a manual on stays, and in an off period it stays on for the minutes after waking.
      */
     fun wake() {
         events.trySend(Event.Wake)
@@ -418,10 +418,13 @@ class DisplayController(
         }
     }
 
-    /** Woken, e.g. by the power button: a manual off ends, and in an off period the display stays on a while. */
+    /**
+     * Woken, e.g. by the power button: a manual off ends, and in an off period the display stays on a while. A manual on
+     * stays (design decision 2 of `core-review-fixes-2`).
+     */
     private fun woken() {
         log.i(TAG, "Display woken")
-        override = null
+        if (override?.on == false) override = null
         val d = decide()
         if (d.on == false && d.cause == DisplayCause.SCHEDULE) wakeUntil = clock.monotonicMillis() + wakeMillis()
     }

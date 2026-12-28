@@ -79,6 +79,6 @@ None.
 - `core/.../platform/MediaEngine.kt` (`MediaFormats`)
 - `core/.../slideshow/SlideshowController.kt`, `core/.../FrameCore.kt`
 - `core/.../update/UpdateManager.kt`
-- `api/openapi.yaml` and the web UI's generated types; README (the conversion of dim times)
+- `api/openapi.yaml`, the web UI's generated types and its text for `length_required`; README (the conversion of dim times)
 - No new setting, no change to stored data. The frame accepts and sends what it did before, except for the 411 and the
   400 above. The web UI's own handling of a failed poll is not part of this change.
