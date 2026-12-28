@@ -40,6 +40,13 @@ The brightness slider SHALL keep the value of a drag that began while an earlier
 - **WHEN** the user sets 60 %, and drags on to 80 % without letting go while the frame answers
 - **THEN** the slider stays at 80 %
 
+### Requirement: Slider dragged back
+When the brightness slider is dragged away and back to where it began before it is let go, it SHALL show the frame's brightness again from then on.
+
+#### Scenario: Changed elsewhere after a drag without a change
+- **WHEN** the user drags the slider from 50 % to 80 % and back to 50 %, lets go, and the brightness is then set to 70 % on another device
+- **THEN** the slider shows 70 %
+
 ### Requirement: Hidden dim times
 In the dim mode `sun` a dim time that the grid hides SHALL NOT block saving. Saving SHALL remove the dim times that lie in no block of their day and keep the others.
 

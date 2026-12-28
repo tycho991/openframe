@@ -34,6 +34,9 @@ by reading the code; the tests do not cover these cases.
 14. **Contract and frame disagree.** The contract says that a 500 always carries `internal_error`, forbids device names
     over 64 characters that the frame accepts and shortens, and does not mention the 1024 characters of a source
     folder.
+15. **A lost answer turns a finished login into an expired one.** The frame reports the result of a Nextcloud login once.
+    If that answer does not reach the browser, the next question is answered with `expired`, although the account was
+    added.
 
 ## What Changes
 
@@ -44,6 +47,7 @@ by reading the code; the tests do not cover these cases.
   the update, as after every update.
 - The slideshow moves on when the photo on screen is deleted, also if it was hidden.
 - Spaces at the ends of folder names inside a path are kept; those around the whole input are still removed.
+- The result of a login is reported again for 20 minutes to the device that started it.
 - A login's 20 minutes and the update checks no longer depend on a clock that is set.
 - The conversion of a stored schedule drops a dim time that would hold longer than before, with a log line, and keeps
   one at midnight as 23:59 of the day before.
@@ -64,7 +68,8 @@ None.
   "Malformed percent signs".
 - `display-schedule`: new requirements "Manual on kept when the frame wakes", "Converted dim times that would hold
   longer", "Converted dim time at midnight" and "Window skipped by the clock change".
-- `nextcloud-source`: new requirements "Login survives a short outage" and "Login time and a clock that is set".
+- `nextcloud-source`: new requirements "Login survives a short outage", "Login time and a clock that is set" and
+  "Result of a login asked for again".
 - `photo-library`: new requirement "Brands of MP4 files".
 - `slideshow-display`: new requirement "Hidden photo on screen deleted".
 - `remote-sources`: new requirement "Spaces in folder names".

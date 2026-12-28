@@ -27,6 +27,10 @@ One implementation pull request, titled `fix: …`. Each behaviour gets a test t
   `NextcloudConnectorTest` for each kind of error and for a clock set during the login.
 - [x] 3.2 `normalizeFolder` keeps spaces inside the path (design decision 6). Verify: `SourceConfigTest`.
 
+- [x] 3.3 The result of an ended login is given again (design decision 13); contract, then `npm run gen:api`. Verify:
+  `NextcloudConnectorTest` for a done and a failed login, the time limit, another device, a new login and a revoked
+  pairing.
+
 ## 4. Library, slideshow and update
 
 - [x] 4.1 More MP4 brands and the compatible brands (design decision 4). Verify: `JvmMediaEngineTest`.

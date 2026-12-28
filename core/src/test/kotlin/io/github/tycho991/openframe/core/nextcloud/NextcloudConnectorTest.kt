@@ -134,7 +134,52 @@ class NextcloudConnectorTest {
         login.pollFailure = SourceException(SourceException.Kind.PROTOCOL, "no login answer")
         assertEquals("protocol", connector.pollLogin(flow.flowId, LAPTOP).code)
         login.pollFailure = null
+        login.approved = true
+        assertEquals("protocol", connector.pollLogin(flow.flowId, LAPTOP).code, "the flow is over, its result is repeated")
+        assertEquals(emptyList<Any>(), configs.sources.value)
+    }
+
+    // --- Spec nextcloud-source: Result of a login asked for again (design decision 13 of `core-review-fixes-2`)
+
+    @Test
+    fun `A done login is reported again and adds nothing twice`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        login.approved = true
+        val done = connector.pollLogin(flow.flowId, LAPTOP)
+        assertEquals("done", done.state)
+        // The server knows the flow no longer once it has given the app password.
+        login.pollFailure = SourceException(SourceException.Kind.PROTOCOL, "unknown flow")
+        assertEquals(done, connector.pollLogin(flow.flowId, LAPTOP))
+        assertEquals("expired", connector.pollLogin(flow.flowId, PHONE).state, "only for the device that started it")
+        assertEquals(listOf(done.sourceId), configs.sources.value.map { it.id })
+        background()
+        assertEquals(0, login.revoked)
+    }
+
+    @Test
+    fun `The result of a login is kept for 20 minutes after its end`() {
+        val flow = connector.startLogin("https://cloud.example.org", LAPTOP)
+        clock.advance(Duration.ofMinutes(19))
+        login.approved = true
+        assertEquals("done", connector.pollLogin(flow.flowId, LAPTOP).state)
+        clock.advance(Duration.ofMinutes(20).minusSeconds(1))
+        assertEquals("done", connector.pollLogin(flow.flowId, LAPTOP).state)
+        clock.advance(Duration.ofSeconds(1))
         assertEquals("expired", connector.pollLogin(flow.flowId, LAPTOP).state)
+    }
+
+    @Test
+    fun `A new login and a revoked pairing drop the kept result`() {
+        val paired = HashSet(listOf(LAPTOP))
+        val guarded = NextcloudConnector(registry, clients, clock, { it in paired })
+        login.approved = true
+        val first = guarded.startLogin("https://cloud.example.org", LAPTOP)
+        assertEquals("done", guarded.pollLogin(first.flowId, LAPTOP).state)
+        val second = guarded.startLogin("https://cloud.example.org", LAPTOP)
+        assertEquals("expired", guarded.pollLogin(first.flowId, LAPTOP).state)
+        assertEquals("done", guarded.pollLogin(second.flowId, LAPTOP).state)
+        paired -= LAPTOP
+        assertEquals("expired", guarded.pollLogin(second.flowId, LAPTOP).state)
     }
 
     /** Spec `nextcloud-source`: Login time and a clock that is set. */
@@ -317,7 +362,8 @@ class NextcloudConnectorTest {
         val state = connector.pollLogin(flow.flowId, LAPTOP)
         assertEquals("failed", state.state)
         assertEquals("The server did not name the user", state.error)
-        assertEquals("expired", connector.pollLogin(flow.flowId, LAPTOP).state, "a failed flow is over")
+        login.userIdFailure = null
+        assertEquals(state, connector.pollLogin(flow.flowId, LAPTOP), "a failed flow is over, its result is repeated")
         assertEquals(emptyList<Any>(), configs.sources.value)
     }
 
