@@ -54,7 +54,8 @@ class ConfirmationLogin extends Login {
 
 /**
  * The account logins that run (spec web-admin, "Account login goes on"; design decision 2 of `webadmin-review-fixes-2`).
- * They live here and not in the sources' components, so that they go on while another section is open. The component takes the result and ends the login here.
+ * They live here and not in the sources' components, so that they go on while another section is open. The component
+ * takes the result and ends the login here.
  */
 class Logins {
   account = $state.raw<AccountLogin | null>(null);

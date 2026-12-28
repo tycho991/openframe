@@ -139,10 +139,11 @@ class NextcloudConnector(
      * Asks the server once whether the user has approved the flow [flowId] of [clientId]; a flow of another client counts
      * as unknown (`expired`) and stays as it is. A server that does not answer, answers with an error or asks to wait leaves
      * the login pending until it expires (design decision 3 of `core-review-fixes-2`). The result of a flow that ended is
-     * given again for a while, without asking the server. On approval the account becomes a source, or a source that is the same
-     * server and user gets the new credentials and keeps its photos and settings; either way [clientId] may widen its
-     * folder for a while. A confirmation login only checks the account and revokes its new app password. An app password
-     * the frame cannot use after the approval is revoked again in the background (spec "No orphaned app passwords").
+     * given again for a while, without asking the server. On approval the account becomes a source, or a source that is
+     * the same server and user gets the new credentials and keeps its photos and settings; either way [clientId] may
+     * widen its folder for a while. A confirmation login only checks the account and revokes its new app password. An app
+     * password the frame cannot use after the approval is revoked again in the background (spec "No orphaned app
+     * passwords").
      */
     @Synchronized
     fun pollLogin(
