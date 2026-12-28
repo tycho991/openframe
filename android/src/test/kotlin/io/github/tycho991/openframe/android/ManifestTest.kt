@@ -1,6 +1,7 @@
 package io.github.tycho991.openframe.android
 
 import android.content.pm.ApplicationInfo
+import io.github.tycho991.openframe.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
@@ -15,7 +17,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 /**
  * Spec `nextcloud-source`: Plain http on every Android version (design decision 13 of `nextcloud-hardening`); spec
  * `kiosk-host`: Android settings from the device menu (the `<queries>` of design decisions 1a and 2 of
- * `open-android-settings`) and HOME choice after an update (design decision 6 of `core-cleanup`).
+ * `open-android-settings`), HOME choice after an update (design decision 6 of `core-cleanup`) and App data stays on the
+ * device (design decision 8 of `android-review-fixes-2`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -140,5 +143,30 @@ class ManifestTest {
     fun `The installed app has the flag that Android 9 and later read`() {
         val flags = RuntimeEnvironment.getApplication().applicationInfo.flags
         assertTrue(flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC != 0)
+    }
+
+    /** Spec `kiosk-host` › App data stays on the device. */
+    @Test
+    fun `All app data is excluded from backups and transfers`() {
+        val application = parsedManifest().getElementsByTagName("application").item(0) as org.w3c.dom.Element
+        assertEquals("false", application.getAttributeNS(android, "allowBackup"))
+        assertEquals("@xml/data_extraction_rules", application.getAttributeNS(android, "dataExtractionRules"))
+        val excluded = mutableMapOf<String, MutableSet<Pair<String, String>>>()
+        val rules = RuntimeEnvironment.getApplication().resources.getXml(R.xml.data_extraction_rules)
+        var section = ""
+        while (rules.next() != XmlPullParser.END_DOCUMENT) {
+            if (rules.eventType != XmlPullParser.START_TAG) continue
+            when (rules.name) {
+                "data-extraction-rules" -> Unit
+                "exclude" -> excluded.getValue(section) += rules.getAttributeValue(null, "domain") to rules.getAttributeValue(null, "path")
+                else -> section = rules.name.also { excluded[it] = mutableSetOf() }
+            }
+        }
+        // Every domain of Android's documentation of the format, the device-protected storage included.
+        val everything =
+            listOf("root", "file", "database", "sharedpref", "external")
+                .flatMap { if (it == "external") listOf(it) else listOf(it, "device_$it") }
+                .mapTo(mutableSetOf()) { it to "." }
+        assertEquals(mapOf("cloud-backup" to everything, "device-transfer" to everything), excluded.toMap())
     }
 }
