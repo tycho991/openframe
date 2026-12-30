@@ -50,6 +50,18 @@
     onpick({ ...place });
   }
 
+  /**
+   * Left without a choice: the field shows the form's place again (spec "Place field without a choice"). When only the
+   * window loses the focus, the input stays the active element and keeps the text.
+   */
+  function blur(e: FocusEvent) {
+    open = false;
+    if (e.currentTarget === document.activeElement) return;
+    search.cancel();
+    found = { kind: "idle" };
+    text = value ? placeLabel(value) : "";
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (places.length === 0) return;
@@ -82,7 +94,7 @@
     bind:value={text}
     oninput={() => search.input(text)}
     onkeydown={keydown}
-    onblur={() => (open = false)}
+    onblur={blur}
   />
   <ul id={listId} role="listbox" hidden={!open || places.length === 0}>
     {#each places as place, i (i)}

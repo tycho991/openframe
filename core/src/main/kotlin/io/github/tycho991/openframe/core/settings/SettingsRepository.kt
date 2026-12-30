@@ -49,7 +49,10 @@ class SettingsRepository(
 
     fun load() {
         val stored = store.load() ?: StoredSettings()
-        val result = SettingsPatch.apply(defaults, stored.values)
+        // Not written back here: the file changes with the next change of the settings (design decision 6 of
+        // `weekly-display-schedule`).
+        val values = ScheduleConversion.convertStored(stored.values) { log.w(TAG, "Display schedule converted to the week: $it") }
+        val result = SettingsPatch.apply(defaults, values)
         if (result.errors.isNotEmpty()) {
             log.w(TAG, "Stored settings partially invalid, default applies for: ${result.errors.keys.joinToString()}")
         }

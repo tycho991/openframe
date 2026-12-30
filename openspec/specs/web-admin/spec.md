@@ -1018,3 +1018,221 @@ The detail view SHALL play a video with its own rotation turned, with the same p
 #### Scenario: Open a turned clip
 - **WHEN** the user opens a video with the rotation 90 in the detail view
 - **THEN** the video plays turned clockwise as the frame shows it, and play, pause and sound can be used with upright controls
+
+### Requirement: Skipped files with the same path
+The list of skipped files SHALL show every skipped file, also when two sources skipped a file with the same relative path. Such a list SHALL NOT break the photo view.
+
+#### Scenario: Same path in two sources
+- **WHEN** two sources each skipped a file with the same relative path
+- **THEN** the list of skipped files shows both entries and the photo view keeps working
+
+### Requirement: Stale unauthorized answer
+A 401 answer SHALL end the pairing in the interface only if the token the request was sent with is still the stored token. A 401 for a token that has been replaced since SHALL leave the stored token and the session as they are.
+
+#### Scenario: Slow request after pairing again through a link
+- **WHEN** a request sent with an old token answers 401 after the browser was paired again through a pairing link
+- **THEN** the new token stays stored and the interface stays paired
+
+### Requirement: Restart notice with a slow frame
+While the safe mode banner says that the frame restarts, the interface SHALL ask the frame again only when no earlier ask is still running, so that an answer slower than the restart poll is applied.
+
+#### Scenario: State answers after three seconds
+- **WHEN** the frame restarted in normal mode and each `/state` answer takes three seconds
+- **THEN** the banner disappears once an answer reports normal mode
+
+### Requirement: Comment error stays with its photo
+An error from saving a comment SHALL be shown only while the photo it was saved for is open. The draft of that photo SHALL stay.
+
+#### Scenario: Save fails after opening another photo
+- **WHEN** the user saves a comment, opens another photo, and the save then fails
+- **THEN** the other photo shows no error, and the draft of the first photo is kept
+
+### Requirement: Paired-as notice after the pairing is lost
+When the pairing ends in the interface, the notice under which name the device was paired SHALL go with it.
+
+#### Scenario: Paired again with a code
+- **WHEN** the device was paired through a link, the pairing was lost, and the user pairs again with a code
+- **THEN** no notice names the earlier device
+
+### Requirement: Focus on the display controls
+The display switch and the brightness slider SHALL keep the keyboard focus while their request runs. They SHALL be marked as busy instead of disabled; a click on the switch SHALL do nothing meanwhile, and the latest change of the slider SHALL be sent after the running request.
+
+#### Scenario: Switch the display with the keyboard
+- **WHEN** the user switches the display with the keyboard
+- **THEN** the focus stays on the switch during and after the request
+
+#### Scenario: Slider moved during a request
+- **WHEN** the user changes the brightness again while the previous change is being sent
+- **THEN** the focus stays on the slider and the frame ends at the latest level
+
+### Requirement: New share stays visible
+After a share was added, an answer of a sources poll that started before the add SHALL NOT replace the list.
+
+#### Scenario: Poll running while a share is added
+- **WHEN** a sources poll is running while the user adds a share, and the poll answers after the add without it
+- **THEN** the new source stays in the list
+
+### Requirement: Oversized video refused before the upload
+The upload SHALL refuse a video file over the frame's video size limit in the list of files, with the text for a video that is too large, before any of it is sent, and SHALL NOT offer to try it again.
+
+#### Scenario: Video over the limit
+- **WHEN** the user adds a video file larger than 1 GiB to the upload
+- **THEN** the list marks it as too large at once, and the upload sends nothing for it
+
+### Requirement: Input during a save
+Input typed into the settings form or a source's settings while a save runs SHALL stay in the form as a draft, and Save SHALL be offered for it. Fields the user did not change meanwhile SHALL show the frame's answer. The same SHALL hold for a source's settings that are saved after the confirmation login.
+
+#### Scenario: Settings typed during a slow save
+- **WHEN** the user saves a changed interval and types a new name for the frame before the answer arrives
+- **THEN** the name field keeps the typed name, the interval is saved, and Save is offered
+
+#### Scenario: Source changed during the confirmation login
+- **WHEN** a wider folder waits for the confirmation login and the user changes the source's name in the form before the login succeeds
+- **THEN** the frame stores the folder, the form keeps the typed name, and Save is offered
+
+### Requirement: Dim time of a day without blocks
+Deleting the last block of a day SHALL also remove the day's dim time.
+
+#### Scenario: Day switched off
+- **WHEN** Sunday holds one block and the dim time 21:00 and the user deletes the block
+- **THEN** no message appears at Sunday, and saving stores Sunday without windows and without a dim time
+
+### Requirement: Pressing and dragging a block
+Pressing a block SHALL select it without changing its times. The times SHALL change only once the pointer has moved at least 4 pixels to the side. A drag that ends where it began or that the browser cancels SHALL leave the block as it was.
+
+#### Scenario: Press with a slight movement
+- **WHEN** the user presses the block Monday 06:40–08:00, the pointer moves by one pixel and is released
+- **THEN** the block is selected and still lies at 06:40–08:00
+
+### Requirement: Scrolling over the week grid
+A vertical swipe that starts on a block SHALL scroll the page and SHALL NOT change the block.
+
+#### Scenario: Swipe over the blocks on a phone
+- **WHEN** the user swipes up on a phone with the finger on Wednesday's block
+- **THEN** the page scrolls, and Wednesday's block keeps its times
+
+### Requirement: Typed times that give no block
+A typed start or end that does not give a valid block SHALL stay in its field with a message saying that the end must be after the start, and saving SHALL be blocked until both fields give a block. Selecting another block or discarding the changes SHALL drop the typed text.
+
+#### Scenario: Start typed first
+- **WHEN** a block lies at 08:00–09:00 and the user types 16:00 as its start and then 22:30 as its end
+- **THEN** after the start the message shows and saving is blocked, and after the end the block lies at 16:00–22:30 without a message
+
+#### Scenario: Left invalid
+- **WHEN** the user types 16:00 as the start of the block 08:00–09:00 and discards the changes
+- **THEN** the fields show 08:00 and 09:00 without a message
+
+### Requirement: Comment changed elsewhere
+While the comment field of an open detail view holds no unsaved input, it SHALL show a comment changed on another device as soon as the interface has it. Unsaved input SHALL stay.
+
+#### Scenario: Comment from another phone
+- **WHEN** a photo's detail view is open without typed input and another device saves the comment "Summer"
+- **THEN** the field shows "Summer" without reopening the detail
+
+#### Scenario: Comment from another phone while typing
+- **WHEN** the user has typed a comment without saving and another device saves the comment "Summer"
+- **THEN** the field keeps the typed text
+
+### Requirement: Account login goes on
+A login that waits for the user's approval SHALL go on while another section is shown and after a request that did not reach the frame, until it is approved, fails, expires or is cancelled. This SHALL hold for a new account and for the confirmation of a wider folder. When the user comes back, the section SHALL show the login as waiting or its result.
+
+#### Scenario: Other section during the login
+- **WHEN** the user starts a login for an account, opens the photos, approves the login and returns to the sources
+- **THEN** the account is among the sources
+
+#### Scenario: Other section during the confirmation
+- **WHEN** a wider folder waits for its confirmation, and the user opens the photos, approves the login and returns to the sources
+- **THEN** the frame stores the wider folder
+
+#### Scenario: Short network problem
+- **WHEN** the frame is unreachable for a few seconds while a login waits, and the user approves it afterwards
+- **THEN** the login ends successfully, without an error in between
+
+### Requirement: Upload dialog and the browser's close
+While files are sent, the upload dialog SHALL stay open also when the browser closes it by itself, and SHALL treat this like Cancel. When it closes at any other time, "Upload" SHALL open it again.
+
+#### Scenario: Escape several times
+- **WHEN** the user presses Escape three times while a photo is being sent
+- **THEN** the dialog is either open with the outcome of each file, or closed, and "Upload" opens it again
+
+### Requirement: Slider drag during a request
+The brightness slider SHALL keep the value of a drag that began while an earlier change was being sent, also when that request ends.
+
+#### Scenario: Next drag before the answer
+- **WHEN** the user sets 60 %, and drags on to 80 % without letting go while the frame answers
+- **THEN** the slider stays at 80 %
+
+### Requirement: Slider dragged back
+When the brightness slider is dragged away and back to where it began before it is let go, it SHALL show the frame's brightness again from then on.
+
+#### Scenario: Changed elsewhere after a drag without a change
+- **WHEN** the user drags the slider from 50 % to 80 % and back to 50 %, lets go, and the brightness is then set to 70 % on another device
+- **THEN** the slider shows 70 %
+
+### Requirement: Hidden dim times
+In the dim mode `sun` a dim time that the grid hides SHALL NOT block saving. Saving SHALL remove the dim times that lie in no block of their day and keep the others.
+
+#### Scenario: Block shortened past a hidden dim time
+- **WHEN** Monday has the dim time 21:00, the dim mode is "By the sun", and the user shortens Monday's block to end at 20:00 and saves
+- **THEN** no message appears, and the frame stores the block and no dim time for Monday
+
+#### Scenario: Back to a fixed time before saving
+- **WHEN** the user does the same and chooses "At a fixed time" before saving
+- **THEN** Monday is marked with the message about the dim time and its field is shown
+
+### Requirement: Resizing short blocks
+Every block SHALL be resizable by dragging its ends, down to 15 minutes, with the mouse and, once the block is selected, with a finger. The selected block SHALL show where its ends can be dragged.
+
+#### Scenario: One hour with the mouse
+- **WHEN** a new block lies at 08:00–09:00 and the user drags its right end one hour to the right
+- **THEN** the block lies at 08:00–10:00
+
+#### Scenario: One hour with a finger
+- **WHEN** the selected block 08:00–09:00 is shown 360 px wide and the user drags from just right of it by three hours to the right
+- **THEN** the block starts at 08:00 and ends at 12:00
+
+### Requirement: Touching short blocks
+A block narrower than 44 px SHALL take a touch in an area of 44 × 44 px around it that lies within its day. A touch on a block SHALL belong to that block; between two blocks the nearer one SHALL take it.
+
+#### Scenario: Finger beside a block of 15 minutes
+- **WHEN** the grid is 360 px wide and the user taps 15 px beside the middle of the block 12:00–12:15
+- **THEN** the block is selected
+
+### Requirement: One block per Delete
+One press of the Delete key SHALL remove one block, also while the key is held. Afterwards the focus SHALL be on the "+" of the same day.
+
+#### Scenario: Delete held down
+- **WHEN** Monday has three blocks and the user holds Delete on the first one
+- **THEN** two blocks remain and the focus is on Monday's "+"
+
+### Requirement: Browser shortcuts in the week grid
+A key pressed together with Alt, Ctrl or Meta SHALL NOT change the schedule and SHALL keep its meaning in the browser.
+
+#### Scenario: Back in the history
+- **WHEN** a block has the focus and the user presses Alt and the left arrow
+- **THEN** the block keeps its times
+
+### Requirement: Errors of the week fields for screen readers
+The start, end and dim fields of the week grid SHALL be marked as invalid while the day breaks a rule about them or the frame refused them, and SHALL refer to that message. The dim field SHALL also refer to the hint about dimming.
+
+#### Scenario: Dim time outside the block
+- **WHEN** the user sets Wednesday's dim time to 23:00 with a block until 22:00
+- **THEN** the dim field is marked as invalid, and its description contains the message at Wednesday
+
+#### Scenario: Brightness not allowed
+- **WHEN** the frame may not change its brightness
+- **THEN** the description of the dim field says so
+
+### Requirement: Place field without a choice
+When the place field loses the focus without a choice from the list, it SHALL show the place of the form again, or nothing if there is none.
+
+#### Scenario: Typed and left
+- **WHEN** the frame's place is Kassel and the user types "Berl" and goes to the next field
+- **THEN** the field shows Kassel again
+
+### Requirement: Selection during a batch action
+A batch action SHALL remove only its own photos from the selection. The selection mode SHALL end only if nothing else is selected.
+
+#### Scenario: Photo selected while others are hidden
+- **WHEN** the user hides two selected photos and selects a third before the frame has answered
+- **THEN** the third stays selected and the selection bar says one photo is selected

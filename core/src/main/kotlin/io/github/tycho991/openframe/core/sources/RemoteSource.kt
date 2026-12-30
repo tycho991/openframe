@@ -46,13 +46,29 @@ class RemoteSource(
     /** How long one sync may take, listing and downloads together; see [SourceLimits.SYNC_MS]. */
     private val syncLimitMs: Long = SourceLimits.SYNC_MS,
 ) : PhotoSource {
+    /** A lock of one photo ID and the number of threads that hold or wait for it. */
+    private class IdLock {
+        var users = 0
+    }
+
     /**
      * One download per photo at a time: the sync and a rendering that need the same original must not share a `.part`
-     * file. Striped by the photo ID, so that the number of locks stays fixed.
+     * file. One lock per photo ID, held only while it is used, so a long download holds up no other photo (design
+     * decision 3 of `core-storage-fixes`).
      */
-    private val locks = Array(LOCKS) { Any() }
+    private val locks = HashMap<String, IdLock>()
 
-    private fun lockOf(entryId: String) = locks[(entryId.hashCode() and Int.MAX_VALUE) % LOCKS]
+    private inline fun <T> withLockOf(
+        entryId: String,
+        block: () -> T,
+    ): T {
+        val lock = synchronized(locks) { locks.getOrPut(entryId) { IdLock() }.also { it.users++ } }
+        try {
+            return synchronized(lock) { block() }
+        } finally {
+            synchronized(locks) { if (--lock.users == 0) locks.remove(entryId) }
+        }
+    }
 
     /** The source was removed: its listings and downloads end at their next read. */
     private val cancelled: () -> Boolean = { config() == null }
@@ -97,13 +113,13 @@ class RemoteSource(
         val file = originals.fileOf(entry)
         if (pin) originals.pin(entry)
         try {
-            if (file.isFile) {
+            if (originals.has(entry)) {
                 originals.touch(entry)
                 return file
             }
             val config = config() ?: throw SourceException(SourceException.Kind.NOT_FOUND, "The source $id was removed")
-            synchronized(lockOf(entry.id)) {
-                if (!file.isFile) fetchForRendering(entry, config, onDemand, ended)
+            withLockOf(entry.id) {
+                if (!originals.has(entry)) fetchForRendering(entry, config, onDemand, ended)
             }
             return file
         } catch (e: Throwable) {
@@ -264,7 +280,18 @@ class RemoteSource(
                         // A new version gets its number from the entry in the edit (design decision 5 of
                         // `library-performance`); an unchanged photo keeps its own.
                         val numbered = if (fetched.version == UNNUMBERED) fetched.copy(version = edit.versionFor(current)) else fetched
-                        val entry = numbered.withStateOf(current)
+                        // An unchanged photo keeps its quarantine as it is now: the decoder may have crashed on it, or the
+                        // user retried it, while the sync ran (design decision 2 of `core-storage-fixes`).
+                        val entry =
+                            numbered.withStateOf(current).let {
+                                if (current != null &&
+                                    it.version == current.version
+                                ) {
+                                    it.copy(quarantinedVersion = current.quarantinedVersion)
+                                } else {
+                                    it
+                                }
+                            }
                         // An original that came back for an unchanged photo: the entry is the same, nothing to apply or count.
                         if (entry == current) return@onSuccess
                         // The same photo with only its position taken over from the download: applied, but not an update.
@@ -361,7 +388,7 @@ class RemoteSource(
             )
         // The same ETag as before: only the original is gone from the cache, the photo is the one in the index.
         val unchanged = previous != null && previous.etag == file.etag
-        synchronized(lockOf(draft.id)) {
+        withLockOf(draft.id) {
             val part = originals.partOf(draft)
             try {
                 remote.download(file, part, limits(ended))
@@ -459,8 +486,6 @@ class RemoteSource(
                 "$minutes minute${if (minutes == 1L) "" else "s"}"
             }
         }
-
-        private const val LOCKS = 16
 
         /** An entity tag as it is compared: without `W/`, quotes and the suffix a compressing proxy adds. */
         fun normalizedEtag(raw: String?): String? =

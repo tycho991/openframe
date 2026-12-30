@@ -1,4 +1,10 @@
-import type { SourceErrorCode, SourceLoginState, SourceSettings, SourceStatus } from "./api/client";
+import {
+  isUnreachable,
+  type SourceErrorCode,
+  type SourceLoginState,
+  type SourceSettings,
+  type SourceStatus,
+} from "./api/client";
 import { LIMITS } from "./limits";
 import type de from "./i18n/de.json";
 import { sourceErrorKeys } from "./i18n/errorCodes";
@@ -130,8 +136,9 @@ export type LoginOutcome =
 
 /**
  * Asks the frame every [intervalMs] whether the user approved the login [flowId], one question at a time, until the
- * flow ends; then [onEnd] gets the outcome, or [onError] the error of a question that failed. Returns a function that
- * stops it: an answer that comes after that is dropped. For a new login and a confirmation login alike.
+ * flow ends; then [onEnd] gets the outcome, or [onError] the error of a question the frame refused. A question that did
+ * not reach the frame is asked again (spec web-admin, "Account login goes on"). Returns a function that stops it: an
+ * answer that comes after that is dropped. For a new login and a confirmation login alike.
  */
 export function pollLogin(
   poll: (flowId: string) => Promise<SourceLoginState>,
@@ -142,12 +149,13 @@ export function pollLogin(
 ): () => void {
   let over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const again = () => (timer = setTimeout(() => void ask(), intervalMs));
   const ask = async () => {
     try {
       const polled = await poll(flowId);
       if (over) return;
       if (polled.state === "pending") {
-        timer = setTimeout(() => void ask(), intervalMs);
+        again();
         return;
       }
       over = true;
@@ -157,11 +165,15 @@ export function pollLogin(
       else onEnd({ state: "expired" });
     } catch (e) {
       if (over) return;
+      if (isUnreachable(e)) {
+        again();
+        return;
+      }
       over = true;
       onError(e);
     }
   };
-  timer = setTimeout(() => void ask(), intervalMs);
+  again();
   return () => {
     over = true;
     clearTimeout(timer);

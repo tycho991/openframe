@@ -1,5 +1,6 @@
 package io.github.tycho991.openframe.core.http
 
+import fi.iki.elonen.NanoHTTPD
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.log.LogLevel
 import io.github.tycho991.openframe.core.testing.Contract
@@ -231,6 +232,45 @@ class ServerLimitsTest {
         }
     }
 
+    /** Spec `admin-access`: Body deadline after waiting for the frame › Large body while the frame is busy. */
+    @Test
+    fun `A large JSON body waiting for a handler slot does not time out`() {
+        val busy =
+            Router().apply {
+                post("/api/v1/busy", Access.PUBLIC) {
+                    Thread.sleep(2_000)
+                    HttpResponse.noContent()
+                }
+                post("/api/v1/echo", Access.PUBLIC) { req ->
+                    req.bodyObject(maxBytes = 1024 * 1024)
+                    HttpResponse.noContent()
+                }
+            }
+        // One handler slot, and a body deadline shorter than the time the slot is taken.
+        val server =
+            NanoHttpServer(
+                "127.0.0.1",
+                0,
+                Dispatchers.IO.limitedParallelism(1),
+                HttpPipeline(busy, NO_AUTH, log)::handle,
+                limits,
+                log,
+            ).also { it.startServer() }
+        closeables += AutoCloseable { server.stop() }
+        val holder = connect(server.port, "127.0.0.1")
+        holder.getOutputStream().write("POST /api/v1/busy HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n".toByteArray())
+        Thread.sleep(200)
+        val json = """{"text":"${"x".repeat(100 * 1024)}"}"""
+        val socket = connect(server.port, "127.0.0.1")
+        socket.getOutputStream().write(
+            ("POST /api/v1/echo HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n" + json)
+                .toByteArray(),
+        )
+        val res = readResponse(socket.getInputStream())
+        assertEquals(204, res.status, res.body)
+        assertEquals(204, readResponse(holder.getInputStream()).status)
+    }
+
     @Test
     fun `Oversized pairing body`() {
         PairingHarness(dir).use { h ->
@@ -265,6 +305,100 @@ class ServerLimitsTest {
                 assertTrue(web < 1.0, "answer after $web s")
             }
             slow.forEach { it.close() }
+        }
+    }
+
+    /** Spec `admin-access`: Late connections of a stopped server. */
+    @Test
+    fun `A connection accepted while the server stops is closed`() {
+        val nano = LateConnections()
+        val threads = AtomicInteger()
+        val runner = BoundedAsyncRunner(limits, { "late" }, { _, _ -> threads.incrementAndGet() })
+        val early = nano.Late(Socket())
+        runner.exec(early)
+        assertEquals(1, runner.size)
+        runner.closeAll()
+        assertTrue(early.closed)
+        val late = nano.Late(Socket())
+        runner.exec(late)
+        assertTrue(late.closed, "the late connection is closed")
+        assertEquals(0, runner.size)
+        assertEquals(1, threads.get(), "the late connection gets no thread")
+    }
+
+    private class LateConnections : NanoHTTPD(0) {
+        inner class Late(
+            socket: Socket,
+        ) : ClientHandler("".byteInputStream(), socket) {
+            var closed = false
+
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+    }
+
+    /** Spec `admin-access`: Request bodies without a length › Chunked JSON. */
+    @Test
+    fun `A chunked JSON body gets 411 and the connection closes`() {
+        PairingHarness(dir, limits = limits).use { h ->
+            val socket = connect(h.http.port(), "127.0.0.1")
+            val json = """{"code":"123456"}"""
+            socket.getOutputStream().write(
+                (
+                    "POST /api/v1/pairing HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n" +
+                        "${json.length.toString(16)}\r\n$json\r\n0\r\n\r\n"
+                ).toByteArray(),
+            )
+            var answer: RawRes? = null
+            val elapsed = seconds { answer = readResponse(socket.getInputStream()) }
+            val res = answer!!
+            Contract.check("POST", "/api/v1/pairing", res.status, res.headers["content-type"], res.body)
+            assertEquals(411, res.status, res.body)
+            assertTrue("\"length_required\"" in res.body, res.body)
+            assertEquals("DENY", res.headers["x-frame-options"])
+            assertTrue(elapsed < 0.8, "the answer does not wait for the drain deadline: $elapsed s")
+            assertEquals(-1, socket.getInputStream().read(), "the connection is closed")
+        }
+    }
+
+    /** Spec `admin-access`: Request bodies without a length › Chunked upload: larger than one read, and one that never ends. */
+    @Test
+    fun `A chunked upload gets 411 also when it does not end`() {
+        val http = server()
+        for (last in listOf("0\r\n\r\n", "")) {
+            val socket = connect(http.port(), "127.0.0.1")
+            val out = socket.getOutputStream()
+            out.write(
+                "POST /api/v1/ignore HTTP/1.1\r\nHost: x\r\nContent-Type: image/jpeg\r\nTransfer-Encoding: chunked\r\n\r\n".toByteArray(),
+            )
+            repeat(20) {
+                out.write("8000\r\n".toByteArray())
+                out.write(ByteArray(0x8000) { 1 })
+                out.write("\r\n".toByteArray())
+            }
+            out.write(last.toByteArray())
+            val elapsed = seconds { assertEquals(411, readResponse(socket.getInputStream()).status) }
+            assertTrue(elapsed < limits.drainTimeoutMs / 1000.0 + 1.5, "answer after $elapsed s")
+        }
+    }
+
+    /** Spec `admin-access`: Malformed percent signs. */
+    @Test
+    fun `A malformed percent sign in path or query gets 400`() {
+        PairingHarness(dir, limits = limits).use { h ->
+            for (target in listOf("/api/v1/info?x=%zz", "/api/v1/info?x=1&y=%", "/api/v1/%zz")) {
+                val socket = connect(h.http.port(), "127.0.0.1")
+                socket.getOutputStream().write("GET $target HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray())
+                val res = readResponse(socket.getInputStream())
+                assertEquals(400, res.status, target)
+                assertTrue("\"bad_request\"" in res.body, res.body)
+                assertEquals("application/json; charset=utf-8", res.headers["content-type"])
+                assertEquals("DENY", res.headers["x-frame-options"])
+                assertEquals(-1, socket.getInputStream().read(), "the connection is closed")
+            }
+            assertFalse(h.log.recent(100).any { it.level == LogLevel.ERROR }, "${h.log.recent(100)}")
         }
     }
 

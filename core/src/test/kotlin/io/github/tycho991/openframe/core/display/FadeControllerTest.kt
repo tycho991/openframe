@@ -6,13 +6,14 @@ import io.github.tycho991.openframe.core.settings.BrightnessMode
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DimMode
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
-import io.github.tycho991.openframe.core.settings.DisplayWindow
 import io.github.tycho991.openframe.core.settings.FramePlace
 import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.FakeDisplayPower
 import io.github.tycho991.openframe.core.testing.FakeScreenBrightness
 import io.github.tycho991.openframe.core.testing.TestClock
+import io.github.tycho991.openframe.core.testing.Window
+import io.github.tycho991.openframe.core.testing.withWindows
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+private val DIMMED = Window("07:00", "22:00", "20:30")
+
 /**
  * Design decisions 4 to 6 of `sun-dimming`: the controller writes each step of a fade, pauses on a change on the
  * device, and keeps the day brightness across restarts. The frame stands at 51° N 10° E in Europe/Berlin; on
@@ -51,12 +54,10 @@ class FadeControllerTest {
     private val sun =
         DisplayScheduleSettings(
             enabled = true,
-            weekdays = DisplayWindow("07:00", "22:00", "20:30"),
-            weekend = DisplayWindow("07:00", "22:00", "20:30"),
             dimLevel = 20,
             dimMode = DimMode.SUN,
             place = place,
-        )
+        ).withWindows(weekdays = DIMMED, weekend = DIMMED)
     private val settings =
         MutableStateFlow(Settings(name = "Frame", displaySchedule = sun, brightness = BrightnessSettings(BrightnessMode.MANUAL, 80)))
     private val log = AppLog(clock)
@@ -254,7 +255,11 @@ class FadeControllerTest {
     fun `Mode sun chosen at night`() {
         change {
             it.copy(
-                displaySchedule = it.displaySchedule.copy(dimMode = DimMode.FIXED, weekdays = DisplayWindow("07:00", "22:00")),
+                displaySchedule =
+                    it.displaySchedule
+                        .copy(
+                            dimMode = DimMode.FIXED,
+                        ).withWindows(weekdays = Window("07:00", "22:00"), weekend = DIMMED),
             )
         }
         start()
@@ -267,7 +272,7 @@ class FadeControllerTest {
 
     @Test
     fun `Back to fixed at night`() {
-        change { it.copy(displaySchedule = it.displaySchedule.copy(weekdays = DisplayWindow("07:00", "22:00"))) }
+        change { it.copy(displaySchedule = it.displaySchedule.withWindows(weekdays = Window("07:00", "22:00"), weekend = DIMMED)) }
         start()
         until("2026-12-21T18:00")
         assertEquals(raw(20), screen.current)
@@ -281,7 +286,13 @@ class FadeControllerTest {
     @Test
     fun `Woken later that night`() {
         change {
-            it.copy(displaySchedule = it.displaySchedule.copy(dimMode = DimMode.FIXED, weekdays = DisplayWindow("07:00", "22:00", "21:50")))
+            it.copy(
+                displaySchedule =
+                    it.displaySchedule
+                        .copy(
+                            dimMode = DimMode.FIXED,
+                        ).withWindows(weekdays = Window("07:00", "22:00", "21:50"), weekend = DIMMED),
+            )
         }
         start()
         until("2026-12-21T21:55")

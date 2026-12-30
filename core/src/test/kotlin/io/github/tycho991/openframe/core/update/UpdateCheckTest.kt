@@ -182,6 +182,35 @@ class UpdateCheckTest {
         assertEquals(1, requests)
     }
 
+    /** Spec `app-update`: Checks after the clock was ahead › Clock a year ahead. */
+    @Test
+    fun `A clock set back after a check does not stop the checks`() {
+        val right = h.clock.instant
+        h.clock.instant = right.plus(Duration.ofDays(365))
+        h.fake.publish("0.3.0")
+        h.start()
+        h.minutes(3)
+        assertEquals(1, requests)
+        h.clock.instant = right.plus(Duration.ofMinutes(3))
+        h.minutes(2)
+        assertEquals(2, requests, "checked again at once")
+        h.minutes(5 * 60 + 50)
+        assertEquals(2, requests)
+        h.minutes(10)
+        assertEquals(3, requests, "and 6 hours later")
+    }
+
+    @Test
+    fun `A clock corrected by a few seconds starts no further check`() {
+        h.fake.publish("0.3.0")
+        h.start()
+        h.minutes(3)
+        assertEquals(1, requests)
+        h.clock.instant = h.clock.instant.minusSeconds(20)
+        h.minutes(30)
+        assertEquals(1, requests)
+    }
+
     /** Spec `app-update`: Automatic check › Clock not set. */
     @Test
     fun `Clock not set`() {

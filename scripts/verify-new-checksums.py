@@ -7,10 +7,17 @@ Every SHA-256 that NEW has and OLD has not must match the .sha256 file of the ar
 repositories (settings.gradle.kts). Where a repository publishes only a .sha1, the artifact is downloaded: its SHA-256
 must be the recorded one and its SHA-1 the published one. This is the check the README asks for after regenerating;
 renovate-artifacts.yml runs it before it pushes the file to a Renovate branch.
+
+Before that it checks the shape of NEW, so that a regenerated file can only add or drop SHA-256 checksums: the root and
+its <configuration> (verify-metadata, verify-signatures, trusted artifacts and keys) must be the same as in OLD, and
+<components> may hold nothing but components, artifacts, <sha256> and <also-trust> with their usual attributes. A
+<sha512>, <sha1>, <md5>, <pgp> or <ignored-keys> element, a changed configuration or any other element fails the check.
 """
 
 import hashlib
+import http.client
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -26,6 +33,66 @@ REPOSITORIES = [
     "https://dl.google.com/dl/android/maven2",
     "https://repo.maven.apache.org/maven2",
 ]
+
+
+# The children each element of <components> may have, and the attributes it may carry.
+ALLOWED = {
+    "components": ({"component"}, set()),
+    "component": ({"artifact"}, {"group", "name", "version"}),
+    "artifact": ({"sha256"}, {"name"}),
+    "sha256": ({"also-trust"}, {"value", "origin", "reason"}),
+    "also-trust": (set(), {"value"}),
+}
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def canonical(element):
+    """The element as a comparable tuple: tag, attributes, text and children, without the whitespace between them."""
+    return (
+        element.tag,
+        tuple(sorted(element.attrib.items())),
+        (element.text or "").strip(),
+        tuple(canonical(child) for child in element),
+    )
+
+
+def structure_errors(old, new):
+    """What NEW changes besides its SHA-256 checksums; empty if nothing."""
+    errors = []
+    if (old.tag, old.attrib) != (new.tag, new.attrib):
+        errors.append("the root element changed")
+    if [child.tag for child in new] != [child.tag for child in old]:
+        errors.append(f"the top-level elements changed: {[c.tag.removeprefix(NS) for c in new]}")
+    old_config, new_config = old.find(NS + "configuration"), new.find(NS + "configuration")
+    if (old_config is None) != (new_config is None) or (
+        old_config is not None and canonical(old_config) != canonical(new_config)
+    ):
+        errors.append("<configuration> changed")
+    components = new.find(NS + "components")
+    if components is None:
+        return errors + ["<components> is missing"]
+
+    def walk(element, path):
+        tag = element.tag.removeprefix(NS)
+        children, attributes = ALLOWED[tag]
+        extra = set(element.attrib) - attributes
+        if extra:
+            errors.append(f"{path}: unexpected attributes {sorted(extra)}")
+        if (element.text or "").strip():
+            errors.append(f"{path}: unexpected text")
+        if tag in ("sha256", "also-trust") and not SHA256.fullmatch(element.get("value") or ""):
+            errors.append(f"{path}: not a SHA-256: {element.get('value')!r}")
+        for child in element:
+            child_tag = child.tag.removeprefix(NS)
+            if (child.tail or "").strip():
+                errors.append(f"{path}: unexpected text after <{child_tag}>")
+            if child_tag not in children or not child.tag.startswith(NS):
+                errors.append(f"{path}: unexpected <{child_tag}>")
+                continue
+            walk(child, f"{path}/{child_tag}[{child.get('name') or child.get('value') or ''}]")
+
+    walk(components, "components")
+    return errors
 
 
 def entries(path):
@@ -52,8 +119,8 @@ def fetch(url):
                 return None
             if e.code not in (429, 500, 502, 503, 504):
                 raise
-        except urllib.error.URLError:
-            pass
+        except (OSError, http.client.HTTPException):
+            pass  # no connection (URLError), or one that stalled or broke off while the body was read
         time.sleep(2**attempt)
     raise RuntimeError(f"{url}: no answer after 5 attempts")
 
@@ -111,6 +178,10 @@ def check(entry):
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__.strip().splitlines()[2])
+    errors = structure_errors(ET.parse(sys.argv[1]).getroot(), ET.parse(sys.argv[2]).getroot())
+    if errors:
+        print("\n".join(errors))
+        sys.exit(f"{sys.argv[2]} changes more than its SHA-256 checksums")
     new = sorted(entries(sys.argv[2]) - entries(sys.argv[1]))
     print(f"{len(new)} new checksums")
     with ThreadPoolExecutor(8) as pool:

@@ -293,6 +293,52 @@ test("A slow approval is not reported as expired", async ({ page }) => {
   await expect(page.getByText("Die Anmeldung ist abgelaufen")).toHaveCount(0);
 });
 
+// Spec web-admin: "Account login goes on".
+test("A login goes on while another section is open and after a network error", async ({ page }) => {
+  await pairInUi(page);
+  await openSources(page);
+  const start = async () => {
+    await page.getByRole("tab", { name: "Nextcloud-Konto" }).click();
+    await page.getByLabel("Adresse des Servers").fill(FRAME_ORIGIN);
+    const popup = page.waitForEvent("popup").catch(() => null);
+    await page.getByRole("button", { name: "Verbinden" }).click();
+    await popup;
+  };
+  await start();
+  // Back while it waits: the login shows as before, with its address.
+  await page.getByRole("link", { name: "Fotos" }).click();
+  await openSources(page);
+  await expect(page.getByText("Warte auf deine Zustimmung")).toBeVisible();
+  await expect(page.getByLabel("Adresse des Servers")).toHaveValue(FRAME_ORIGIN);
+  // Cancelled, it can be started again.
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByText("Warte auf deine Zustimmung")).toHaveCount(0);
+  await start();
+
+  // The frame is out of reach for two questions.
+  let failed = 0;
+  await page.route("**/api/v1/sources/login/*", (route) => {
+    failed++;
+    return route.abort("connectionrefused");
+  });
+  await expect.poll(() => failed, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  await page.unroute("**/api/v1/sources/login/*");
+  await expect(page.getByText("Warte auf deine Zustimmung")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // Approved while the photos are open; the frame gives the result once.
+  await page.getByRole("link", { name: "Fotos" }).click();
+  const answered = page.waitForResponse(
+    async (r) => r.url().includes("/api/v1/sources/login/") && (await r.text()).includes('"done"'),
+  );
+  await nextcloudApprove();
+  await answered;
+  await openSources(page);
+  await expect(card(page, "127.0.0.1").getByText(`Anna auf ${FRAME_ORIGIN}`)).toBeVisible();
+  await expect(page.getByText("Warte auf deine Zustimmung")).toHaveCount(0);
+  await expect(page.getByText("Die Anmeldung ist abgelaufen")).toHaveCount(0);
+});
+
 test("A full frame offers no new share, but an account can log in again", async ({ page }) => {
   await pairInUi(page);
   await openSources(page);
@@ -382,8 +428,45 @@ test("A wider folder of an account: another account is refused, the same one con
   popup = page.waitForEvent("popup").catch(() => null);
   await account.getByRole("button", { name: "Mit Nextcloud bestätigen" }).click();
   await popup;
+  // Typed while the login waits: it stays as a draft ("Input during a save" › Source changed during the login).
+  const name = account.locator("input[id$='-label']");
+  await name.fill("Familie");
   await nextcloudApprove();
   await expect(account.getByText("Gespeichert")).toBeVisible({ timeout: 15_000 });
   await expect(folder).toHaveValue("/");
   await expect.poll(saved).toBe("/");
+  await expect(name).toHaveValue("Familie");
+  await expect(account.getByRole("button", { name: "Speichern" })).toBeEnabled();
+});
+
+// Spec web-admin: "Account login goes on" › Other section during the confirmation.
+test("A wider folder is saved after its confirmation while another section is open", async ({ page }) => {
+  await connect(page);
+  const account = card(page, "127.0.0.1");
+  const folder = account.getByLabel("Ordner auf dem Server");
+  type Sources = { sources: { settings: { folder: string } }[] };
+  const saved = async () => (await apiAsBrowser<Sources>(page, "/sources")).sources[0].settings.folder;
+  await folder.fill("/Fotos");
+  await account.getByRole("button", { name: "Speichern" }).click();
+  await expect.poll(saved).toBe("/Fotos");
+  await advanceFrameClock(31 * 60);
+  await folder.fill("/");
+  await account.getByRole("button", { name: "Speichern" }).click();
+  const popup = page.waitForEvent("popup").catch(() => null);
+  await account.getByRole("button", { name: "Mit Nextcloud bestätigen" }).click();
+  await popup;
+  await page.getByRole("link", { name: "Fotos" }).click();
+  await openSources(page);
+  await expect(account.getByText("Warte auf deine Zustimmung")).toBeVisible();
+
+  await page.getByRole("link", { name: "Fotos" }).click();
+  const answered = page.waitForResponse(
+    async (r) => r.url().includes("/api/v1/sources/login/") && (await r.text()).includes('"done"'),
+  );
+  await nextcloudApprove();
+  await answered;
+  await openSources(page);
+  await expect.poll(saved).toBe("/");
+  await expect(folder).toHaveValue("/");
+  await expect(account.getByText("Warte auf deine Zustimmung")).toHaveCount(0);
 });

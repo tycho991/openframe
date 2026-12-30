@@ -611,6 +611,33 @@ test("Notice above the overview closes, then the user scrolls", async ({ page })
   await expect.poll(() => rowsOnScreen(page, "viele")).toBe("ok");
 });
 
+// Spec web-admin: "Skipped files with the same path".
+test("The same path skipped in two sources: both are listed and the overview keeps working", async ({
+  page,
+}) => {
+  await usb("landscape.jpg", "urlaub/a.jpg");
+  const item = {
+    path: "Strand/kaputt.jpg",
+    reason: "corrupt",
+    fileSize: 10,
+    modifiedAt: "2026-01-01T00:00:00Z",
+  };
+  await page.route("**/api/v1/skipped-files", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ items: [item, { ...item, reason: "unsupported" }] }),
+        })
+      : route.fallback(),
+  );
+  await pairInUi(page);
+  await page.getByRole("button", { name: "Anzeigen" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Strand/kaputt.jpg" })).toHaveCount(2);
+  await openAlbum(page, "urlaub");
+  await expect(albumTiles(page, "urlaub")).toHaveCount(1);
+});
+
 test("Panel above the overview closes without scrolling", async ({ page }) => {
   await many(300);
   await usb("broken.jpg", "kaputt.jpg");

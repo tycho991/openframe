@@ -142,8 +142,12 @@ class DisplayApiTest {
 
     private fun code(res: Res) = json(res.body())["error"]!!.jsonObject["code"]!!.jsonPrimitive.content
 
+    private val workdays = listOf("monday", "tuesday", "wednesday", "thursday", "friday")
+
     private val dimmedEvening =
-        """{"displaySchedule":{"enabled":true,"weekdays":{"on":"07:00","off":"22:00","dim":"21:00"}},"brightness":{"mode":"manual","level":80}}"""
+        """{"displaySchedule":{"enabled":true,"week":{""" +
+            workdays.joinToString(",") { """"$it":{"windows":["07:00-22:00"],"dim":"21:00"}""" } +
+            """}},"brightness":{"mode":"manual","level":80}}"""
 
     @Test
     fun `Brightness now by day`() {
@@ -285,12 +289,25 @@ class DisplayApiTest {
         assertEquals(
             "21:00",
             s["displaySchedule"]!!
-                .jsonObject["weekdays"]!!
+                .jsonObject["week"]!!
+                .jsonObject["wednesday"]!!
                 .jsonObject["dim"]!!
                 .jsonPrimitive.content,
         )
-        assertEquals("null", s["displaySchedule"]!!.jsonObject["weekend"]!!.jsonObject["dim"].toString())
-        val res = f.send("PATCH", "/api/v1/settings", """{"displaySchedule":{"weekdays":{"dim":null},"dimLevel":30}}""")
+        assertEquals(
+            "null",
+            s["displaySchedule"]!!
+                .jsonObject["week"]!!
+                .jsonObject["sunday"]!!
+                .jsonObject["dim"]
+                .toString(),
+        )
+        val res =
+            f.send(
+                "PATCH",
+                "/api/v1/settings",
+                """{"displaySchedule":{"week":{"wednesday":{"windows":["07:00-22:00"],"dim":null}},"dimLevel":30}}""",
+            )
         assertEquals(200, res.statusCode())
     }
 }

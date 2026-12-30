@@ -21,13 +21,16 @@ import java.util.Base64
  * link with the secret for the QR code, `null` without a network address.
  * While pairing by code is locked or paused, [code] is `null` and [codeLocked]
  * is set, the QR code stays. [requested] is set as long as the hint stays up
- * because of such a request.
+ * because of such a request. [requests] counts the requests, so that another
+ * one reaches the display although nothing else changes: somebody may have
+ * closed the hint on the frame.
  */
 data class PairingDisplay(
     val code: String?,
     val url: String?,
     val codeLocked: Boolean,
     val requested: Boolean,
+    val requests: Long,
 )
 
 /** An invitation as `POST /api/v1/pairing/invites` returns it. */
@@ -86,11 +89,12 @@ class PairingManager(
     private var lockouts = 0
     private val wrongCodes = ArrayDeque<Long>()
     private var requestedUntil: Long? = null
+    private var requests = 0L
     private var shownOnFrame = false
     private var screenUsable = true
     private val invites = HashMap<String, Invite>()
 
-    private val _display = MutableStateFlow(PairingDisplay(null, null, false, false))
+    private val _display = MutableStateFlow(PairingDisplay(null, null, false, false, 0))
 
     val display: StateFlow<PairingDisplay> = _display.asStateFlow()
 
@@ -115,6 +119,7 @@ class PairingManager(
      */
     @Synchronized
     internal fun requestDisplay() {
+        requests++
         requestedUntil = clock.monotonicMillis() + REQUEST_WINDOW.toMillis()
         refresh()
     }
@@ -304,6 +309,7 @@ class PairingManager(
                 url = url,
                 codeLocked = needed && blocked,
                 requested = requestedUntil != null,
+                requests = requests,
             )
     }
 

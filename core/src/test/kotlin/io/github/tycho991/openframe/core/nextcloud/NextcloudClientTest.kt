@@ -188,6 +188,55 @@ class NextcloudClientTest {
         assertEquals(SourceException.Kind.PROTOCOL, kindOf { http.execute(request).close() })
     }
 
+    /** Spec `nextcloud-source` › Redirects of a sync stay on the port › Redirect to another port. */
+    @Test
+    fun `A redirect to another port on the same host is refused`() {
+        // Nothing listens on port 1: a redirect that is followed fails as unreachable, one that is refused as a protocol error.
+        nextcloud.redirects["/go"] = "http://127.0.0.1:1/index.php/login/v2"
+        val request =
+            okhttp3.Request
+                .Builder()
+                .url("${nextcloud.baseUrl}/go")
+                .get()
+                .build()
+        assertEquals(SourceException.Kind.PROTOCOL, kindOf { http.execute(request).close() })
+    }
+
+    /** Spec `nextcloud-source` › Redirects of a sync stay on the port › Upgrade to https. */
+    @Test
+    fun `A redirect from http to https on another port is followed`() {
+        nextcloud.redirects["/go"] = "https://127.0.0.1:1/index.php/login/v2"
+        val request =
+            okhttp3.Request
+                .Builder()
+                .url("${nextcloud.baseUrl}/go")
+                .get()
+                .build()
+        assertEquals(SourceException.Kind.UNREACHABLE, kindOf { http.execute(request).close() })
+    }
+
+    /** Spec `nextcloud-source` › Malformed login answers › Wrong shape of the start answer. */
+    @Test
+    fun `A malformed start answer is a protocol error`() {
+        nextcloud.loginStartOverride = """{"poll":"text","login":{"a":1}}"""
+        assertEquals(SourceException.Kind.PROTOCOL, kindOf { OkHttpLoginFlow(http).start(nextcloud.baseUrl) })
+    }
+
+    /** Spec `nextcloud-source` › Malformed login answers › Wrong shape of the user answer. */
+    @Test
+    fun `A malformed user answer is a protocol error`() {
+        nextcloud.userInfoOverride = """{"ocs":[1,2]}"""
+        assertEquals(
+            SourceException.Kind.PROTOCOL,
+            kindOf { OkHttpLoginFlow(http).userId(nextcloud.baseUrl, nextcloud.loginName, nextcloud.appPassword) },
+        )
+        nextcloud.userInfoOverride = """{"ocs":{"data":{"id":{"x":1}}}}"""
+        assertEquals(
+            SourceException.Kind.PROTOCOL,
+            kindOf { OkHttpLoginFlow(http).userId(nextcloud.baseUrl, nextcloud.loginName, nextcloud.appPassword) },
+        )
+    }
+
     // --- Download
 
     @Test

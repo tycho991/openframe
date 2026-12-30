@@ -71,7 +71,11 @@ class SlideRenderer(
     private var preloadPending = false
     private var refitPending = false
 
-    /** Raised by [clear], so that a decode of [preload] that ends after it is dropped; [generation] is raised by [show]. */
+    /**
+     * Raised by [clear], so that a decode of [preload] that ends after it is dropped; [generation] is raised by [show] and
+     * [clear], never by [refit], which must not drop a change under way (spec `slideshow-display`, "New view size during
+     * a change").
+     */
     private var clears = 0L
 
     /** [release] ran: nothing is decoded any more. */
@@ -79,6 +83,9 @@ class SlideRenderer(
 
     /** The photo decoded ahead, for tests. */
     internal val preloadedId: String? get() = preloaded?.photo?.id
+
+    /** The photo on screen, for tests. */
+    internal val currentId: String? get() = current?.photo?.id
 
     /** The size of the views at the moment: bitmaps are scaled down to it, see [BitmapFit]. */
     private data class Target(
@@ -190,7 +197,7 @@ class SlideRenderer(
 
     /**
      * The views changed their size: the shown photo and the one decoded ahead are decoded again for it.
-     * A running transition is waited for.
+     * A running transition is waited for. A [show] under way goes on; its photo is refitted when it comes ([swapTo]).
      */
     private fun refit() {
         if (released) return
@@ -201,7 +208,6 @@ class SlideRenderer(
             refitPending = true
             return
         }
-        generation++
         preloaded?.bitmap?.recycle()
         preloaded = null
         preloading = null
@@ -289,13 +295,17 @@ class SlideRenderer(
         val width = front.width.toFloat().coerceAtLeast(1f)
         val instant = transition == Transition.NONE || durationMs <= 0 || old == null
         onSwap(seq, !instant, if (instant) 0 else durationMs)
+        // Decoded for a size the views no longer have: decoded again once it is on screen.
+        val stale = next.target != target()
         if (instant) {
             raiseBack()
             exchangeViews()
             finishSwap(old)
             startVideo()
+            if (stale) refit()
             return
         }
+        if (stale) refitPending = true
         animating = true
         pendingOld = old
         when (transition) {

@@ -7,6 +7,7 @@ import io.github.tycho991.openframe.core.library.RenderSize
 import io.github.tycho991.openframe.core.log.AppLog
 import io.github.tycho991.openframe.core.platform.Clock
 import io.github.tycho991.openframe.core.settings.Order
+import io.github.tycho991.openframe.core.settings.Orientation
 import io.github.tycho991.openframe.core.settings.Settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -14,12 +15,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
@@ -143,7 +146,19 @@ class SlideshowController(
     private val clock: Clock = Clock.System,
     /** The slide log (spec "Slide log"); without it the slideshow writes no slide entries. */
     private val slideLog: AppLog? = null,
+    /**
+     * The orientation the frame shows in ([WindowFormat]); without it the configured one. A change renders the photo on
+     * screen again, as a change of the fill mode does.
+     */
+    shownOrientation: Flow<Orientation>? = null,
+    /**
+     * Emits on every change of the library: a hidden photo that is deleted changes nothing in [visible], but leaves the
+     * screen (design decision 5 of `core-review-fixes-2`).
+     */
+    private val libraryChanges: Flow<Any> = emptyFlow(),
 ) {
+    private val shownOrientation: Flow<Orientation> = shownOrientation ?: settings.map { it.orientation }
+
     /** Why a photo leaves the screen, as the slide log names it (design decision 2 of `slide-log`). */
     private enum class Leave(
         val text: String,
@@ -202,6 +217,11 @@ class SlideshowController(
             val file: File,
         ) : Command
 
+        /** The photo [id] was on screen when it left the library. */
+        data class Gone(
+            val id: String,
+        ) : Command
+
         data class Pause(
             val paused: Boolean?,
         ) : Command
@@ -216,6 +236,9 @@ class SlideshowController(
 
         /** Fill mode or orientation changed: every display size is a new one. */
         data object Presentation : Command
+
+        /** The interval was changed: the running one starts over with the new length. */
+        data object Interval : Command
 
         /** The display's [report] about the video of the slide [seq]; one of an older item is ignored. */
         data class Video(
@@ -335,11 +358,30 @@ class SlideshowController(
                 .collect { commands.send(it) }
         }
         scope.launch {
-            settings
-                .map { it.fillMode to it.orientation }
+            // Told once: a photo that waits for the next one to be rendered must not start that search over on every change.
+            var told: String? = null
+            libraryChanges.collect {
+                val gone =
+                    (_state.value as? SlideState.Showing)
+                        ?.photo
+                        ?.id
+                        ?.takeUnless(exists)
+                if (gone != null && gone != told) commands.send(Command.Gone(gone))
+                told = gone
+            }
+        }
+        scope.launch {
+            combine(settings.map { it.fillMode }, shownOrientation) { fill, orientation -> fill to orientation }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { commands.send(Command.Presentation) }
+        }
+        scope.launch {
+            settings
+                .map { it.intervalSeconds }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { commands.send(Command.Interval) }
         }
         scope.launch {
             for (command in commands) {
@@ -524,6 +566,16 @@ class SlideshowController(
                 }
             }
 
+            is Command.Gone -> {
+                // Still in the order: the update of the visible photos follows and moves on (onLibrary). While resting,
+                // wake() looks for it.
+                val current = (_state.value as? SlideState.Showing)?.photo
+                if (current?.id == command.id && command.id !in playlist && !isResting) {
+                    leaving = Leave.REMOVED
+                    show(+1)
+                }
+            }
+
             is Command.Presentation -> {
                 if (isResting) {
                     presentationChangedWhileResting = true
@@ -531,6 +583,12 @@ class SlideshowController(
                     prefetchUpcoming()
                     refreshShown()
                 }
+            }
+
+            is Command.Interval -> {
+                // Only a running interval (spec "New interval at once"): a paused or resting slideshow, and a video whose
+                // interval has passed, take the new length at the next interval.
+                if (timer?.isActive == true) armTimer()
             }
 
             is Command.Awaited -> {
@@ -694,7 +752,11 @@ class SlideshowController(
         }
         images.ahead(candidates.take(NEXT_AHEAD), candidates.drop(NEXT_AHEAD), keepFiles())
         // First start with an empty cache: a photo is rendered now and waited for.
-        if (!stays) _state.value = SlideState.Loading
+        if (!stays) {
+            _state.value = SlideState.Loading
+            // No video is on screen any more, so none holds back a tick.
+            endVideo()
+        }
         val generation = demandGeneration
         demandMarks = marks
         demandPassed = passedBefore
@@ -864,6 +926,9 @@ class SlideshowController(
                 // As a photo that cannot be decoded (spec `video-playback`, "Playback errors").
                 log.e(TAG, "Video not playable, skipped: ${shown.path}")
                 leaving = Leave.FAILED
+                // It no longer counts as playing, so a later tick goes on if no item is ready now (spec "Slideshow goes
+                // on after a failed video").
+                endVideo()
                 show(+1)
             }
         }
@@ -875,6 +940,7 @@ class SlideshowController(
         if (!videoStarted) {
             log.e(TAG, "Video did not start within ${START_TIMEOUT_MS / 1000} s, skipped: ${shown.path}")
             leaving = Leave.FAILED
+            endVideo()
             show(+1)
             return
         }
@@ -882,6 +948,7 @@ class SlideshowController(
         // interval is over.
         log.e(TAG, "End of the video not reported within its length and ${WATCHDOG_MARGIN_MS / 1000} s, skipped: ${shown.path}")
         leaving = Leave.FAILED
+        endVideo()
         show(+1)
     }
 

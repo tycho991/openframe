@@ -261,7 +261,11 @@ object MediaFormats {
     const val HEADER_BYTES = 32
 
     private val HEIF_BRANDS = setOf("heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "heif")
-    private val MP4_BRANDS = setOf("isom", "iso2", "mp41", "mp42", "avc1", "M4V ")
+    private val MP4_BRANDS =
+        setOf("isom", "mp41", "mp42", "mp71", "avc1", "M4V ", "M4VH", "M4VP", "MSNV", "XAVC", "dash") + (2..9).map { "iso$it" }
+
+    /** Major brands of files that are no video although they name a brand of MP4 as compatible: audio, AVIF, Canon raw. */
+    private val NO_MP4_BRANDS = setOf("M4A ", "M4B ", "M4P ", "avif", "avis", "crx ")
     private const val QUICKTIME_BRAND = "qt  "
 
     private fun extensionOf(name: String) = name.substringAfterLast('.', "").lowercase()
@@ -287,21 +291,32 @@ object MediaFormats {
             at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> MediaFormat.PNG
             ascii(0, "GIF87a") || ascii(0, "GIF89a") -> MediaFormat.GIF
             ascii(0, "RIFF") && ascii(8, "WEBP") -> MediaFormat.WEBP
-            ascii(4, "ftyp") && header.size >= 12 -> isoBrand(String(header, 8, 4, Charsets.US_ASCII))
+            ascii(4, "ftyp") && header.size >= 12 -> isoFormat(header)
             at(0, 0x1A, 0x45, 0xDF, 0xA3) -> if (ebmlDocType(header) == "webm") MediaFormat.WEBM else null
             else -> null
         }
     }
 
-    /** The format of an ISO base media file by the major brand of its `ftyp` box. */
-    private fun isoBrand(brand: String): MediaFormat? =
-        when {
+    /**
+     * The format of an ISO base media file by the major brand of its `ftyp` box, for an unknown one by the compatible
+     * brands within [header] (design decision 4 of `core-review-fixes-2`). They follow the major brand and its version.
+     */
+    private fun isoFormat(header: ByteArray): MediaFormat? {
+        fun brand(i: Int) = String(header, i, 4, Charsets.US_ASCII)
+
+        val brand = brand(8)
+        val box = (0 until 4).fold(0L) { size, i -> (size shl 8) or (header[i].toLong() and 0xff) }
+        val end = minOf(box, header.size.toLong(), HEADER_BYTES.toLong()).toInt()
+        return when {
             brand in HEIF_BRANDS -> MediaFormat.HEIF
             brand == QUICKTIME_BRAND -> MediaFormat.QUICKTIME
             brand.startsWith("3gp") || brand.startsWith("3g2") -> MediaFormat.THREE_GPP
             brand in MP4_BRANDS -> MediaFormat.MP4
+            brand in NO_MP4_BRANDS -> null
+            (16..end - 4 step 4).any { brand(it) in MP4_BRANDS } -> MediaFormat.MP4
             else -> null
         }
+    }
 
     /**
      * The `DocType` of the EBML header at the start of [header], `null` if it is not within these bytes. Elements are an

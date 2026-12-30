@@ -19,6 +19,7 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.Locale
 import android.media.MediaFormat as TrackFormat
 
 /**
@@ -226,7 +227,8 @@ internal class AndroidVideo(
          * `findDecoderForFormat` picks for the format without its frame rate ([takeFrameRate]), if it lists the track's
          * profile and level ([trackProfile], [supportsProfile]) and its video capabilities take the track's size at its
          * rate. A track whose profile is not known is not checked for it. The size counts rounded up to the decoder's
-         * alignment ([alignedDecoder]). Changes [track].
+         * alignment ([alignedDecoder]). HEVC counts only with a hardware decoder ([softwareOnly], spec `photo-library`,
+         * "HEVC only with a hardware decoder"). Changes [track].
          */
         fun videoDecoder(
             codecs: MediaCodecList,
@@ -235,10 +237,11 @@ internal class AndroidVideo(
             val rate = takeFrameRate(track)
             val profile = trackProfile(track)
             val name = findDecoder(codecs, track) ?: alignedDecoder(codecs, track) ?: return null
-            if (rate == null && profile == null) return name
             val mime = track.getString(TrackFormat.KEY_MIME) ?: return null
-            val capabilities =
-                codecs.codecInfos.firstOrNull { !it.isEncoder && it.name == name }?.let { capabilities(it, mime) } ?: return name
+            val info = codecs.codecInfos.firstOrNull { !it.isEncoder && it.name == name }
+            if (mime.equals(TrackFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) && softwareOnly(name, info)) return null
+            if (rate == null && profile == null) return name
+            val capabilities = info?.let { capabilities(it, mime) } ?: return name
             if (profile != null && !supportsProfile(mime, capabilities.profileLevels, profile)) return null
             if (rate == null) return name
             val width = track.intOrNull(TrackFormat.KEY_WIDTH) ?: return name
@@ -279,6 +282,24 @@ internal class AndroidVideo(
                 track.setInteger(TrackFormat.KEY_WIDTH, width)
                 track.setInteger(TrackFormat.KEY_HEIGHT, height)
             }
+        }
+
+        /**
+         * Whether the decoder [name] decodes in software only: from API 29 as [info] says, below it by the name, since
+         * Android's own software codecs start with `OMX.google.` or `c2.android.` and vendors mark theirs with `.sw.`,
+         * `sw_vd` or `.soft` (design decision 5 of `android-review-fixes`).
+         */
+        fun softwareOnly(
+            name: String,
+            info: MediaCodecInfo?,
+        ): Boolean {
+            if (info != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return info.isSoftwareOnly
+            val lower = name.lowercase(Locale.ROOT)
+            return lower.startsWith("omx.google.") ||
+                lower.startsWith("c2.android.") ||
+                ".sw." in lower ||
+                "sw_vd" in lower ||
+                ".soft" in lower
         }
 
         /** [value] rounded up to a multiple of [alignment]. */

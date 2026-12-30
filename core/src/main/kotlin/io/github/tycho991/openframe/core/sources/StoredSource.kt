@@ -263,11 +263,13 @@ class SourceConfigStore(
 
         /**
          * The folder as `/a/b` (`/` for the top), or `null` for something that is no folder path: control
-         * characters, `.` or `..` segments, or more than [StoredSource.FOLDER_MAX_LENGTH] characters.
+         * characters, `.` or `..` segments, or more than [StoredSource.FOLDER_MAX_LENGTH] characters. Spaces around the
+         * whole input go, as phone keyboards add them; those of a name inside the path stay (spec `remote-sources`, Spaces
+         * in folder names).
          */
         fun normalizeFolder(raw: String): String? {
             if (raw.length > StoredSource.FOLDER_MAX_LENGTH || raw.any { it < ' ' }) return null
-            val segments = raw.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            val segments = raw.trim().split('/').filter { it.isNotEmpty() }
             if (segments.any { it == "." || it == ".." }) return null
             return "/" + segments.joinToString("/")
         }

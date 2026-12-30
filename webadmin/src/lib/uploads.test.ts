@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type UploadResult } from "./api/client";
+import { LIMITS } from "./limits";
 import { Uploads, type UploadFn } from "./uploads.svelte";
 
 const texts = {
@@ -98,5 +99,27 @@ describe("Uploads", () => {
     expect(uploads.items.slice(1).every((i) => i.retryable)).toBe(true);
     expect(uploads.finished).toBe(true);
     expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  // Spec web-admin: "Oversized video refused before the upload".
+  it("a video over the limit fails when added and is never sent; an image of that size is", async () => {
+    const upload = vi.fn<UploadFn>().mockResolvedValue(ok());
+    const uploads = new Uploads(upload, { ...texts, describe: (e) => (e as ApiError).code });
+    const big = (name: string, type: string) => {
+      const f = new File(["x"], name, { type });
+      Object.defineProperty(f, "size", { value: LIMITS.maxVideoBytes + 1 });
+      return f;
+    };
+    uploads.add([big("clip.mp4", "video/mp4"), big("clip.MOV", ""), big("photo.jpg", "image/jpeg")]);
+    const [video, mov, image] = uploads.items;
+    expect(video).toMatchObject({ status: "failed", retryable: false });
+    expect(video!.error).toBe("video_too_large");
+    expect(mov).toMatchObject({ status: "failed", retryable: false });
+    expect(image!.status).toBe("waiting");
+    await uploads.start(null);
+    expect(upload).toHaveBeenCalledOnce();
+    expect(upload.mock.calls[0]![0].name).toBe("photo.jpg");
+    uploads.retry(video!);
+    expect(video!.status).toBe("failed");
   });
 });

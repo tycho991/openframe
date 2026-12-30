@@ -48,7 +48,8 @@ class OriginalsStore(
     /** Where the original is written first. */
     fun partOf(entry: PhotoEntry): File = File(dir, entry.id + "." + extensionOf(entry.path) + PART)
 
-    fun has(entry: PhotoEntry) = fileOf(entry).isFile
+    /** Whether the original of [entry] is stored. One of 0 bytes, left by a power cut, counts as missing. */
+    fun has(entry: PhotoEntry) = fileOf(entry).let { it.isFile && it.length() > 0 }
 
     /** Marks the original as used just now. */
     fun touch(entry: PhotoEntry) {

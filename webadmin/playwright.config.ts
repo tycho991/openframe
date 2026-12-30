@@ -9,6 +9,8 @@ export default defineConfig({
   // One shared test server with state: run one after another.
   workers: 1,
   fullyParallel: false,
+  // A forgotten test.only would skip nearly all tests and still pass; these runs also gate the release.
+  forbidOnly: !!process.env.CI,
   timeout: 90_000,
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

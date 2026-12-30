@@ -422,3 +422,148 @@ A photo or video with its own rotation SHALL be shown turned clockwise by it, on
 #### Scenario: Turned clip with a section
 - **WHEN** a video of 1920×1080 pixels has the rotation 90 and the section x 0.5, y 0.3, zoom 1.5
 - **THEN** the frame plays the part of the turned video around that focus point, the same part as its poster
+
+### Requirement: Slide log
+The frame SHALL keep a slide log apart from the app log, rotating and of limited size, that holds at least the last 24 hours of slides at a 30-second interval. When a photo or video leaves the screen, the frame SHALL add one entry with the seconds it was on screen, its pass, its position in the pass and the size of the pass, why it left, and its path in its source. A new part of the same photo SHALL NOT end its entry.
+
+#### Scenario: Photo replaced by the timer
+- **WHEN** a photo has been on screen for 30 seconds and the timer brings the next one
+- **THEN** the slide log has an entry for it with 30 seconds, its pass, its position, the size of the pass, the timer as the reason and its path
+
+#### Scenario: Display off at night
+- **WHEN** the display goes off by the schedule while a photo is on screen, and the same photo is shown when it comes on again
+- **THEN** the slide log has an entry for the time before the night with the display going off as the reason, and a second entry for the time after it
+
+#### Scenario: Next part of a panorama
+- **WHEN** the frame switches to the next part of a photo on screen
+- **THEN** the slide log gets no entry until the photo leaves the screen
+
+#### Scenario: App log unchanged
+- **WHEN** the frame has shown photos for a week
+- **THEN** the app log holds as many of its other entries as it would without the slide log
+
+### Requirement: Passes in the slide log
+When a pass of the order begins, the frame SHALL add an entry to the slide log with the number of the pass, the number of photos in it and the order. The passes SHALL be counted from 1 after each start of the app; a pass that begins because the order changed SHALL count as a new pass.
+
+#### Scenario: Second pass
+- **WHEN** the first pass of 120 photos with `shuffle` is over and the first photo of the next pass comes on screen
+- **THEN** the slide log has an entry that pass 2 begins with 120 photos and the order `shuffle`
+
+#### Scenario: Start of the app
+- **WHEN** the app starts and shows its first photo
+- **THEN** the slide log has an entry that pass 1 begins
+
+### Requirement: Passed-over photos in the slide log
+When the search for the next photo passes over a photo and shows a later one, the frame SHALL add an entry to the slide log for the photo passed over, with its path, its pass and why it was passed over: its display size was not rendered yet, or it was on screen shortly before.
+
+#### Scenario: Display size not ready
+- **WHEN** the next photo of the order has no rendered display size and the one after it has
+- **THEN** the frame shows the one after it, and the slide log has an entry that the next photo was passed over because it was not rendered
+
+### Requirement: Gap at the start of a pass
+With `shuffle` and more than one photo, when a new pass begins after the last photo of a pass, the frame SHALL order the new pass so that every photo comes again at the earliest a minimum gap of slides after its appearance in the previous pass. The gap SHALL be the number of slides that fill 30 minutes at the configured interval, rounded up, at most half the photos of the pass, but at least 2. Every visible photo SHALL still come once per pass.
+
+#### Scenario: Large library
+- **WHEN** 156 photos are visible, the order is `shuffle`, the interval is 30 seconds and a pass ends
+- **THEN** no photo of the new pass comes within the first 60 slides after its appearance in the previous pass
+
+#### Scenario: Small library
+- **WHEN** 10 photos are visible, the order is `shuffle`, the interval is 30 seconds and a pass ends
+- **THEN** no photo of the new pass comes within the first 5 slides after its appearance in the previous pass
+
+#### Scenario: Long interval
+- **WHEN** 10 photos are visible, the order is `shuffle`, the interval is one hour and a pass ends
+- **THEN** the last photo of the pass is not the first of the new pass
+
+#### Scenario: Every photo once per pass
+- **WHEN** 156 photos are visible, the order is `shuffle` and a new pass begins
+- **THEN** in the 156 changes from its first photo on every photo appears exactly once
+
+### Requirement: Next photo after the photo on screen left the order
+When the photo on screen leaves the order and stays on screen until the next change, the photos the frame renders ahead SHALL start with the photo that comes on screen at that change. A rendering waiting for that photo SHALL NOT be dropped because the photo on screen left the order.
+
+#### Scenario: Album hidden while its photo is on screen
+- **WHEN** the photo on screen is in an album that is hidden, and the next photo of the order is already rendered
+- **THEN** the frame keeps that rendering, and at the next change it shows that photo without passing over it
+
+#### Scenario: Rendering ahead after hiding
+- **WHEN** the photo on screen is hidden and the next photo of the order has no rendered display size yet
+- **THEN** the frame renders that photo ahead before the next change
+
+### Requirement: New pass after the last photo left the order
+When the photo on screen is the last of its pass and leaves the order, and no photo of the pass is left to show, the next photo SHALL be the first of a new pass, as after the last photo of a pass at a normal change: with `shuffle` in a new random order with the gap at the start of a pass. The slide log SHALL count it as a new pass.
+
+#### Scenario: Last photo of a shuffle pass deleted
+- **WHEN** 10 photos are visible with `shuffle`, the 10th photo of pass 1 is on screen and is deleted
+- **THEN** the next photo is the first of pass 2 in a new random order, and the slide log has an entry that pass 2 begins with 9 photos
+
+#### Scenario: Last photo of a chronological pass hidden
+- **WHEN** the order is `chronological`, the newest photo is on screen and it is hidden
+- **THEN** at the next change the oldest photo comes on screen, and the slide log has an entry that a new pass begins
+
+#### Scenario: New photo in the same update
+- **WHEN** the last photo of a shuffle pass is on screen and is deleted while a new photo is added in the same library update
+- **THEN** the new photo comes next, still in the current pass, and the new pass begins after it
+
+### Requirement: New interval at once
+When the interval is changed while a photo is on screen and the slideshow runs, the next change SHALL come one new interval after the change, not after the old interval. While paused, while the display is off, and while a video plays past its interval, the change SHALL apply to the next interval.
+
+#### Scenario: From a day to 30 seconds
+- **WHEN** the interval is 24 hours, a photo has been on screen for an hour, and the interval is set to 30 seconds
+- **THEN** the next photo comes 30 seconds after the change
+
+### Requirement: Hidden photo on screen deleted
+When the photo on screen is deleted, the slideshow SHALL move on at once, also when the photo had been hidden before and when the slideshow is paused. While the display is off, this SHALL happen when it goes on.
+
+#### Scenario: Hidden, then deleted
+- **WHEN** a client hides the photo on screen, which stays until the next change, and then deletes it
+- **THEN** the next photo appears at once
+
+#### Scenario: Paused
+- **WHEN** the slideshow is paused and a client hides and then deletes the photo on screen
+- **THEN** the next photo appears and the slideshow stays paused
+
+### Requirement: Pause button in the hint
+Pressing the pause or resume button in the hint SHALL only pause or resume the slideshow. The hint SHALL stay open, with
+the pairing code it shows, until it hides itself, a tap elsewhere closes it or the request for the code ends.
+
+#### Scenario: Pause while a code is shown
+- **WHEN** the hint shows a pairing code that a browser asked for and the user presses "Pause"
+- **THEN** the slideshow pauses, the button reads "Resume", and the hint with the code stays up
+
+#### Scenario: Tap next to the button
+- **WHEN** the hint is open and the user taps the frame outside the button
+- **THEN** the hint closes
+
+### Requirement: Change of Android's language
+While the language on the frame is `auto`, a change of Android's language SHALL reach the texts on the frame and the
+clock's date at once, without restarting the app. With `de` or `en` it SHALL change nothing.
+
+#### Scenario: Language `auto`
+- **WHEN** the frame's language is `auto` and Android's language changes from English to German
+- **THEN** the hint, the empty state and the clock's date are in German
+
+#### Scenario: Language chosen
+- **WHEN** the frame's language is `en` and Android's language changes to German
+- **THEN** the texts on the frame stay in English
+
+### Requirement: QR code next to the text of the empty state
+In landscape the empty state SHALL show the pairing QR code complete and at its full size next to the text, also on a
+screen with few dp; the text SHALL wrap into the remaining width.
+
+#### Scenario: Small landscape screen
+- **WHEN** a new frame starts on a landscape screen of 1024 × 600 pixels at 240 dpi (683 × 400 dp)
+- **THEN** the QR code is completely on the screen, and the text stands next to it without covering it
+
+### Requirement: Empty state in local-only mode
+While local-only mode is on, the empty state SHALL say that the admin interface is reachable only from the frame itself,
+and SHALL NOT say that there is no network. It SHALL name the way to add photos that is left: the folder for USB, or
+switching the mode off where the frame has no such folder.
+
+#### Scenario: Folder for USB
+- **WHEN** a frame without photos is in local-only mode, its network works, and its photo folder is on shared storage
+- **THEN** it says that local-only mode is on and names the folder for USB
+
+#### Scenario: No folder for USB
+- **WHEN** the same frame keeps its photos in the app's internal storage
+- **THEN** it says that local-only mode is on and how to switch it off on the frame

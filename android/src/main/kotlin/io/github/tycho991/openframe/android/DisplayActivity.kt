@@ -19,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -27,6 +28,7 @@ import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
@@ -39,7 +41,6 @@ import io.github.tycho991.openframe.core.auth.PairingDisplay
 import io.github.tycho991.openframe.core.http.ServerState
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.Presentation
-import io.github.tycho991.openframe.core.library.RenderSizes
 import io.github.tycho991.openframe.core.qr.QrMatrix
 import io.github.tycho991.openframe.core.settings.FrameLanguage
 import io.github.tycho991.openframe.core.settings.Orientation
@@ -56,6 +57,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -107,7 +109,15 @@ class DisplayActivity : Activity() {
     private var brightnessBeforeDark: Float? = null
 
     private var settings: Settings? = null
+
+    /** The orientation last asked of the system, and when (uptime); see [reportWindow]. */
+    private var requested: Orientation? = null
+    private var requestedAtMs = 0L
+    private val settleCheck = Runnable { reportWindow() }
+
+    /** The texts in the frame's language, and the locale they are in; set by [applyLanguage]. */
     private var localized: Resources? = null
+    private var shownLocale: Locale? = null
     private var hintVisible = false
     private var showingEmpty = false
 
@@ -238,10 +248,41 @@ class DisplayActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         arrangeForOrientation()
+        reportWindow()
+        // The activity stays through a change of Android's language, which `auto` follows (spec `slideshow-display`,
+        // "Change of Android's language").
+        val s = settings ?: return
+        if (locale(s.language) == shownLocale) return
+        applyLanguage(s)
+        updateHint()
+        updateEmpty()
+    }
+
+    /**
+     * Tells the core which format the window has (spec `slideshow-display`, "Format the system keeps"; design decision 2
+     * of `render-for-window-size`). A window in the requested format is reported at once; one in the other format only
+     * once [ORIENTATION_SETTLE_MS] have passed since the request or the start of the display, so that a rotation still
+     * under way does not count. Only while the display is attached: a stopped one reports nothing.
+     */
+    private fun reportWindow() {
+        val want = requested ?: return
+        val c = core?.takeIf { scope != null } ?: return
+        val window =
+            if (resources.configuration.orientation ==
+                Configuration.ORIENTATION_PORTRAIT
+            ) {
+                Orientation.PORTRAIT
+            } else {
+                Orientation.LANDSCAPE
+            }
+        if (window == want || SystemClock.uptimeMillis() - requestedAtMs >= ORIENTATION_SETTLE_MS) c.reportWindow(want, window)
     }
 
     override fun onStart() {
         super.onStart()
+        // Back in front, the system may still turn the window to the requested format: the settle time starts again.
+        requestedAtMs = SystemClock.uptimeMillis()
+        if (requested != null) main.postDelayed(settleCheck, ORIENTATION_SETTLE_MS)
         bound = bindService(Intent(this, FrameService::class.java), connection, Context.BIND_AUTO_CREATE)
         clock.start()
     }
@@ -353,6 +394,7 @@ class DisplayActivity : Activity() {
     }
 
     override fun onStop() {
+        main.removeCallbacks(settleCheck)
         clock.stop()
         scope?.cancel()
         scope = null
@@ -446,6 +488,9 @@ class DisplayActivity : Activity() {
                 launch { core.caption.collect(caption::update) }
                 launch { core.slideshow.nextUp.collect { renderer.preload(it) } }
                 videoLayer?.let { layer ->
+                    // The video follows the format the frame shows in, as the photos do (design decision 3 of
+                    // `render-for-window-size`).
+                    launch { core.shownOrientation.drop(1).collect { layer.relayout() } }
                     // Pause holds the video; while the display is off or dark it stops (spec `video-playback`).
                     launch { core.slideshow.paused.collect(layer::setPaused) }
                     launch { core.slideshow.resting.collect(layer::setHeld) }
@@ -466,8 +511,9 @@ class DisplayActivity : Activity() {
             launch {
                 combine(core.pairing.display, core.clients.clients) { display, _ -> display }
                     .collect { display ->
-                        // On request from the web UI the hint with the code stays up.
-                        if (display.requested && !hintVisible) setHintVisible(true, autoHide = false)
+                        // On request from the web UI the hint with the code stays up, also one that a tap opened (spec
+                        // `admin-access`, "Requested code in an open hint").
+                        if (display.requested && (!hintVisible || hintAutoHides)) setHintVisible(true, autoHide = false)
                         if (!display.requested && hintVisible && !hintAutoHides) setHintVisible(false)
                         syncPairingShown()
                         updateHint()
@@ -518,9 +564,34 @@ class DisplayActivity : Activity() {
     private fun applySettings(s: Settings) {
         val previous = settings
         settings = s
-        if (previous?.language != s.language || localized == null) {
-            localized = localizedResources(s.language)
-            hintPause.text = text(R.string.hint_pause)
+        applyLanguage(s)
+        if (requested != s.orientation) {
+            requested = s.orientation
+            requestedAtMs = SystemClock.uptimeMillis()
+            requestedOrientation =
+                if (s.orientation == Orientation.LANDSCAPE) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                }
+            main.removeCallbacks(settleCheck)
+            main.postDelayed(settleCheck, ORIENTATION_SETTLE_MS)
+        }
+        reportWindow()
+        caption.apply(s.caption)
+        videoLayer?.setSound(s.videoSound)
+        if (previous?.fillMode != s.fillMode) videoLayer?.relayout()
+        updateCaptionOffsets()
+        updateHint()
+        updateEmpty()
+    }
+
+    /** The texts and the clock in the language of [s]; the hint and the empty state are filled by their own updates. */
+    private fun applyLanguage(s: Settings) {
+        val locale = locale(s.language)
+        if (locale != shownLocale) {
+            shownLocale = locale
+            localized = localizedResources(locale)
             loading.text = text(R.string.loading)
             findViewById<TextView>(R.id.empty_title).text = text(if (safeMode) R.string.safe_title else R.string.empty_title)
             emptyCodeLabel.text = text(R.string.pairing_code)
@@ -528,19 +599,7 @@ class DisplayActivity : Activity() {
             emptyQr.text = text(R.string.qr_scan)
             hintQr.text = text(R.string.qr_scan)
         }
-        requestedOrientation =
-            if (s.orientation == Orientation.LANDSCAPE) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            }
-        clock.apply(s.clock, locale(s.language))
-        caption.apply(s.caption)
-        videoLayer?.setSound(s.videoSound)
-        if (previous?.fillMode != s.fillMode || previous?.orientation != s.orientation) videoLayer?.relayout()
-        updateCaptionOffsets()
-        updateHint()
-        updateEmpty()
+        clock.apply(s.clock, locale)
     }
 
     private fun render(state: SlideState) {
@@ -583,8 +642,7 @@ class DisplayActivity : Activity() {
     private fun presentationOf(photo: PhotoEntry): Presentation? {
         val c = core ?: return null
         val s = settings ?: return null
-        val screen = RenderSizes.screen(c.platform.screenWidth, c.platform.screenHeight, s.orientation)
-        return Presentation.of(photo.shownWidth, photo.shownHeight, screen, photo.crop, s.fillMode)
+        return Presentation.of(photo.shownWidth, photo.shownHeight, c.shownScreen(), photo.crop, s.fillMode)
     }
 
     /** Tells the core whether the hint or the empty state shows pairing now ([pairingShownOnFrame]). */
@@ -669,7 +727,8 @@ class DisplayActivity : Activity() {
     private fun updateEmpty() {
         val c = core ?: return
         val address = c.adminUrl()
-        val reachable = address != null && !c.settings.localOnly.value
+        val localOnly = c.settings.localOnly.value
+        val reachable = address != null && !localOnly
         val portTaken = c.serverState.value is ServerState.Failed
         if (safeMode) {
             emptyBody.text = if (reachable) text(R.string.safe_body, address!!) else text(R.string.safe_body_unreachable)
@@ -683,6 +742,7 @@ class DisplayActivity : Activity() {
             if (root.absolutePath.startsWith(filesDir.absolutePath)) {
                 when {
                     reachable -> text(R.string.empty_body_internal, address!!)
+                    localOnly -> text(R.string.empty_local_only_internal)
                     portTaken -> text(R.string.empty_port_taken_internal)
                     else -> text(R.string.empty_no_network_internal)
                 }
@@ -690,6 +750,7 @@ class DisplayActivity : Activity() {
                 val folder = if (root.absolutePath.startsWith(shared.absolutePath)) root.relativeTo(shared).path else root.path
                 when {
                     reachable -> text(R.string.empty_body, address!!, folder)
+                    localOnly -> text(R.string.empty_local_only, folder)
                     portTaken -> text(R.string.empty_port_taken, folder)
                     else -> text(R.string.empty_no_network, folder)
                 }
@@ -782,7 +843,9 @@ class DisplayActivity : Activity() {
 
     /**
      * Landscape: the QR code to the right of the empty state's text and at the end of the hint row.
-     * Portrait: the QR code above both.
+     * Portrait: the QR code above both. In landscape the text column has a weight, so that the row measures the QR code
+     * first and the text wraps into the rest, however few dp the screen has (spec `slideshow-display`, "QR code next to
+     * the text of the empty state").
      */
     private fun arrangeForOrientation() {
         val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -791,6 +854,12 @@ class DisplayActivity : Activity() {
         emptyState.orientation = if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         emptyState.removeView(emptyQr)
         emptyState.addView(emptyQr, if (portrait) 0 else 1)
+        findViewById<View>(R.id.empty_text).layoutParams =
+            if (portrait) {
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            } else {
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
         (hintQr.parent as LinearLayout).removeView(hintQr)
         if (portrait) hint.addView(hintQr, 0) else hintRow.addView(hintQr)
     }
@@ -799,19 +868,27 @@ class DisplayActivity : Activity() {
     private fun androidSettingsIntent(): Intent? =
         Intent(AndroidSettings.ACTION_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .takeIf { packageManager.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY) != null }
+            .takeIf(::resolves)
 
-    private fun openAndroidSettings(
+    /** Whether the device has an activity for [intent] (spec `kiosk-host`, "System screen that cannot be opened"). */
+    private fun resolves(intent: Intent): Boolean = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+
+    /**
+     * Opens the system screen [intent] of the device menu with a system-screen record for [reason]. A start that fails
+     * withdraws the record and leaves the slideshow in front (spec `kiosk-host`, "System screen that cannot be opened").
+     */
+    private fun openSystemScreen(
         core: FrameCore,
+        reason: String,
         intent: Intent,
     ) {
-        core.systemScreenOpened("android settings")
+        core.systemScreenOpened(reason)
         try {
             startActivity(intent)
         } catch (e: RuntimeException) {
             // Gone between the check and the start, or refused by the system: nothing opened, so nothing is held.
             core.systemScreenClosed()
-            core.log.w("app", "Android's settings could not be opened: ${e.message}")
+            core.log.w("app", "The system screen ($reason) could not be opened: ${e.message}")
         }
     }
 
@@ -832,25 +909,24 @@ class DisplayActivity : Activity() {
                 text(if (localOnly) R.string.menu_local_only_on else R.string.menu_local_only_off) to {
                     c.setLocalOnly(!localOnly).also { updateHint() }
                 },
-                text(if (admin) R.string.menu_admin_on else R.string.menu_admin_off) to {
-                    if (admin) {
-                        confirmAdminOff(power)
-                    } else {
+                // Withdrawing device administration opens no screen; allowing it needs Android's screen for it.
+                if (admin) {
+                    text(R.string.menu_admin_on) to { confirmAdminOff(power) }
+                } else {
+                    power.activationIntent(text(R.string.admin_explanation)).takeIf(::resolves)?.let { intent ->
                         // The Frameo's firmware may end the app when another activity starts: a planned end, not a crash.
-                        c.systemScreenOpened("device administration")
-                        startActivity(power.activationIntent(text(R.string.admin_explanation)))
+                        text(R.string.menu_admin_off) to { openSystemScreen(c, "device administration", intent) }
                     }
                 },
-                brightness.permissionIntent()?.let { intent ->
+                brightness.permissionIntent()?.takeIf(::resolves)?.let { intent ->
                     text(if (brightness.available) R.string.menu_brightness_on else R.string.menu_brightness_off) to {
                         // As for device administration, the Frameo's firmware may end the app when the screen opens.
-                        c.systemScreenOpened("brightness permission")
-                        startActivity(intent)
+                        openSystemScreen(c, "brightness permission", intent)
                     }
                 },
                 // Android's settings (spec `kiosk-host`, "Android settings from the device menu"), also in safe mode.
                 androidSettingsIntent().takeIf { c.androidSettingsOffered }?.let { intent ->
-                    text(R.string.menu_android_settings) to { openAndroidSettings(c, intent) }
+                    text(R.string.menu_android_settings) to { openSystemScreen(c, "android settings", intent) }
                 },
                 text(R.string.menu_reset) to { confirmReset(c) },
                 (text(R.string.menu_update, update.readyVersion.orEmpty()) to { installUpdate(c) })
@@ -959,9 +1035,9 @@ class DisplayActivity : Activity() {
     /** Language on the frame, the same as for the core's place names; it changes without restart. */
     private fun locale(language: FrameLanguage): Locale = language.locale((application as FrameApp).core.platform)
 
-    private fun localizedResources(language: FrameLanguage): Resources {
+    private fun localizedResources(locale: Locale): Resources {
         val config = Configuration(resources.configuration)
-        config.setLocale(locale(language))
+        config.setLocale(locale)
         return createConfigurationContext(config).resources
     }
 
@@ -970,11 +1046,25 @@ class DisplayActivity : Activity() {
         vararg args: Any,
     ): String = (localized ?: resources).getString(id, *args)
 
+    /** Whether [event], in the coordinates of the window, lies on this view. */
+    private fun View.covers(event: MotionEvent): Boolean {
+        val (left, top) = IntArray(2).also(::getLocationInWindow)
+        return event.x >= left && event.x < left + width && event.y >= top && event.y < top + height
+    }
+
     private inner class GestureListener : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            setHintVisible(!hintVisible)
+            // The button has taken the tap already (spec `slideshow-display`, "Pause button in the hint").
+            if (hintPause.isShown && hintPause.covers(e)) return true
+            val requested =
+                core
+                    ?.pairing
+                    ?.display
+                    ?.value
+                    ?.requested == true
+            setHintVisible(!hintVisible, autoHide = !requested)
             return true
         }
 
@@ -1005,6 +1095,9 @@ class DisplayActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         const val REIMMERSE_MS = 3_000L
+
+        /** How long a window in the other format than the requested one waits before it counts (design decision 2). */
+        const val ORIENTATION_SETTLE_MS = 2_000L
         const val CORNER_PRESS_MS = 3_000L
         const val CORNER_FRACTION = 0.15f
         const val HINT_CODE_SP = 34f

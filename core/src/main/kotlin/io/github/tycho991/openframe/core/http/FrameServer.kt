@@ -58,6 +58,8 @@ class FrameServer(
         try {
             s.startServer()
         } catch (e: Exception) {
+            // The socket of the failed attempt is closed now, not when the garbage collector finds it.
+            runCatching { s.stop() }
             // The same message on every retry collapses in the log.
             log.e(TAG, "Server could not bind $host:$port: $e")
             _state.value = ServerState.Failed(e.toString())

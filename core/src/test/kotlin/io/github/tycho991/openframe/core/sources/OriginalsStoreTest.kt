@@ -49,6 +49,17 @@ class OriginalsStoreTest {
 
     private fun entry(n: Int) = PhotoEntry("nextcloud-$n", "nextcloud", "p$n.jpg", 1, 1, 0, 0, 0, 1)
 
+    /** Spec `remote-sources` › Originals survive a power cut › Original of 0 bytes. */
+    @Test
+    fun `An original of 0 bytes counts as missing`() {
+        val store = store(File(dir, "originals"))
+        val e = entry(1)
+        store.fileOf(e).writeBytes(ByteArray(0))
+        assertFalse(store.has(e))
+        store.fileOf(e).writeBytes(ByteArray(1))
+        assertTrue(store.has(e))
+    }
+
     @Test
     fun `A sync lists the folder once, not once per budget check`() {
         val log = AppLog(TestClock())

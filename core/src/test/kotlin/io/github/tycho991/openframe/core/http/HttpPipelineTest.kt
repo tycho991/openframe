@@ -145,6 +145,29 @@ class HttpPipelineTest {
         assertEquals(404, http.get("/something").statusCode())
     }
 
+    /** Spec `admin-access`: Method not allowed on a known path › Login path with GET. */
+    @Test
+    fun `A known path with another method answers 405 and does not fall back`() {
+        val sources =
+            Router().apply {
+                post("/api/v1/sources/login") { HttpResponse.noContent() }
+                get("/api/v1/sources/login/{flowId}") { HttpResponse.noContent() }
+                get("/api/v1/sources/{sourceId}") { HttpResponse.noContent() }
+                delete("/api/v1/sources/{sourceId}") { HttpResponse.noContent() }
+                post("/api/v1/sources/{sourceId}/sync") { HttpResponse.noContent() }
+            }
+        assertEquals(RouteMatch.MethodNotAllowed(setOf(Method.POST)), sources.match(Method.GET, "/api/v1/sources/login"))
+        assertEquals(RouteMatch.MethodNotAllowed(setOf(Method.GET)), sources.match(Method.POST, "/api/v1/sources/login/x"))
+        assertEquals("/api/v1/sources/{sourceId}", (sources.match(Method.GET, "/api/v1/sources/abc") as RouteMatch.Found).route.pattern)
+        assertEquals(
+            "/api/v1/sources/{sourceId}/sync",
+            (sources.match(Method.POST, "/api/v1/sources/abc/sync") as RouteMatch.Found).route.pattern,
+        )
+        val res = TestHttp(HttpPipeline(sources, authenticator, AppLog(TestClock()))::handle).use { it.get("/api/v1/sources/login") }
+        assertEquals(405, res.statusCode())
+        assertEquals("POST", res.headers().firstValue("allow").get())
+    }
+
     @Test
     fun `Connection stays usable after an unread body`() {
         repeat(3) {

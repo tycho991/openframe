@@ -7,12 +7,13 @@ import io.github.tycho991.openframe.core.platform.RawBrightness
 import io.github.tycho991.openframe.core.settings.BrightnessMode
 import io.github.tycho991.openframe.core.settings.BrightnessSettings
 import io.github.tycho991.openframe.core.settings.DisplayScheduleSettings
-import io.github.tycho991.openframe.core.settings.DisplayWindow
 import io.github.tycho991.openframe.core.settings.Settings
 import io.github.tycho991.openframe.core.store.JsonStore
 import io.github.tycho991.openframe.core.testing.FakeDisplayPower
 import io.github.tycho991.openframe.core.testing.FakeScreenBrightness
 import io.github.tycho991.openframe.core.testing.TestClock
+import io.github.tycho991.openframe.core.testing.Window
+import io.github.tycho991.openframe.core.testing.withWindows
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +46,7 @@ class BrightnessControllerTest {
     private val clock = TestClock(Instant.parse("2026-10-21T12:00:00Z"))
     private val power = FakeDisplayPower()
     private val screen = FakeScreenBrightness(value = RawBrightness(128, auto = false))
-    private val dimmed = DisplayScheduleSettings(enabled = true, weekdays = DisplayWindow("07:00", "22:00", "20:30"))
+    private val dimmed = DisplayScheduleSettings(enabled = true).withWindows(weekdays = Window("07:00", "22:00", "20:30"))
     private val settings =
         MutableStateFlow(Settings(name = "Frame", displaySchedule = dimmed, brightness = BrightnessSettings(BrightnessMode.MANUAL, 40)))
     private val log = AppLog(clock)
@@ -380,7 +381,7 @@ class BrightnessControllerTest {
         start()
         until("2026-10-21T21:00")
         assertEquals(raw(20), screen.current)
-        change { it.copy(displaySchedule = it.displaySchedule.copy(weekdays = DisplayWindow("07:00", "22:00"))) }
+        change { it.copy(displaySchedule = it.displaySchedule.withWindows(weekdays = Window("07:00", "22:00"))) }
         minutes(1)
         assertEquals(raw(40), screen.current)
     }
@@ -396,11 +397,11 @@ class BrightnessControllerTest {
 
     @Test
     fun `Dim time moved so that the evening dims now`() {
-        change { it.copy(displaySchedule = it.displaySchedule.copy(weekdays = DisplayWindow("07:00", "22:00", "21:30"))) }
+        change { it.copy(displaySchedule = it.displaySchedule.withWindows(weekdays = Window("07:00", "22:00", "21:30"))) }
         start()
         until("2026-10-21T21:00")
         assertEquals(raw(40), screen.current)
-        change { it.copy(displaySchedule = it.displaySchedule.copy(weekdays = DisplayWindow("07:00", "22:00", "20:45"))) }
+        change { it.copy(displaySchedule = it.displaySchedule.withWindows(weekdays = Window("07:00", "22:00", "20:45"))) }
         minutes(1)
         assertTrue(screen.current.value in raw(20).value + 1 until raw(40).value, "half way through the fade: ${screen.current}")
         until("2026-10-21T21:15")

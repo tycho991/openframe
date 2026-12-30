@@ -1,10 +1,12 @@
 package io.github.tycho991.openframe.android
 
 import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
+import android.net.Uri
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
@@ -43,6 +45,8 @@ class AndroidSettingsMenuTest {
     private lateinit var core: FrameCore
     private val settingsIntent = Intent(Settings.ACTION_SETTINGS)
     private val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    private val adminIntent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+    private val brightnessIntent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${app.packageName}"))
 
     @After
     fun stop() {
@@ -70,8 +74,13 @@ class AndroidSettingsMenuTest {
         settings: Boolean = true,
         platform: TestCore.Platform = TestCore.Platform(),
         health: Health = app.health,
+        systemScreens: Boolean = true,
     ) {
         if (settings) resolves(settingsIntent, "com.android.settings")
+        if (systemScreens) {
+            resolves(adminIntent, "com.android.settings")
+            resolves(brightnessIntent, "com.android.settings")
+        }
         core = TestCore.create(File(app.cacheDir, "menu-core-${System.nanoTime()}"), platform = platform, health = health)
         app.coreFactory = { core }
         runBlocking { core.start() }
@@ -83,8 +92,9 @@ class AndroidSettingsMenuTest {
         settings: Boolean = true,
         platform: TestCore.Platform = TestCore.Platform(),
         health: Health = app.health,
+        systemScreens: Boolean = true,
     ): ActivityController<DisplayActivity> {
-        startCore(settings, platform, health)
+        startCore(settings, platform, health, systemScreens)
         val controller = Robolectric.buildActivity(DisplayActivity::class.java).setup()
         idle()
         return controller
@@ -260,5 +270,31 @@ class AndroidSettingsMenuTest {
         idle()
         waitForLog("Display hold ended")
         assertEquals(1, logged("openframe is not the HOME app (com.example.launcher)").size)
+    }
+
+    /** `kiosk-host` › System screen that cannot be opened › No screen for the brightness permission. */
+    @Test
+    fun `No brightness entry without an activity for it`() {
+        val entries = items(openMenu(display(systemScreens = false).get()))
+        assertFalse(entries.toString(), entries.any { it.startsWith("Brightness control") })
+        assertFalse("allowing the display schedule needs its screen as well", entries.any { it.startsWith("Display schedule") })
+        assertTrue(entries.toString(), entries.contains("Android settings"))
+        assertTrue(entries.toString(), entries.contains("Unpair all devices"))
+    }
+
+    /** `kiosk-host` › System screen that cannot be opened › Start refused. */
+    @Test
+    fun `A refused start withdraws the record and keeps the slideshow`() {
+        val activity = display().get()
+        val menu = openMenu(activity)
+        // Gone between building the menu and the choice: Android refuses the start.
+        shadowOf(app.packageManager).removeResolveInfosForIntent(adminIntent, "com.android.settings")
+        shadowOf(app).checkActivities(true)
+        shadowOf(menu).clickOnItem(items(menu).indexOfFirst { it.startsWith("Display schedule") })
+        idle()
+        assertFalse(activity.isFinishing)
+        assertFalse(app.health.state.value.systemScreenOpen)
+        assertFalse(app.journal.systemScreenOpen(SystemClock.elapsedRealtime()))
+        waitForLog("could not be opened")
     }
 }

@@ -148,10 +148,22 @@ update and info.
 
 ## Display off at night
 
-The frame can switch its display off and on by a schedule, with one window for weekdays and one for the weekend, set
-in the admin interface under "Settings". The display is really off, as after the power button, with the backlight
-off. The power button wakes it at night; it goes off again a few minutes after the last touch. "Turn display off" in
-the settings switches it until the next switching time.
+The frame can switch its display off and on by a weekly plan, set in the admin interface under "Settings". Each day
+from Monday to Sunday has up to four windows in which the display is on, and a day without windows stays off. The
+settings show the week as a grid: drag a block to move it or its ends to change it (snapping to 15 minutes), type
+exact times for the selected block, and copy a day to other days. A window ends at 24:00 at the latest; for a night
+across midnight, end one day's window at 24:00 and start the next day's at 00:00, and the display stays on through
+it. The display is really off, as after the power button, with the backlight off. The power button wakes it at
+night; it goes off again a few minutes after the last touch. "Turn display off" in the settings switches it until the
+next switching time.
+
+In the API the plan is `displaySchedule.week`, one object per day with `windows` (`"HH:MM-HH:MM"`) and `dim`; a patch
+replaces each day it names as a whole. The former `weekdays` and `weekend` windows have left the API, a breaking
+change for clients and automations that set them. A frame updated from an earlier version converts its stored windows
+to the week when it starts, with the same switching and dim times: a window across midnight becomes one until 24:00
+and one from 00:00 the next day, and the same on and off time becomes a whole day. A dim time at 00:00 becomes 23:59 of
+the day before. One that would now hold through the next day, because its window touched that day's, is left out and
+named in the log.
 
 For this openframe has to be a **device administrator**. It asks for nothing but locking the screen, which is what
 switching the display off is to Android. Activate it once on the frame: press a corner for three seconds, choose
@@ -181,9 +193,10 @@ During a fade, a change on the device stops the fade until its phase ends.
 
 The display schedule dims the display at night in one of two modes:
 
-- **At a fixed time.** Each window can have a dim time of its own. From it the display fades over 30 minutes to the
-  dimmed brightness and keeps it until it goes off, also while it is woken at night; the next morning the normal
-  brightness applies again.
+- **At a fixed time.** Each day can have a dim time of its own, inside one of its windows. From it the display fades
+  over 30 minutes to the dimmed brightness and keeps it until it goes off, also while it is woken at night, and
+  across midnight into a window of the next day that touches it; the next morning the normal brightness applies
+  again.
 - **By the sun.** The frame needs its place, chosen by name in the settings from the shipped place data; it is stored
   only on the frame. While the sun is at −0.833° or higher (sunrise and sunset) the normal brightness applies, at −6°
   or lower (the end of civil dusk) the dimmed one, and in between the display fades by the sun's elevation, in the
@@ -244,8 +257,10 @@ next to the place setting; `SOURCE.txt` next to the data, and the same note unde
 dumps it was built from and the changes. The data is regenerated on purpose, not on every build:
 
 ```bash
-# Dumps from https://download.geonames.org/export/dump/, into a folder outside the repository
-python3 scripts/build-places.py cities500.zip alternateNamesV2.zip admin1CodesASCII.txt core/src/main/resources/places
+# Dumps into a folder outside the repository; -R keeps the server's timestamps, which date the .txt file
+curl -R --remote-name-all https://download.geonames.org/export/dump/{cities500.zip,alternateNamesV2.zip,admin1CodesASCII.txt}
+python3 scripts/build-places.py <folder>/cities500.zip <folder>/alternateNamesV2.zip <folder>/admin1CodesASCII.txt \
+  core/src/main/resources/places
 ```
 
 ## Videos
@@ -257,8 +272,12 @@ API and the admin interface still call every item a photo.
 - **Formats**: MP4 (also `.m4v`), QuickTime (`.mov`), 3GP and WebM, told by their content. A video is taken only if
   a decoder of the device plays its video track at its size and frame rate; otherwise it is listed under skipped
   files as "not supported". There is no transcoding. H.264 up to 1080p plays on every target device; HEVC and 4K
-  depend on the device. iPhones record HEVC by default: choose "Most Compatible" under Settings › Camera › Formats
-  for clips meant for the frame.
+  depend on the device. HEVC is taken only where the device has a hardware decoder for it: the software decoders of
+  older devices are too slow for camera clips, and some crash or are not used by the device's player. iPhones record
+  HEVC by default: choose "Most Compatible" under Settings › Camera › Formats for clips meant for the frame.
+- **Weak GPUs**: on frames with a slow GPU (for example an RK3126) a 1080p clip plays, but stutters at about
+  23 frames per second, because each frame is copied for the video view. 720p plays smoothly there; convert clips for
+  such a frame to 720p.
 - **Length**: a video plays once and to its end, however long it is. A clip shorter than the interval keeps its last
   frame until the interval is over. Next, previous and pause work during playback, on the frame and through the API.
 - **Sound**: videos play muted. "Sound of videos" in the settings turns sound on for all videos, at Android's media
@@ -611,7 +630,11 @@ Changes are planned as an OpenSpec change (proposal, specs, design, tasks under
 4. `/openspec-archive-change` or `openspec archive <name> --yes`
 
 The skills live in `.agents/skills/`; `.claude/skills/` holds links to them. `/openspec` is the
-starting point when no other skill fits.
+starting point when no other skill fits. The project uses OpenSpec's `core` profile, which installs seven
+skills: `openspec`, `openspec-explore`, `openspec-propose`, `openspec-apply-change`,
+`openspec-update-change`, `openspec-sync-specs` and `openspec-archive-change`. The `/openspec` router also
+names the skills of the other profile (new, continue, ff, verify, bulk-archive, onboard); they are not
+installed here, so use the seven above.
 
 Node and OpenSpec are pinned in `.mise.toml`. Renovate raises the version by PR, and
 the workflow `renovate-artifacts` pushes the regenerated skills to its branch. By hand,
@@ -625,4 +648,16 @@ git add -A && git commit -m "Update OpenSpec skills"
 ```
 
 The drift check in `.github/workflows/openspec-drift.yml` makes sure that the
-committed skills and their links match the pinned version exactly.
+committed skills and their links match the pinned version exactly, and that every entry of
+`.claude/skills/` is a link to the skill of the same name. `renovate-artifacts` pushes only
+`openspec` and `openspec-*` skills and their links, and under `.claude/commands/` only deletions.
+
+**Accepted risk: OpenSpec's own dependencies are not locked.** `.mise.toml` pins the
+`@fission-ai/openspec` package, and Renovate raises it only after its minimum release age, but mise
+installs it with `npm install -g`, which resolves the package's dependency ranges anew at every
+install, without a lock file and without a minimum age. A dependency release published minutes
+earlier can therefore run on a developer machine or in CI. mise installs with `--ignore-scripts`,
+and in CI OpenSpec runs only in jobs with a read-only token and no secrets (`openspec-drift` and the
+`regenerate` job of `renovate-artifacts`, whose patch the `push` job checks against its allowlist).
+Installing it from a committed lock file would close the gap; it is left open because mise's npm
+backend has no lock file and a separate install path would replace the one-line pin.
