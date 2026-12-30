@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.3](https://github.com/tycho991/openframe/compare/v0.22.2...v0.22.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update dependency svelte to v5.61.1 ([#201](https://github.com/tycho991/openframe/issues/201)) ([9b2bd08](https://github.com/tycho991/openframe/commit/9b2bd0885529a070c6bd3b045f4a3e991f1ffe5b))
+
 ## [0.22.2](https://github.com/tycho991/openframe/compare/v0.22.1...v0.22.2) (2026-12-28)
 
 
