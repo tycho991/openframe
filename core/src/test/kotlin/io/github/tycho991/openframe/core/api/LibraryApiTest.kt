@@ -1021,8 +1021,8 @@ class LibraryApiTest {
         assertEquals(204, frame.send("DELETE", "/api/v1/photos/$id").statusCode())
         assertFalse(File(frame.photos, "holiday/a.jpg").exists())
         assertEquals(0, page().total)
-        frame.core.cache.awaitDeletions()
-        assertEquals(0, File(frame.dirs.cache, RenderCache.FOLDER).list()!!.size, "rendered sizes removed")
+        // The slideshow's display size may still be rendering: the worker deletes its `.tmp` file when it is done.
+        waitFor(message = "rendered sizes removed") { File(frame.dirs.cache, RenderCache.FOLDER).list()!!.isEmpty() }
         assertTrue(frame.notified.any { it.name == "a.jpg" }, "reported to the MediaStore")
         assertEquals(404, frame.send("DELETE", "/api/v1/photos/$id").statusCode())
     }
