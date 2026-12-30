@@ -444,6 +444,104 @@ class RemoteSourceTest {
         assertEquals(emptyList<String>(), remote.downloads)
     }
 
+    /** Spec `remote-sources` › Originals survive a power cut › Original of 0 bytes. */
+    @Test
+    fun `An original of 0 bytes is fetched again by a rendering and by a sync`() {
+        remote.put("a.jpg", jpg(), "e1")
+        sync()
+        val photo = photos().getValue("a.jpg")
+        originals.fileOf(photo).writeBytes(ByteArray(0))
+        remote.downloads.clear()
+        assertEquals(jpg().size.toLong(), source.original(photo).length())
+        assertEquals(listOf("a.jpg"), remote.downloads)
+
+        originals.fileOf(photo).writeBytes(ByteArray(0))
+        remote.downloads.clear()
+        sync()
+        assertEquals(listOf("a.jpg"), remote.downloads)
+        assertEquals(jpg().size.toLong(), originals.fileOf(photo).length())
+    }
+
+    /** Spec `remote-sources` › Quarantine kept by a sync › Crash during the sync. */
+    @Test
+    fun `A sync keeps a quarantine set while it ran`() {
+        remote.put("a.jpg", jpg(), "e1")
+        sync()
+        val id = photos().getValue("a.jpg").id
+        originals.fileOf(photos().getValue("a.jpg")).delete()
+        // The decoder crashes on the photo while the sync fetches its original again.
+        val crashing =
+            object : MediaEngine by engine {
+                override fun probe(file: File): MediaInfo {
+                    index.edit { it.put(it.get(id)!!.let { p -> p.copy(quarantinedVersion = p.version) }) }
+                    return engine.probe(file)
+                }
+            }
+        runBlocking { RemoteSource("nextcloud", { configs.get("nextcloud") }, kind, index, crashing, originals, log).scan() }
+        assertTrue(photos().getValue("a.jpg").quarantined)
+    }
+
+    /** Spec `remote-sources` › Quarantine kept by a sync › Retry during the sync. */
+    @Test
+    fun `A sync keeps a retry made while it ran`() {
+        remote.put("a.jpg", jpg(), "e1")
+        sync()
+        val id = photos().getValue("a.jpg").id
+        index.edit { it.put(it.get(id)!!.let { p -> p.copy(quarantinedVersion = p.version) }) }
+        originals.fileOf(photos().getValue("a.jpg")).delete()
+        // The user retries the photo while the sync fetches its original again.
+        val retrying =
+            object : MediaEngine by engine {
+                override fun probe(file: File): MediaInfo {
+                    index.edit { it.put(it.get(id)!!.copy(quarantinedVersion = null)) }
+                    return engine.probe(file)
+                }
+            }
+        runBlocking { RemoteSource("nextcloud", { configs.get("nextcloud") }, kind, index, retrying, originals, log).scan() }
+        assertFalse(photos().getValue("a.jpg").quarantined)
+    }
+
+    /** Spec `remote-sources` › A download holds up only its own photo › Long download; design decision 3 of `core-storage-fixes`. */
+    @Test
+    fun `A slow download holds up no other photo`() {
+        // Two photos whose IDs shared one of the 16 locks before: a hold on the first held up the second.
+        val paths = (0 until 1000).map { "p$it.jpg" }
+        val (slow, other) =
+            paths
+                .groupBy { (PhotoEntry.idFor("nextcloud", it).hashCode() and Int.MAX_VALUE) % 16 }
+                .values
+                .first { it.size >= 2 }
+        remote.put(slow, jpg(), "e1")
+        remote.put(other, jpg(), "e2")
+        sync()
+        val slowPhoto = photos().getValue(slow)
+        val otherPhoto = photos().getValue(other)
+        originals.fileOf(slowPhoto).delete()
+        originals.fileOf(otherPhoto).delete()
+        val holding = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        remote.beforeDownload = {
+            if (it.path == slow) {
+                holding.countDown()
+                release.await()
+            }
+        }
+        val pool =
+            java.util.concurrent.Executors
+                .newFixedThreadPool(2)
+        try {
+            val first = pool.submit<File> { source.original(slowPhoto) }
+            assertTrue(holding.await(10, java.util.concurrent.TimeUnit.SECONDS), "the slow download started")
+            val second = pool.submit<File> { source.original(otherPhoto) }
+            assertEquals(jpg().size.toLong(), second.get(10, java.util.concurrent.TimeUnit.SECONDS).length())
+            release.countDown()
+            assertEquals(jpg().size.toLong(), first.get(10, java.util.concurrent.TimeUnit.SECONDS).length())
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+    }
+
     @Test
     fun `A removed original comes back by a sync while the budget has room`() {
         remote.put("a.jpg", jpg(), "e1")

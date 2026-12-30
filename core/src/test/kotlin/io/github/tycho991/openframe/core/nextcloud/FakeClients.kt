@@ -82,8 +82,11 @@ class FakeLoginFlow(
 
     @Volatile var startFailure: SourceException? = null
 
+    /** Thrown when the approval is asked for. */
+    @Volatile var pollFailure: SourceException? = null
+
     /** Thrown when the user ID is asked for after the approval. */
-    @Volatile var userIdFailure: SourceException? = null
+    @Volatile var userIdFailure: Exception? = null
 
     @Volatile var revoked = 0
 
@@ -131,6 +134,7 @@ class FakeLoginFlow(
     }
 
     override fun poll(start: LoginStart): LoginPoll {
+        pollFailure?.let { throw it }
         val user = approvals[start.pollToken] ?: (if (approved) userId else return LoginPoll.Pending)
         if (donePollDelayMs > 0) Thread.sleep(donePollDelayMs)
         poll = start

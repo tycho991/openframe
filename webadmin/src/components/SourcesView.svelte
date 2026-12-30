@@ -1,17 +1,20 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ApiError, type Source } from "../lib/api/client";
   import { errorMessage, errorText } from "../lib/i18n/errors";
   import { t } from "../lib/i18n/i18n.svelte";
-  import { isPlainHttp, isShareLink, isWebAddress, MAX_SOURCES, pollLogin } from "../lib/sources";
+  import { isPlainHttp, isShareLink, isWebAddress, MAX_SOURCES } from "../lib/sources";
   import { drafts } from "../lib/drafts.svelte";
   import { LIMITS } from "../lib/limits";
+  import { logins, type LoginEnd } from "../lib/logins.svelte";
   import { poll } from "../lib/poll";
   import { api } from "../lib/session.svelte";
   import SourceCard from "./SourceCard.svelte";
 
   let sources = $state<Source[] | null>(null);
   let error = $state<string | null>(null);
-  let tab = $state<"share" | "account">("share");
+  // A login that was started before the user left the section goes on (spec web-admin, "Account login goes on").
+  let tab = $state<"share" | "account">(logins.account ? "account" : "share");
 
   let link = $state("");
   let password = $state("");
@@ -22,9 +25,10 @@
   let shareMessage = $state<string | null>(null);
   let adding = $state(false);
 
-  let serverUrl = $state("");
+  let serverUrl = $state(logins.account?.serverUrl ?? "");
   let serverError = $state<string | null>(null);
-  let login = $state<{ flowId: string; loginUrl: string } | null>(null);
+  /** The login that waits for the approval in the other tab. */
+  const login = $derived(logins.account?.end ? null : logins.account);
   let loginMessage = $state<string | null>(null);
   let loginDetail = $state<string | null>(null);
   // While a login is being started: one click and a double click start one login (spec web-admin).
@@ -38,6 +42,8 @@
     // A draft of a source that is gone goes with it.
     for (const id of [...drafts.sources.keys()])
       if (!list.some((s) => s.id === id)) drafts.sources.delete(id);
+    for (const id of [...logins.confirmations.keys()])
+      if (!list.some((s) => s.id === id)) logins.endConfirmation(id);
   }
 
   // The status of a running sync and a change on another device show up without a reload, while the tab is visible.
@@ -53,33 +59,28 @@
     sourcesPoll.refresh();
   }
 
-  // While the user approves in the other tab, ask the frame every two seconds: one question at a time, and an answer
-  // that comes after the flow was cancelled or ended is dropped.
+  // The login ended, now or while another section was open.
   $effect(() => {
-    if (!login) return;
-    return pollLogin(
-      api.pollSourceLogin,
-      login.flowId,
-      (outcome) => {
-        login = null;
-        if (outcome.state === "expired") loginMessage = t("sources.loginExpired");
-        else if (outcome.state === "failed") {
-          loginMessage = t("sources.loginFailed", {
-            message: outcome.error.reason ? t(outcome.error.reason) : outcome.error.text,
-          });
-          loginDetail = outcome.error.detail;
-        } else {
-          loginMessage = null;
-          serverUrl = "";
-          void load();
-        }
-      },
-      (e) => {
-        login = null;
-        loginMessage = errorText(e);
-      },
-    );
+    const end = logins.account?.end;
+    if (end) untrack(() => loginEnded(end));
   });
+
+  function loginEnded(end: LoginEnd) {
+    logins.endAccount();
+    loginDetail = null;
+    if (end.state === "expired") loginMessage = t("sources.loginExpired");
+    else if (end.state === "error") loginMessage = errorText(end.error);
+    else if (end.state === "failed") {
+      loginMessage = t("sources.loginFailed", {
+        message: end.error.reason ? t(end.error.reason) : end.error.text,
+      });
+      loginDetail = end.error.detail;
+    } else {
+      loginMessage = null;
+      serverUrl = "";
+      load();
+    }
+  }
 
   async function addShare(event: SubmitEvent) {
     event.preventDefault();
@@ -96,6 +97,8 @@
         ...(name.trim() ? { name: name.trim() } : {}),
       });
       link = password = name = "";
+      // A poll answer from before the add would hide the new source again (spec web-admin, "New share stays visible").
+      sourcesPoll.invalidate();
       // At once, so that it shows its first sync running.
       sources = [...(sources ?? []).filter((s) => s.id !== added.id), added];
     } catch (e) {
@@ -123,7 +126,7 @@
         loginMessage = t("sources.loginUrlInvalid");
         return;
       }
-      login = { flowId: started.flowId, loginUrl: started.loginUrl };
+      logins.startAccount(api.pollSourceLogin, started, serverUrl);
       window.open(started.loginUrl, "_blank", "noopener");
     } catch (e) {
       if (e instanceof ApiError && e.fields["serverUrl"]) serverError = t("sources.serverInvalid");
@@ -263,7 +266,7 @@
             <p role="status">{t("sources.waiting")}</p>
             <p>
               <a href={login.loginUrl} target="_blank" rel="noopener noreferrer">{t("sources.openLogin")}</a>
-              <button type="button" onclick={() => (login = null)}>{t("sources.cancelLogin")}</button>
+              <button type="button" onclick={() => logins.endAccount()}>{t("sources.cancelLogin")}</button>
             </p>
           {:else}
             <div class="actions">

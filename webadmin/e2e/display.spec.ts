@@ -20,10 +20,14 @@ interface DisplayState {
   nextChange: string | null;
 }
 
+interface Day {
+  windows: string[];
+  dim: string | null;
+}
+
 interface Schedule {
   enabled: boolean;
-  weekdays: { on: string; off: string; dim: string | null };
-  weekend: { on: string; off: string; dim: string | null };
+  week: Record<string, Day>;
   wakeMinutes: number;
   dimLevel: number;
   dimMode: string;
@@ -38,14 +42,24 @@ test("Set the schedule", async ({ page }) => {
   await pairInUi(page);
   await page.getByRole("link", { name: "Einstellungen" }).click();
   await page.getByLabel("Display nachts ausschalten").check();
-  await page.getByLabel("Samstag und Sonntag: an um").fill("09:00");
+  await page.getByRole("button", { name: "Samstag, 08:00 bis 23:00" }).click();
+  await page.getByLabel("An um").fill("09:00");
+  await expect(page.getByRole("button", { name: "Samstag, 09:00 bis 23:00" })).toBeVisible();
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status")).toHaveText("Gespeichert");
   const settings = await apiAsBrowser<{ displaySchedule: Schedule }>(page, "/settings");
+  const workday = { windows: ["07:00-22:00"], dim: null };
   expect(settings.displaySchedule).toEqual({
     enabled: true,
-    weekdays: { on: "07:00", off: "22:00", dim: null },
-    weekend: { on: "09:00", off: "23:00", dim: null },
+    week: {
+      monday: workday,
+      tuesday: workday,
+      wednesday: workday,
+      thursday: workday,
+      friday: workday,
+      saturday: { windows: ["09:00-23:00"], dim: null },
+      sunday: { windows: ["08:00-23:00"], dim: null },
+    },
     wakeMinutes: 5,
     dimLevel: 20,
     dimMode: "fixed",
@@ -99,7 +113,8 @@ test("No device administration", async ({ page }) => {
   await expect(page.getByLabel("Display nachts ausschalten")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Display ausschalten" })).toBeDisabled();
   // The times can still be set.
-  await page.getByLabel("Montag bis Freitag: aus um").fill("23:00");
+  await page.getByRole("button", { name: "Montag, 07:00 bis 22:00" }).click();
+  await page.getByLabel("Aus um").fill("23:00");
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status")).toHaveText("Gespeichert");
 });
@@ -114,8 +129,12 @@ test("Switch off now", async ({ page }) => {
     body: {
       displaySchedule: {
         enabled: true,
-        weekdays: { on: "00:00", off: "23:59" },
-        weekend: { on: "00:00", off: "23:59" },
+        week: Object.fromEntries(
+          ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((day) => [
+            day,
+            { windows: ["00:00-23:59"] },
+          ]),
+        ),
       },
     },
   });

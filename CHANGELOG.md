@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.22.2](https://github.com/tycho991/openframe/compare/v0.22.1...v0.22.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ci:** keep Renovate's check reports, retry broken downloads and forbid test.only ([#225](https://github.com/tycho991/openframe/issues/225)) ([e9e82f2](https://github.com/tycho991/openframe/commit/e9e82f2a2eec0011b81da9b0e61bf68f435d84a6))
+* core errors found in the review of 0.22.0 ([#227](https://github.com/tycho991/openframe/issues/227)) ([3fa6f73](https://github.com/tycho991/openframe/commit/3fa6f73cbfa67ceec42b6356d076dcaf745aa3cd))
+* keep logins, comments and input, and make short schedule blocks editable ([#224](https://github.com/tycho991/openframe/issues/224)) ([611425c](https://github.com/tycho991/openframe/commit/611425c1b9f7403a98d2a9d6a1e0b5d3f1ba74e3))
+* keep requested pairing codes up, follow Android's language and show the QR code on small screens ([#226](https://github.com/tycho991/openframe/issues/226)) ([193864c](https://github.com/tycho991/openframe/commit/193864c017c331ab47bd6f1f30d3dabbd063f0fa))
+* open the hint again for a second code request ([#229](https://github.com/tycho991/openframe/issues/229)) ([8914891](https://github.com/tycho991/openframe/commit/8914891708a8af6f40e915608c897036d047f511))
+* report the result of a login again and end a slider drag that led back ([#230](https://github.com/tycho991/openframe/issues/230)) ([e61f8ca](https://github.com/tycho991/openframe/commit/e61f8cae9e47962758a149af991d9a6f6f551d42))
+
+## [0.22.1](https://github.com/tycho991/openframe/compare/v0.22.0...v0.22.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* keep unreadable folders, typed input and the week grid's times ([#219](https://github.com/tycho991/openframe/issues/219)) ([2f4fc89](https://github.com/tycho991/openframe/commit/2f4fc89bb4d0c08932fabb3e728123ac6bde6dd9))
+
+## [0.22.0](https://github.com/tycho991/openframe/compare/v0.21.0...v0.22.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* weekly display schedule with several windows a day ([#217](https://github.com/tycho991/openframe/issues/217))
+
+### Features
+
+* weekly display schedule with several windows a day ([#217](https://github.com/tycho991/openframe/issues/217)) ([78afd18](https://github.com/tycho991/openframe/commit/78afd18476a20ebdceb07ba4ad9bb86e372a6c4d))
+
+
+### Bug Fixes
+
+* **ci:** check the whole checksum file and narrow the renovate-artifacts allowlist ([#207](https://github.com/tycho991/openframe/issues/207)) ([39b1550](https://github.com/tycho991/openframe/commit/39b15508e9991d2af647033b934bb0d5ac962d50))
+* guard the device menu's system screens and fix decoder, refit, notification and HEVC errors ([#210](https://github.com/tycho991/openframe/issues/210)) ([e6fb8dd](https://github.com/tycho991/openframe/commit/e6fb8dd4a3f549a7e172f7503e28bfc6f5122df8))
+* keep originals, renderings and credentials safe across power cuts and odd servers ([#209](https://github.com/tycho991/openframe/issues/209)) ([a6394f7](https://github.com/tycho991/openframe/commit/a6394f7aa289ddc0b9d96580ca13aecc0f9269c4))
+* keep the order right when the photo on screen leaves it ([#198](https://github.com/tycho991/openframe/issues/198)) ([9f1803f](https://github.com/tycho991/openframe/commit/9f1803f8afe213644c32162f4d7ddfeb275b292c))
+* keep the slideshow, server and update dialog going after eight review findings ([#211](https://github.com/tycho991/openframe/issues/211)) ([ab00688](https://github.com/tycho991/openframe/commit/ab006883893090d209faf3e3ab7220176d97696c))
+* keep the web UI right under slow and stale answers ([#208](https://github.com/tycho991/openframe/issues/208)) ([96d4565](https://github.com/tycho991/openframe/commit/96d45656bfe48a15440f9d94c11c9232dbb49d70))
+* render for the format the system keeps the window in ([#214](https://github.com/tycho991/openframe/issues/214)) ([638eb8f](https://github.com/tycho991/openframe/commit/638eb8f9216d553f1a223149965fe624a96c0b39))
+
 ## [0.21.0](https://github.com/tycho991/openframe/compare/v0.20.0...v0.21.0) (2026-12-16)
 
 

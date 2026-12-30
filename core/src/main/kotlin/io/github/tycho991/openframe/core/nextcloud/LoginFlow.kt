@@ -6,8 +6,6 @@ import io.github.tycho991.openframe.core.sources.SourceLimits
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Credentials
 import okhttp3.FormBody
 import okhttp3.HttpUrl
@@ -76,10 +74,11 @@ class OkHttpLoginFlow(
                 .post(EMPTY)
                 .build()
         val json = json(http.execute(request, redirectAllowed = redirectRule(base)).also { http.requireSuccess(it, "The login page") })
-        val poll = json["poll"]?.jsonObject
-        val token = poll?.get("token")?.jsonPrimitive?.contentOrNull
-        val endpoint = poll?.get("endpoint")?.jsonPrimitive?.contentOrNull
-        val login = json["login"]?.jsonPrimitive?.contentOrNull
+        // Safe casts: an answer of the wrong shape is the protocol error below, not an exception of the parser.
+        val poll = json["poll"] as? JsonObject
+        val token = poll.text("token")
+        val endpoint = poll.text("endpoint")
+        val login = json.text("login")
         if (token == null || endpoint == null || login == null) {
             throw SourceException(SourceException.Kind.PROTOCOL, "${base.host} does not answer like a Nextcloud server")
         }
@@ -103,9 +102,9 @@ class OkHttpLoginFlow(
             if (response.code == 404) return LoginPoll.Pending
             http.requireSuccess(response, "The login")
             val json = json(response)
-            val login = json["loginName"]?.jsonPrimitive?.contentOrNull
-            val password = json["appPassword"]?.jsonPrimitive?.contentOrNull
-            val server = json["server"]?.jsonPrimitive?.contentOrNull
+            val login = json.text("loginName")
+            val password = json.text("appPassword")
+            val server = json.text("server")
             if (login == null || password == null) {
                 throw SourceException(SourceException.Kind.PROTOCOL, "The login ended without an app password")
             }
@@ -135,13 +134,7 @@ class OkHttpLoginFlow(
                 .get()
                 .build()
         val json = json(http.execute(request).also { http.requireSuccess(it, "The account") })
-        return json["ocs"]
-            ?.jsonObject
-            ?.get("data")
-            ?.jsonObject
-            ?.get("id")
-            ?.jsonPrimitive
-            ?.contentOrNull
+        return ((json["ocs"] as? JsonObject)?.get("data") as? JsonObject).text("id")
             ?: throw SourceException(SourceException.Kind.PROTOCOL, "The server did not name the user")
     }
 
@@ -220,6 +213,9 @@ class OkHttpLoginFlow(
         val namedUrl = named?.toHttpUrlOrNull() ?: return given
         return if (LoginOrigin.accepts(given.toHttpUrl(), namedUrl)) named.trimEnd('/') else given
     }
+
+    /** The text of [key], `null` if it is missing or not a JSON primitive. */
+    private fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.contentOrNull
 
     private fun json(response: okhttp3.Response): JsonObject =
         response.use {

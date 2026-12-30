@@ -174,6 +174,11 @@ class SourceConfigTest {
         assertEquals("/", SourceConfigStore.normalizeFolder("/"))
         assertEquals("/a/b", SourceConfigStore.normalizeFolder("//a//b/"))
         assertEquals("/Fotos 2025", SourceConfigStore.normalizeFolder(" Fotos 2025 "))
+        // Spec `remote-sources`: Spaces in folder names.
+        assertEquals("/Photos", SourceConfigStore.normalizeFolder(" /Photos "))
+        assertEquals("/Trips /2026", SourceConfigStore.normalizeFolder("/Trips /2026"))
+        assertEquals("/ Trips/2026", SourceConfigStore.normalizeFolder("/ Trips/2026"))
+        assertEquals("/Trips ", SourceConfigStore.normalizeFolder("/Trips /"))
         assertEquals(null, SourceConfigStore.normalizeFolder("/a/../b"))
         assertEquals(null, SourceConfigStore.normalizeFolder("/a/./b"))
         assertEquals(null, SourceConfigStore.normalizeFolder("/a\u0000b"))

@@ -137,10 +137,15 @@ class SlideshowControllerTest {
         photos: List<PhotoEntry>,
         allReady: Boolean = true,
         settings: Settings = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 30),
+        /** The orientation the frame shows in, as [WindowFormat] gives it; the configured one when `null`. */
+        shownOrientation: MutableStateFlow<Orientation>? = null,
         configure: FakeImages.() -> Unit = {},
     ) {
         val visible = MutableStateFlow(photos)
         val library = photos.map { it.id }.toMutableSet()
+
+        /** Counts the changes of [library] that the controller learns of. */
+        val changes = MutableStateFlow(0)
         val settings = MutableStateFlow(settings)
         val images =
             FakeImages().apply {
@@ -163,6 +168,8 @@ class SlideshowControllerTest {
                 log,
                 clock = clock,
                 slideLog = slides,
+                shownOrientation = shownOrientation,
+                libraryChanges = changes,
             ).also {
                 it.start()
                 scope.runCurrent()
@@ -834,6 +841,38 @@ class SlideshowControllerTest {
             assertEquals(photos[2], s.shown(), "immediately to the next photo")
         }
 
+    /** Spec `slideshow-display`: Hidden photo on screen deleted. */
+    @Test
+    fun `A hidden photo that is deleted on screen leaves at once, also while paused`() =
+        runTest {
+            for (paused in listOf(false, true)) {
+                val s = Setup(this, photos)
+                s.controller.setPaused(paused)
+                s.visible.value = photos - photos[0]
+                s.changes.value++
+                runCurrent()
+                assertEquals(photos[0], s.shown(), "hidden: it stays until the next change")
+                s.library -= photos[0].id
+                s.changes.value++
+                runCurrent()
+                assertEquals(photos[1], s.shown(), "deleted: the next photo at once")
+                assertEquals(paused, s.controller.paused.value)
+                assertEquals(1, s.slideLines().count { "removed" in it }, "${s.slideLines()}")
+            }
+        }
+
+    @Test
+    fun `A visible photo that is deleted moves on once`() =
+        runTest {
+            val s = Setup(this, photos)
+            s.library -= photos[0].id
+            s.changes.value++
+            runCurrent()
+            s.visible.value = photos - photos[0]
+            runCurrent()
+            assertEquals(photos[1], s.shown())
+        }
+
     @Test
     fun `Hidden album takes effect at the next change`() =
         runTest {
@@ -1167,6 +1206,45 @@ class SlideshowControllerTest {
             runCurrent()
             assertEquals(emptyList<String>(), s.images.demanded)
             assertEquals("Summer", s.shown()?.comment, "the entry on screen follows the library")
+        }
+
+    /** Spec `slideshow-display`: Format the system keeps › Portrait kept in landscape. */
+    @Test
+    fun `A window kept in the other format renders the photo on screen again`() =
+        runTest {
+            val shown = MutableStateFlow(Orientation.PORTRAIT)
+            val s =
+                Setup(
+                    this,
+                    photos,
+                    settings = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, orientation = Orientation.PORTRAIT),
+                    shownOrientation = shown,
+                )
+            runCurrent()
+            assertEquals(emptyList<String>(), s.images.demanded)
+            s.images.variant = "-landscape"
+            shown.value = Orientation.LANDSCAPE
+            runCurrent()
+            assertEquals(listOf(photos[0].id), s.images.demanded, "the photo on screen is rendered for the window")
+            s.images.pending
+                .getValue(photos[0].id)
+                .complete(File(photos[0].path + "-landscape"))
+            runCurrent()
+            assertEquals(photos[0], s.shown(), "the same photo")
+            assertEquals(File(photos[0].path + "-landscape"), s.showing().file)
+        }
+
+    /** Spec `slideshow-display`: Format the system keeps › Rotation performed by the system. */
+    @Test
+    fun `A window in the configured format renders nothing again`() =
+        runTest {
+            val shown = MutableStateFlow(Orientation.LANDSCAPE)
+            val s = Setup(this, photos, shownOrientation = shown)
+            runCurrent()
+            shown.value = Orientation.LANDSCAPE
+            s.settings.value = s.settings.value.copy(intervalSeconds = 60)
+            runCurrent()
+            assertEquals(emptyList<String>(), s.images.demanded)
         }
 
     @Test
@@ -1605,5 +1683,93 @@ class SlideshowControllerTest {
             play(s, 10_001)
             assertEquals(photo(2), s.shown(), "ended and one full interval passed")
             assertEquals(emptyList<String>(), s.errors())
+        }
+
+    /** A video that is ready and two photos that are not, whose renderings fail until [FakeImages.broken] is cleared. */
+    private fun TestScope.videoWithBrokenPhotos(): Setup {
+        val v = video(1, 20_000)
+        return Setup(this, listOf(v, photo(2), photo(3)), allReady = false) {
+            readyIds += v.id
+            renderedFor(listOf(v))
+            broken += listOf(photo(2).id, photo(3).id)
+        }
+    }
+
+    /** Spec `video-playback`: Slideshow goes on after a failed video › Failed video with the server offline. */
+    @Test
+    fun `After a failed video a later interval renders the next photo again`() =
+        runTest {
+            val s = videoWithBrokenPhotos()
+            val seq = s.showing().seq
+            s.controller.videoStarted(seq)
+            play(s, 1_000)
+            s.controller.videoFailed(seq)
+            runCurrent()
+            val tried = s.images.demanded.size
+            assertTrue(tried >= 2, s.images.demanded.toString())
+            s.images.broken.clear()
+            play(s, 30_001)
+            assertTrue(s.images.demanded.size > tried, "a later interval renders on demand again: ${s.images.demanded}")
+            s.images.pending
+                .getValue(s.images.demanded.last())
+                .complete(File("next.jpg"))
+            runCurrent()
+            assertFalse(s.shown()!!.isVideo, "a photo follows without a swipe")
+        }
+
+    /** Spec `video-playback`: Slideshow goes on after a failed video › Video on screen deleted. */
+    @Test
+    fun `After the video on screen is deleted a later interval renders the next photo again`() =
+        runTest {
+            val s = videoWithBrokenPhotos()
+            s.controller.videoStarted(s.showing().seq)
+            play(s, 1_000)
+            s.library -= v1
+            s.visible.value = listOf(photo(2), photo(3))
+            runCurrent()
+            assertEquals(SlideState.Loading, s.controller.state.value)
+            val tried = s.images.demanded.size
+            s.images.broken.clear()
+            play(s, 30_001)
+            assertTrue(s.images.demanded.size > tried, "a later interval renders on demand again: ${s.images.demanded}")
+            s.images.pending
+                .getValue(s.images.demanded.last())
+                .complete(File("next.jpg"))
+            runCurrent()
+            assertFalse(s.shown()!!.isVideo, "a photo comes on screen")
+        }
+
+    /** Spec `slideshow-display`: New interval at once › From a day to 30 seconds. */
+    @Test
+    fun `A shorter interval applies from the change`() =
+        runTest {
+            val day = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 86_400)
+            val s = Setup(this, photos, settings = day)
+            s.pass(this, 3_600)
+            assertEquals(photos[0], s.shown())
+            s.settings.value = day.copy(intervalSeconds = 30)
+            runCurrent()
+            s.pass(this, 29)
+            assertEquals(photos[0], s.shown(), "the new interval counts from the change")
+            s.pass(this, 2)
+            assertEquals(photos[1], s.shown())
+        }
+
+    /** Spec `slideshow-display`: New interval at once, while paused. */
+    @Test
+    fun `An interval change while paused waits for the resume`() =
+        runTest {
+            val hour = Settings.defaults("x").copy(order = Order.CHRONOLOGICAL, intervalSeconds = 3_600)
+            val s = Setup(this, photos, settings = hour)
+            s.controller.control(SlideshowAction.PAUSE)
+            s.settings.value = hour.copy(intervalSeconds = 30)
+            runCurrent()
+            s.pass(this, 60)
+            assertEquals(photos[0], s.shown(), "paused")
+            s.controller.control(SlideshowAction.RESUME)
+            s.pass(this, 29)
+            assertEquals(photos[0], s.shown())
+            s.pass(this, 2)
+            assertEquals(photos[1], s.shown())
         }
 }

@@ -93,6 +93,7 @@ export const errorKeys: Record<string, Key> = {
   method_not_allowed: "error.method_not_allowed",
   network: "error.network",
   request_timeout: "error.request_timeout",
+  length_required: "error.length_required",
   misdirected_host: "error.misdirected_host",
   code_paused: "error.code_paused",
   no_address: "error.no_address",

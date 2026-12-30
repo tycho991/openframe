@@ -108,6 +108,40 @@ class SourceRegistryTest {
         assertEquals(1, kind.revoked)
     }
 
+    /** Spec `nextcloud-source` › New credentials stored before the old are revoked › Log in again. */
+    @Test
+    fun `New credentials are stored before the old are revoked`() {
+        registry.add(FakeKind.source("sa"))
+        scope.runCurrent()
+        var stored: Connection? = null
+        kind.onRevoke = {
+            stored =
+                SourceConfigStore(JsonStore(File(dir, "sources.json"), StoredSources.serializer(), TestScope(), log))
+                    .also { s -> s.load() }
+                    .get("sa")
+                    ?.connection
+        }
+        val next = Connection.Share("https://cloud.example.org", "token-new")
+        registry.reconnect("sa", next)
+        scope.runCurrent()
+        assertEquals(1, kind.revoked)
+        assertEquals(next, stored, "the new credentials were on the storage when the old ones were revoked")
+    }
+
+    /** Spec `nextcloud-source` › New credentials stored before the old are revoked › Storage cannot be written. */
+    @Test
+    fun `No revocation when the sources cannot be written`() {
+        registry.add(FakeKind.source("sa"))
+        scope.runCurrent()
+        // A folder where the file belongs: neither the file nor its temporary copy can be written.
+        val file = File(dir, "sources.json")
+        file.delete()
+        File(file, "blocked").mkdirs()
+        registry.reconnect("sa", Connection.Share("https://cloud.example.org", "token-new"))
+        scope.runCurrent()
+        assertEquals(0, kind.revoked)
+    }
+
     @Test
     fun `Two sources each have their photos, and the same album name is one album`() {
         registry.add(FakeKind.source("sa"))

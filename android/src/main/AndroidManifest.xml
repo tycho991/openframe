@@ -37,6 +37,7 @@
     <application
         android:name=".android.FrameApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -44,7 +45,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenFrame"
         android:usesCleartextTraffic="true"
-        tools:targetApi="23">
+        tools:ignore="DataExtractionRules"
+        tools:targetApi="31">
         <!-- Plain http to a Nextcloud address that the user entered on purpose, also from Android 9 on (spec
              `nextcloud-source`, "Plain http on every Android version"). The updater refuses http in its own code. -->
 
@@ -58,9 +60,9 @@
             android:screenOrientation="sensorLandscape"
             android:stateNotNeeded="true">
             <!-- Android 16 ignores the orientation on large screens for apps that target 36; this opts out
-                 (spec `slideshow-display`, Orientation of the frame). The opt-out ends with targetSdk 37: before
-                 that bump the render size has to follow the real window (ManifestTest guards it). Ignored below
-                 Android 12. -->
+                 (spec `slideshow-display`, Orientation of the frame). The opt-out ends with targetSdk 37; the frame
+                 then renders for the format the system keeps (Format the system keeps), and ManifestTest names what
+                 the bump has to do. Ignored below Android 12. -->
             <property
                 android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
                 android:value="true" />

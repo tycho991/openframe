@@ -211,7 +211,9 @@ jobs:
             echo --latest
           }
           # <<< latest_flag
-          gh release upload "$TAG" "$APK"
+          # The release is still a draft ("Check the draft"), so a rerun after a failure further down replaces the APK of
+          # its first attempt instead of failing with "already exists".
+          gh release upload "$TAG" "$APK" --clobber
           # Listed right before publishing: two approved sign jobs then rarely both see themselves as the highest. The
           # runbook says to approve one release at a time.
           list=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')

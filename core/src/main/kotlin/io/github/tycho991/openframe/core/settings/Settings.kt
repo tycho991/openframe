@@ -3,6 +3,7 @@ package io.github.tycho991.openframe.core.settings
 import io.github.tycho991.openframe.core.platform.PlatformInfo
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.DayOfWeek
 import java.util.Locale
 
 @Serializable
@@ -117,39 +118,120 @@ data class CaptionSettings(
 )
 
 /**
- * On and off time of a day's window, each as `HH:MM` in the device's local time, and the time from which the schedule
- * dims, `null` for none (spec `display-schedule` › Dim settings).
+ * One day of the display schedule (spec `display-schedule` › Schedule settings): up to [MAX_WINDOWS] on [windows] as
+ * `HH:MM-HH:MM` within the day, the end up to `24:00`, and the time from which the schedule dims, `null` for none.
  */
 @Serializable
-data class DisplayWindow(
-    val on: String,
-    val off: String,
+data class DisplayDay(
+    val windows: List<String> = emptyList(),
     val dim: String? = null,
 ) {
-    /** The dim time lies after the on time and before the off time along the period; with equal times, not at the on time. */
+    /** The windows in minutes of the day, sorted by start; a window that does not parse is left out. */
+    fun ranges(): List<IntRange> = windows.mapNotNull(::range).sortedBy { it.first }
+
+    /** The windows, merged where they touch or overlap, in minutes of the day, the end exclusive. */
+    fun merged(): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        for (r in ranges()) {
+            val last = out.lastOrNull()
+            if (last != null && r.first <= last.last + 1) {
+                out[out.size - 1] = last.first..maxOf(last.last, r.last)
+            } else {
+                out += r
+            }
+        }
+        return out
+    }
+
+    /** The windows cover the whole day. */
+    fun wholeDay(): Boolean = merged().singleOrNull()?.let { it.first == 0 && it.last == MINUTES_PER_DAY - 1 } ?: false
+
+    /** The dim time lies after the start and before the end of one of the windows (spec `display-schedule` › Dim settings). */
     fun dimFits(): Boolean {
         val d = dim ?: return true
-        val on = minutes(on)
-        val off = minutes(off)
-        val dim = minutes(d)
-        return when {
-            on < off -> dim in (on + 1) until off
-            off < on -> dim > on || dim < off
-            else -> dim != on
-        }
+        val m = minutes(d)
+        return ranges().any { m > it.first && m <= it.last }
     }
 
     companion object {
+        const val MAX_WINDOWS = 4
+        const val MINUTES_PER_DAY = 24 * 60
         val TIME = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+        val WINDOW = Regex("^(([01]\\d|2[0-3]):[0-5]\\d)-(([01]\\d|2[0-3]):[0-5]\\d|24:00)$")
 
-        private fun minutes(time: String): Int = time.substring(0, 2).toInt() * 60 + time.substring(3, 5).toInt()
+        fun minutes(time: String): Int = time.substring(0, 2).toInt() * 60 + time.substring(3, 5).toInt()
+
+        fun time(minutes: Int): String = "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
+
+        /** The window as minutes of the day, the end exclusive (`06:00-08:00` is 360..479); `null` if it is not one. */
+        fun range(window: String): IntRange? {
+            val m = WINDOW.matchEntire(window) ?: return null
+            val start = minutes(m.groupValues[1])
+            val end = minutes(m.groupValues[3])
+            return if (start < end) start until end else null
+        }
+
+        fun window(
+            start: Int,
+            end: Int,
+        ): String = "${time(start)}-${time(end)}"
+    }
+}
+
+/** The days of the display schedule from Monday to Sunday (spec `display-schedule` › Schedule settings). */
+@Serializable
+data class DisplayWeek(
+    val monday: DisplayDay = WORKDAY,
+    val tuesday: DisplayDay = WORKDAY,
+    val wednesday: DisplayDay = WORKDAY,
+    val thursday: DisplayDay = WORKDAY,
+    val friday: DisplayDay = WORKDAY,
+    val saturday: DisplayDay = WEEKEND,
+    val sunday: DisplayDay = WEEKEND,
+) {
+    fun day(day: DayOfWeek): DisplayDay =
+        when (day) {
+            DayOfWeek.MONDAY -> monday
+            DayOfWeek.TUESDAY -> tuesday
+            DayOfWeek.WEDNESDAY -> wednesday
+            DayOfWeek.THURSDAY -> thursday
+            DayOfWeek.FRIDAY -> friday
+            DayOfWeek.SATURDAY -> saturday
+            DayOfWeek.SUNDAY -> sunday
+        }
+
+    fun with(
+        day: DayOfWeek,
+        value: DisplayDay,
+    ): DisplayWeek =
+        when (day) {
+            DayOfWeek.MONDAY -> copy(monday = value)
+            DayOfWeek.TUESDAY -> copy(tuesday = value)
+            DayOfWeek.WEDNESDAY -> copy(wednesday = value)
+            DayOfWeek.THURSDAY -> copy(thursday = value)
+            DayOfWeek.FRIDAY -> copy(friday = value)
+            DayOfWeek.SATURDAY -> copy(saturday = value)
+            DayOfWeek.SUNDAY -> copy(sunday = value)
+        }
+
+    val days: List<DisplayDay> get() = DayOfWeek.entries.map(::day)
+
+    companion object {
+        val WORKDAY = DisplayDay(listOf("07:00-22:00"))
+        val WEEKEND = DisplayDay(listOf("08:00-23:00"))
+
+        /** The JSON key of [day], `monday` to `sunday`. */
+        fun key(day: DayOfWeek): String = day.name.lowercase(Locale.ROOT)
+
+        fun of(days: Map<DayOfWeek, DisplayDay>): DisplayWeek =
+            DayOfWeek.entries.fold(DisplayWeek()) { w, d -> w.with(d, days.getValue(d)) }
     }
 }
 
 /** What the schedule dims by (spec `display-schedule` › Dim mode). */
 @Serializable
 enum class DimMode {
-    /** From each window's dim time, fading over 30 minutes. */
+    /** From each day's dim time, fading over 30 minutes. */
     @SerialName("fixed")
     FIXED,
 
@@ -184,8 +266,7 @@ data class FramePlace(
 @Serializable
 data class DisplayScheduleSettings(
     val enabled: Boolean = false,
-    val weekdays: DisplayWindow = DisplayWindow("07:00", "22:00"),
-    val weekend: DisplayWindow = DisplayWindow("08:00", "23:00"),
+    val week: DisplayWeek = DisplayWeek(),
     val wakeMinutes: Int = 5,
     /** Brightness in percent at night. */
     val dimLevel: Int = 20,

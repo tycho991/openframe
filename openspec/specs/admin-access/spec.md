@@ -411,3 +411,65 @@ request: for that one item only, for at most two hours, and only while the devic
 #### Scenario: Signature of another item
 - **WHEN** a client attaches the signature of one video to the video URL of another video
 - **THEN** the API answers with 401
+
+### Requirement: Method not allowed on a known path
+A request whose path matches an endpoint of the API SHALL be answered by that endpoint's methods only. If the most specific matching path does not have the request's method, the frame SHALL answer 405 `method_not_allowed` with an `Allow` header naming its methods, and SHALL NOT fall back to a less specific path.
+
+#### Scenario: Login path with GET
+- **WHEN** a client sends `GET /api/v1/sources/login`
+- **THEN** the frame answers 405 with `Allow: POST`
+
+### Requirement: Device name from the browser
+When a device pairs without a name, the name the frame derives from its User-Agent SHALL go through the same filter as a given name: control characters become a space and end the name. Shortening a device name SHALL NOT split a character outside the Basic Multilingual Plane.
+
+#### Scenario: User-Agent with a control character
+- **WHEN** a device without a name pairs with a User-Agent whose product name contains a control character
+- **THEN** the list of paired devices shows the product name up to that character, without control characters
+
+#### Scenario: Emoji at the limit
+- **WHEN** a device pairs with a name whose 64th UTF-16 unit is the first half of an emoji
+- **THEN** it is paired under the first 63 units, without half a character
+
+### Requirement: Body deadline after waiting for the frame
+The 10 seconds within which a JSON body over 64 KiB SHALL arrive SHALL start when the frame begins to read it, not while the request waits for the frame to serve it.
+
+#### Scenario: Large body while the frame is busy
+- **WHEN** every request slot of the frame is busy for 15 seconds and a client sends a JSON body of 100 KiB at once
+- **THEN** the frame serves the request once a slot is free, without 408
+
+### Requirement: Late connections of a stopped server
+When the server stops, for example to bind anew after a network change, it SHALL close every connection, also one that it accepted while it was stopping. A stopped server SHALL NOT answer any more requests.
+
+#### Scenario: Connection accepted while the server stops
+- **WHEN** a client's connection is accepted at the moment the server stops, and the server then starts anew
+- **THEN** that connection is closed, and the client's next request reaches the new server
+
+### Requirement: Request bodies without a length
+A request with a `Transfer-Encoding` header SHALL get 411 `length_required`, and the frame SHALL close the connection after the answer. The bytes of its body SHALL NOT be taken as another request.
+
+#### Scenario: Chunked upload
+- **WHEN** a paired client sends a photo to `POST /api/v1/photos` with `Transfer-Encoding: chunked`
+- **THEN** the frame answers 411 `length_required`, stores nothing and closes the connection
+
+#### Scenario: Chunked JSON
+- **WHEN** a client sends the JSON of `POST /api/v1/pairing` with `Transfer-Encoding: chunked`
+- **THEN** the frame answers 411 `length_required` and does not count a failed pairing attempt
+
+### Requirement: Malformed percent signs
+A request whose path or query contains a percent sign that does not begin a valid escape SHALL get 400 `bad_request` with the security headers of every answer.
+
+#### Scenario: Broken query
+- **WHEN** a client requests `/api/v1/info?x=%zz`
+- **THEN** the frame answers 400 `bad_request` without an error entry in the log
+
+### Requirement: Requested code in an open hint
+While a client's request to show a code holds, a hint that is open or that a tap opens SHALL stay up until the request
+ends, and SHALL NOT hide itself after a few seconds. A tap SHALL still close it.
+
+#### Scenario: Hint already open
+- **WHEN** a tap opened the hint and the user chooses "Show code on frame" in a browser before the hint hides itself
+- **THEN** the hint with the code stays up as long as after a request with the hint closed
+
+#### Scenario: Hint opened again
+- **WHEN** the user closes the hint of such a request with a tap and opens it again with another tap
+- **THEN** the hint stays up until the request ends

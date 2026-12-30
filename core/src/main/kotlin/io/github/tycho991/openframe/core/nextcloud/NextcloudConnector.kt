@@ -43,13 +43,25 @@ class NextcloudConnector(
     private class Flow(
         val id: String,
         val start: LoginStart,
-        val startedAtMs: Long,
+        /** On the monotonic clock: setting the wall clock neither ends nor prolongs a login. */
+        val startedAtMono: Long,
         /** The account source a confirmation login is for, `null` for a login that adds or renews a source. */
         val confirmSourceId: String?,
     )
 
+    /** How a flow ended, for a client that asks again because the answer did not reach it. */
+    private class Ended(
+        val flowId: String,
+        val result: LoginState,
+        /** On the monotonic clock. */
+        val atMono: Long,
+    )
+
     /** At most one flow per paired device, by client ID; only that device sees it. */
     private val flows = HashMap<String, Flow>()
+
+    /** The result of each paired device's last flow, by client ID (design decision 13 of `core-review-fixes-2`). */
+    private val ended = HashMap<String, Ended>()
 
     private val configs get() = sources.configs
 
@@ -82,9 +94,10 @@ class NextcloudConnector(
                 if (e.kind == SourceException.Kind.INSECURE_LOGIN) throw HttpException(502, "nextcloud_insecure_login", e.message.orEmpty())
                 throw HttpException(502, "nextcloud_unreachable", e.message.orEmpty())
             }
-        val started = Flow(randomId(), start, clock.millis(), confirmSourceId)
+        val started = Flow(randomId(), start, clock.monotonicMillis(), confirmSourceId)
         flows[clientId] = started
-        return StartedLogin(started.id, start.loginUrl, Instant.ofEpochMilli(started.startedAtMs + LOGIN_VALIDITY_MS))
+        ended.remove(clientId)
+        return StartedLogin(started.id, start.loginUrl, Instant.ofEpochMilli(clock.millis() + LOGIN_VALIDITY_MS))
     }
 
     /** The server of the account source [id] for a confirmation login. */
@@ -112,18 +125,25 @@ class NextcloudConnector(
             }?.serverUrl ?: typed
     }
 
-    /** Ends the flows that expired and those of clients that are no longer paired, so a revoked device's flow ends. */
+    /**
+     * Ends the flows that expired and those of clients that are no longer paired, so a revoked device's flow ends; the
+     * kept results go in the same way.
+     */
     private fun sweep() {
-        val now = clock.millis()
-        flows.entries.removeAll { (client, flow) -> now - flow.startedAtMs >= LOGIN_VALIDITY_MS || !paired(client) }
+        val now = clock.monotonicMillis()
+        flows.entries.removeAll { (client, flow) -> now - flow.startedAtMono >= LOGIN_VALIDITY_MS || !paired(client) }
+        ended.entries.removeAll { (client, end) -> now - end.atMono >= RESULT_KEPT_MS || !paired(client) }
     }
 
     /**
      * Asks the server once whether the user has approved the flow [flowId] of [clientId]; a flow of another client counts
-     * as unknown (`expired`) and stays as it is. On approval the account becomes a source, or a source that is the same
-     * server and user gets the new credentials and keeps its photos and settings; either way [clientId] may widen its
-     * folder for a while. A confirmation login only checks the account and revokes its new app password. An app password
-     * the frame cannot use after the approval is revoked again in the background (spec "No orphaned app passwords").
+     * as unknown (`expired`) and stays as it is. A server that does not answer, answers with an error or asks to wait leaves
+     * the login pending until it expires (design decision 3 of `core-review-fixes-2`). The result of a flow that ended is
+     * given again for a while, without asking the server. On approval the account becomes a source, or a source that is
+     * the same server and user gets the new credentials and keeps its photos and settings; either way [clientId] may
+     * widen its folder for a while. A confirmation login only checks the account and revokes its new app password. An app
+     * password the frame cannot use after the approval is revoked again in the background (spec "No orphaned app
+     * passwords").
      */
     @Synchronized
     fun pollLogin(
@@ -131,13 +151,25 @@ class NextcloudConnector(
         clientId: String,
     ): LoginState {
         sweep()
+        ended[clientId]?.takeIf { it.flowId == flowId }?.let { return it.result }
         val current = flows[clientId]
         if (current == null || current.id != flowId) return LoginState("expired")
+        val result = poll(current, clientId)
+        if (result.state != "pending") ended[clientId] = Ended(flowId, result, clock.monotonicMillis())
+        return result
+    }
+
+    /** Asks the server for [current], the flow of [clientId], and does what its answer calls for. */
+    private fun poll(
+        current: Flow,
+        clientId: String,
+    ): LoginState {
         val login = clients.loginFlow()
         val polled =
             try {
                 login.poll(current.start)
             } catch (e: SourceException) {
+                if (e.kind in OUTAGE) return LoginState("pending")
                 flows.remove(clientId)
                 return LoginState("failed", error = e.message, code = e.kind.code)
             }
@@ -181,6 +213,11 @@ class NextcloudConnector(
             revokeNew(done)
             val code = if (e.code == "too_many_sources") SourceErrorCodes.TOO_MANY_SOURCES else SourceErrorCodes.UNEXPECTED
             LoginState("failed", error = e.message, code = code)
+        } catch (e: RuntimeException) {
+            // Anything else after the approval: the new app password must not stay active on the server either (design
+            // decision 7 of `core-storage-fixes`).
+            revokeNew(done)
+            throw e
         }
     }
 
@@ -313,5 +350,12 @@ class NextcloudConnector(
 
     companion object {
         const val LOGIN_VALIDITY_MS = 20 * 60_000L
+
+        /** How long the result of an ended login is given again. */
+        const val RESULT_KEPT_MS = 20 * 60_000L
+
+        /** Errors of a poll that pass by themselves. */
+        private val OUTAGE =
+            setOf(SourceException.Kind.UNREACHABLE, SourceException.Kind.SERVER, SourceException.Kind.THROTTLED)
     }
 }

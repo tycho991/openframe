@@ -73,6 +73,46 @@ class ScanEfficiencyTest {
         assertEquals(probes + 1, engine.probes.get(), "only the file whose listed time differs is read")
     }
 
+    /** Spec "Unreadable folders during a scan" › Subfolder unreadable for one scan, Other folders meanwhile. */
+    @Test
+    fun `A subfolder that cannot be listed keeps its photos and what is stored about them`() {
+        copies(2, "holiday/")
+        copies(2, "garden/")
+        File(photos, "holiday/broken.jpg").writeText("no image")
+        val source = source()
+        source.scanNow()
+        val id = PhotoEntry.idFor(LocalPhotoSource.SOURCE_ID, "holiday/p0.jpg")
+        index.edit { it.put(it.get(id)!!.copy(hidden = true, comment = "Beach")) }
+        val holiday = File(photos, "holiday")
+        assertTrue(holiday.setReadable(false))
+        try {
+            assertTrue(File(photos, "garden/p0.jpg").renameTo(File(photos, "garden/new.jpg")))
+            source.scanNow()
+            assertEquals(
+                setOf("holiday/p0.jpg", "holiday/p1.jpg", "garden/p1.jpg", "garden/new.jpg"),
+                index.library.value.photos.values
+                    .map { it.path }
+                    .toSet(),
+            )
+            assertEquals(
+                listOf("holiday/broken.jpg"),
+                index.library.value.skipped
+                    .map { it.path },
+            )
+            val edits = index.edits
+            source.scanNow()
+            assertEquals(edits, index.edits, "nothing changed, so no edit")
+        } finally {
+            holiday.setReadable(true)
+        }
+        source.scanNow()
+        val kept =
+            index.library.value.photos
+                .getValue(id)
+        assertTrue(kept.hidden)
+        assertEquals("Beach", kept.comment)
+    }
+
     @Test
     fun `Nothing changed with 5,000 photos opens no file and keeps the version`() {
         copies(5_000, "big/")

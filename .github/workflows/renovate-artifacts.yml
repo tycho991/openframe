@@ -6,9 +6,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 permissions: {}
-# A new push of Renovate cancels the older run; its push would fail anyway, the branch has moved on.
+# A new push of Renovate cancels the older run; its push would fail anyway, the branch has moved on. The run that this
+# workflow's own push creates gets a group of its own: once somebody approves it, it finds no patch and reports nothing,
+# so it must not cancel the run whose job `report` still waits for the checks.
 concurrency:
-  group: renovate-artifacts-${{ github.head_ref }}
+  group: renovate-artifacts-${{ github.head_ref }}-${{ github.actor == 'github-actions[bot]' && 'own-push' || 'push' }}
   cancel-in-progress: true
 env:
   LC_ALL: C.UTF-8
@@ -95,26 +97,36 @@ jobs:
         with:
           name: regenerated-patch
           path: ${{ runner.temp }}/patch
-      # Only the two kinds of generated files, as regular files; in .claude/skills/ also OpenSpec's links, each
-      # to the skill of the same name in .agents/skills/.
+      # Only the two kinds of generated files, as regular files, and only OpenSpec's skills (`openspec`,
+      # `openspec-*`); in .claude/skills/ also their links, each to the skill of the same name in .agents/skills/.
+      # Under .claude/commands/ (OpenSpec 1) only deletions: OpenSpec 2 writes no commands.
       - name: Apply the patch
         run: |
+          # >>> check_generated (tested by scripts/renovate-artifacts-test.sh)
+          # Fails, naming them, if the staged changes touch anything but the files Gradle and OpenSpec generate.
+          check_generated() {
+            local skill='openspec(-[a-z0-9-]+)?' bad outside deleted
+            local generated="^(gradle/verification-metadata\.xml|\.agents/skills/\.openspec-target|\.agents/skills/$skill/(SKILL|references/[a-z0-9-]+)\.md|\.claude/skills/$skill(/SKILL\.md)?)\$"
+            # Fields: :old-mode new-mode old-sha new-sha status path. A deletion has the new mode 000000.
+            bad=$(git diff --cached --raw --no-renames --no-abbrev | while read -r _ mode _ sha status path; do
+              if [ "$status" = D ] || [ "$mode" = 100644 ]; then continue; fi
+              if [ "$mode" = 120000 ] && [[ "$path" =~ ^\.claude/skills/($skill)$ ]] &&
+                [ "$(git cat-file -p "$sha")" = "../../.agents/skills/${BASH_REMATCH[1]}" ]; then continue; fi
+              echo "$mode $path"
+            done)
+            outside=$(git diff --cached --name-only --no-renames --diff-filter=d | grep -vE "$generated" || true)
+            deleted=$(git diff --cached --name-only --no-renames --diff-filter=D |
+              grep -vE "$generated|^\.claude/commands/[a-z0-9/-]+\.md\$" || true)
+            if [ -n "$outside$deleted$bad" ]; then
+              echo "The patch touches more than the generated files:" >&2
+              printf '%s\n' "$outside" "$deleted" "$bad" | sed '/^$/d' >&2
+              return 1
+            fi
+          }
+          # <<< check_generated
           git apply --index "$RUNNER_TEMP/patch/regenerated.patch"
           git diff --cached --raw
-          # Fields: :old-mode new-mode old-sha new-sha status path. A deletion has the new mode 000000.
-          bad=$(git diff --cached --raw --no-renames --no-abbrev | while read -r _ mode _ sha status path; do
-            if [ "$status" = D ] || [ "$mode" = 100644 ]; then continue; fi
-            if [ "$mode" = 120000 ] && [[ "$path" =~ ^\.claude/skills/([a-z0-9-]+)$ ]] &&
-              [ "$(git cat-file -p "$sha")" = "../../.agents/skills/${BASH_REMATCH[1]}" ]; then continue; fi
-            echo "$mode $path"
-          done)
-          paths=$(git diff --cached --name-only --no-renames)
-          outside=$(grep -vE '^(gradle/verification-metadata\.xml|\.agents/skills/\.openspec-target|\.agents/skills/[a-z0-9-]+/(SKILL|references/[a-z0-9-]+)\.md|\.claude/skills/[a-z0-9-]+(/SKILL\.md)?|\.claude/commands/[a-z0-9/-]+\.md)$' <<<"$paths" || true)
-          if [ -n "$outside" ] || [ -n "$bad" ]; then
-            echo "The patch touches more than the generated files:" >&2
-            echo "$outside$bad" >&2
-            exit 1
-          fi
+          check_generated
       - name: Compare new checksums with the repositories
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -166,11 +178,33 @@ jobs:
             gh api "repos/$REPOSITORY/statuses/$SHA" -f state="$1" -f context="$2" -f description="$3" \
               ${4:+-f target_url="$4"} > /dev/null
           }
+          # >>> run_conclusion (tested by scripts/renovate-artifacts-test.sh)
+          # Prints the conclusion of a run once it is completed. `gh run watch` only waits: it also ends when one of its
+          # requests fails, so the result is read from the run itself. Fails if the run cannot be read for a while.
+          run_conclusion() {
+            local id=$1 failed=0 answer
+            while [ "$failed" -lt 30 ]; do
+              gh run watch "$id" --repo "$REPOSITORY" --interval 30 > /dev/null || true
+              if answer=$(gh run view "$id" --repo "$REPOSITORY" --json status,conclusion \
+                --jq '"\(.status) \(.conclusion)"'); then
+                if [ "${answer% *}" = completed ]; then
+                  echo "${answer#* }"
+                  return
+                fi
+                failed=0
+              else
+                failed=$((failed + 1))
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          # <<< run_conclusion
           for workflow in ci openspec-drift; do
             id=
             for _ in $(seq 30); do
               id=$(gh run list --repo "$REPOSITORY" --workflow "$workflow.yml" --commit "$SHA" --event workflow_dispatch \
-                --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+                --limit 1 --json databaseId --jq '.[0].databaseId // empty') || id=
               [ -n "$id" ] && break
               sleep 10
             done
@@ -179,9 +213,11 @@ jobs:
               continue
             fi
             url="https://github.com/$REPOSITORY/actions/runs/$id"
-            if gh run watch "$id" --repo "$REPOSITORY" --exit-status --interval 30 > /dev/null; then
+            if ! conclusion=$(run_conclusion "$id"); then
+              status error "$workflow" "The dispatched run could not be read" "$url"
+            elif [ "$conclusion" = success ]; then
               status success "$workflow" "Dispatched run passed" "$url"
             else
-              status failure "$workflow" "Dispatched run failed" "$url"
+              status failure "$workflow" "Dispatched run ended with $conclusion" "$url"
             fi
           done

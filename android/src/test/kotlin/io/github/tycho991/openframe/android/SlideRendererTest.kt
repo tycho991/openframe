@@ -177,4 +177,23 @@ class SlideRendererTest {
         show(photo("f"), 3)
         assertEquals("no decode after release", decodes, decoder.executed)
     }
+
+    /** `slideshow-display` › New view size during a change › Orientation changes at a change of photo. */
+    @Test
+    fun `A new view size during a decode still shows the new photo, fitted to the new size`() {
+        show(photo("a"), 1, Transition.NONE)
+        decoder.immediate = false
+        val next = photo("next")
+        renderer.show(next.first, next.second, 1, 2, Transition.NONE, 1_000)
+        // The frame turns to portrait while the next photo is decoded.
+        for (view in listOf(a, b)) view.layout(0, 0, 480, 800)
+        looper.idle()
+        repeat(3) {
+            decoder.runAll()
+            looper.idle()
+        }
+        assertEquals(next.first.id, renderer.currentId)
+        val shown = listOf(a, b).mapNotNull { bitmapOf(it) }.single()
+        assertTrue("${shown.width} x ${shown.height} for 480 x 800", kotlin.math.abs(shown.width * 800 - shown.height * 480) <= 800)
+    }
 }

@@ -213,7 +213,15 @@ class TrashStore(
         ensureBuilt()
         if (id !in items) return null
         val folder = File(root, id)
-        val item = if (folder.isDirectory && !isLink(folder)) read(folder) else null
+        val item =
+            when (val found = if (folder.isDirectory && !isLink(folder)) read(folder) else Reading.Empty) {
+                is Reading.Entry -> found.item
+
+                Reading.Empty -> null
+
+                // Kept as it is; a restore must not take the file from a mirror that cannot be checked.
+                Reading.Unreadable -> return unreadableItem(id)
+            }
         if (item == null) {
             items = items - id
             dropRecords(listOf(id))
@@ -409,8 +417,20 @@ class TrashStore(
         val found = HashMap<String, TrashItem>()
         if (!isLink(root)) {
             for (folder in listed) {
-                if (!PATTERN.matches(folder.name) || isLink(folder) || !folder.isDirectory) continue
-                read(folder)?.let { found[folder.name] = it }
+                if (!PATTERN.matches(folder.name) || isLink(folder) || folder.isFile) continue
+                // A listed name that is neither a file nor a folder cannot be read at the moment.
+                when (val entry = if (folder.isDirectory) read(folder) else Reading.Unreadable) {
+                    is Reading.Entry -> {
+                        found[folder.name] = entry.item
+                    }
+
+                    Reading.Empty -> {}
+
+                    Reading.Unreadable -> {
+                        log.w(TAG, "Trash entry ${folder.name} cannot be read; it is kept")
+                        found[folder.name] = items[folder.name] ?: unreadableItem(folder.name)
+                    }
+                }
             }
         }
         items = found
@@ -419,34 +439,53 @@ class TrashStore(
         if (kept.size != records.size) saveRecords(kept)
     }
 
+    /** What [read] found in the folder of an entry. */
+    private sealed class Reading {
+        class Entry(
+            val item: TrashItem,
+        ) : Reading()
+
+        /** No file any more; the folder is cleaned up. */
+        object Empty : Reading()
+
+        /** Something in it cannot be listed or told apart, so nothing is known about its files. */
+        object Unreadable : Reading()
+    }
+
+    /** The entry [id] while its folder cannot be read: listed as damaged, with its record, so nothing restores it. */
+    private fun unreadableItem(id: String) = TrashItem(id, deletedAtOf(id), null, null, items[id]?.bytes ?: 0, true, records[id])
+
     /**
-     * One entry from its folder: its image and video files, its bytes and its record. `null` for a folder that holds no file any
-     * more, only empty folders: its file was deleted over USB, or the frame stopped between creating it and the move, or
-     * a restore between the move and the clean-up. Such a folder is deleted (spec "Trash without its saved state").
+     * One entry from its folder: its image and video files, its bytes and its record. [Reading.Empty] for a folder that
+     * holds no file any more, only empty folders: its file was deleted over USB, or the frame stopped between creating it
+     * and the move, or a restore between the move and the clean-up. Such a folder is deleted (spec "Trash without its
+     * saved state"). [Reading.Unreadable] if a folder in it cannot be listed (spec "Unreadable folders in the trash").
      */
-    private fun read(folder: File): TrashItem? {
+    private fun read(folder: File): Reading {
         val images = ArrayList<File>()
         var bytes = 0L
         var files = 0
-        walk(folder) { file ->
-            files++
-            bytes += file.length()
-            // As the scan sees it: no hidden file and no file in a hidden folder, which a restore would put out of its sight.
-            val hidden =
-                file
-                    .relativeTo(folder)
-                    .invariantSeparatorsPath
-                    .split('/')
-                    .any { it.startsWith('.') }
-            if (!hidden && MediaFormats.hasMediaExtension(file.name)) images += file
-        }
+        val complete =
+            walk(folder) { file ->
+                files++
+                bytes += file.length()
+                // As the scan sees it: no hidden file and no file in a hidden folder, which a restore would put out of its sight.
+                val hidden =
+                    file
+                        .relativeTo(folder)
+                        .invariantSeparatorsPath
+                        .split('/')
+                        .any { it.startsWith('.') }
+                if (!hidden && MediaFormats.hasMediaExtension(file.name)) images += file
+            }
+        if (!complete) return Reading.Unreadable
         if (files == 0 && !holdsLink(folder)) {
-            deleteTree(folder)
-            return null
+            deleteEmpty(folder)
+            return Reading.Empty
         }
         val image = images.singleOrNull()
         val path = image?.relativeTo(folder)?.invariantSeparatorsPath
-        return TrashItem(folder.name, deletedAtOf(folder.name), path, image, bytes, image == null, records[folder.name])
+        return Reading.Entry(TrashItem(folder.name, deletedAtOf(folder.name), path, image, bytes, image == null, records[folder.name]))
     }
 
     /** Creates `.trash` with its `.nomedia`, so gallery apps skip it; `false` if it is not a real folder. */
@@ -565,19 +604,36 @@ class TrashStore(
         /** Whether a symbolic link lies anywhere below [dir]; such a folder is no empty leftover. */
         private fun holdsLink(dir: File): Boolean = listChildren(dir).orEmpty().any { isLink(it) || (it.isDirectory && holdsLink(it)) }
 
-        /** Calls [visit] for every regular file below [dir], depth first; symbolic links are neither visited nor followed. */
+        /**
+         * Calls [visit] for every regular file below [dir], depth first; symbolic links are neither visited nor followed.
+         * `false` if something below [dir] could not be read: a folder gave no listing, or a child is neither file nor
+         * folder.
+         */
         internal fun walk(
             dir: File,
             visit: (File) -> Unit,
-        ) {
-            for (child in listChildren(dir).orEmpty()) {
+        ): Boolean {
+            var complete = true
+            for (child in listChildren(dir) ?: return false) {
                 if (isLink(child)) continue
                 if (child.isDirectory) {
-                    walk(child, visit)
+                    if (!walk(child, visit)) complete = false
                 } else if (child.isFile) {
                     visit(child)
+                } else {
+                    complete = false
                 }
             }
+            return complete
+        }
+
+        /**
+         * Deletes [dir] and the folders below it, depth first, and never a file: `delete` leaves a folder that is not
+         * empty after all (design decision 2 of `unlisted-folders-and-week-grid-fixes`).
+         */
+        internal fun deleteEmpty(dir: File) {
+            for (child in listChildren(dir).orEmpty()) if (child.isDirectory && !isLink(child)) deleteEmpty(child)
+            if (dir.isDirectory) dir.delete()
         }
 
         /**

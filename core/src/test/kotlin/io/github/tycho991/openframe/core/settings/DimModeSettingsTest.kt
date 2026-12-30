@@ -46,10 +46,10 @@ class DimModeSettingsTest {
     @Test
     fun `Dim times kept`() {
         val r = repo()
-        r.patch(json("""{"displaySchedule":{"weekdays":{"dim":"20:30"},"place":$kassel}}"""))
+        r.patch(json("""{"displaySchedule":{"week":{"monday":{"windows":["07:00-22:00"],"dim":"20:30"}},"place":$kassel}}"""))
         r.patch(json("""{"displaySchedule":{"dimMode":"sun"}}"""))
         r.patch(json("""{"displaySchedule":{"dimMode":"fixed"}}"""))
-        assertEquals("20:30", r.settings.value.displaySchedule.weekdays.dim)
+        assertEquals("20:30", r.settings.value.displaySchedule.week.monday.dim)
     }
 
     @Test
@@ -142,7 +142,7 @@ class DimModeSettingsTest {
         assertEquals(DimMode.FIXED, d.dimMode)
         assertEquals(null, d.place)
         assertEquals(30, d.dimLevel)
-        assertEquals("21:00", d.weekdays.dim)
+        assertEquals("21:00", d.week.friday.dim)
     }
 
     @Test

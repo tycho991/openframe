@@ -27,6 +27,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.Locale
 
@@ -43,10 +44,28 @@ internal fun connectionKind(capabilities: NetworkCapabilities): ConnectionKind =
         else -> ConnectionKind.OTHER
     }
 
+/**
+ * A network interface of the device; [NetworkInterface] is final, so a test could not stand in for one. [usable], up and
+ * not the loopback, asks the kernel and throws a `SocketException` for an interface that is gone.
+ */
+internal class NetInterface(
+    val name: String,
+    val usable: () -> Boolean,
+    val addresses: () -> List<InetAddress>,
+)
+
+private fun systemInterfaces(): List<NetInterface> =
+    NetworkInterface.getNetworkInterfaces().toList().map { i ->
+        NetInterface(i.name, { !i.isLoopback && i.isUp }, { i.inetAddresses.toList() })
+    }
+
 /** Device data from the system. */
-class AndroidPlatformInfo(
+class AndroidPlatformInfo internal constructor(
     private val context: Context,
+    private val interfaces: () -> List<NetInterface>,
 ) : PlatformInfo {
+    constructor(context: Context) : this(context, ::systemInterfaces)
+
     override val model: String = Build.MODEL ?: "Android"
     override val androidVersion: String = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString()
 
@@ -100,14 +119,16 @@ class AndroidPlatformInfo(
      * (Wi-Fi, mobile data, VPN); interface names differ by vendor and cannot tell. Interfaces that no network of the
      * device owns, such as a Wi-Fi hotspot or USB tethering, are classified by their name ([kindOfInterfaceName]), so
      * that a stacked 464XLAT interface (`v4-rmnet_data0`) or a mobile data interface of a network the system did not
-     * describe still counts as mobile data. The same holds if the system cannot be asked at all.
+     * describe still counts as mobile data. The same holds if the system cannot be asked at all. An interface that
+     * disappears meanwhile is left out (spec `kiosk-host`, "Address lookup while a network goes away").
      */
     private fun interfaceAddresses(): List<InterfaceAddress> {
-        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
+        val interfaces = runCatching { interfaces() }.getOrDefault(emptyList())
         val fromInterfaces = { skip: Set<String> ->
             interfaces
-                .filter { !it.isLoopback && it.isUp && it.name !in skip }
-                .flatMap { iface -> iface.inetAddresses.toList().map { InterfaceAddress(it, kindOfInterfaceName(iface.name)) } }
+                .filter { it.name !in skip }
+                .flatMap { i -> runCatching { if (i.usable()) i.addresses() else emptyList() }.getOrDefault(emptyList()).map { i to it } }
+                .map { (i, address) -> InterfaceAddress(address, kindOfInterfaceName(i.name)) }
         }
         return runCatching {
             val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

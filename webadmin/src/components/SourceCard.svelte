@@ -3,16 +3,11 @@
   import { ApiError, type Source, type SourceKind, type SourceSettings } from "../lib/api/client";
   import { errorText } from "../lib/i18n/errors";
   import { i18n, t, type Key } from "../lib/i18n/i18n.svelte";
-  import {
-    isPlainHttp,
-    isWebAddress,
-    pollLogin,
-    settingsPatch,
-    sourceRanges,
-    statusLine,
-  } from "../lib/sources";
+  import { isPlainHttp, isWebAddress, settingsPatch, sourceRanges, statusLine } from "../lib/sources";
   import { drafts } from "../lib/drafts.svelte";
+  import { keepInput } from "../lib/keepInput";
   import { LIMITS } from "../lib/limits";
+  import { logins, type LoginEnd, type RefusedChange } from "../lib/logins.svelte";
   import { api } from "../lib/session.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
@@ -43,10 +38,15 @@
   let confirmRemove = $state(false);
   /**
    * A change the frame refused with `account_login_required` (spec web-admin, "Confirm a wider folder"): the widening
-   * fields and the change itself, saved again after a successful confirmation login.
+   * fields and the change itself, saved again after a successful confirmation login. A login that was started before the
+   * user left the section brings its change back (spec web-admin, "Account login goes on").
    */
-  let widen = $state<{ fields: string[]; patch: Partial<SourceSettings> } | null>(null);
-  let confirming = $state<{ flowId: string; loginUrl: string } | null>(null);
+  let widen = $state<RefusedChange | null>(
+    untrack(() => logins.confirmations.get(source.id)?.refused ?? null),
+  );
+  const confirmation = $derived(logins.confirmations.get(source.id));
+  /** The confirmation login that waits for the approval in the other tab. */
+  const confirming = $derived(confirmation?.end ? null : confirmation);
   let confirmError = $state<{ text: string; detail: string | null } | null>(null);
 
   const dirty = $derived(Object.keys(settingsPatch(base, form)).length > 0);
@@ -82,6 +82,7 @@
   function discard() {
     errors = {};
     widen = null;
+    logins.endConfirmation(source.id);
     base = current();
     form = current();
   }
@@ -97,11 +98,14 @@
     errors = {};
     error = null;
     widen = null;
+    // After the confirmation login [patch] is older than the form, so what was sent is told from the form's base.
+    const sent = { ...$state.snapshot(base), ...patch };
     confirmError = null;
     try {
       const next = await api.patchSource(source.id, patch);
       base = next.settings;
-      form = structuredClone(next.settings);
+      // What was typed since stays as a draft (spec web-admin, "Input during a save").
+      form = structuredClone(keepInput(sent, $state.snapshot(form), next.settings));
       saved = true;
       setTimeout(() => (saved = false), 3000);
       onchanged();
@@ -126,42 +130,40 @@
         confirmError = { text: t("sources.loginUrlInvalid"), detail: null };
         return;
       }
-      confirming = { flowId: started.flowId, loginUrl: started.loginUrl };
+      logins.startConfirmation(source.id, api.pollSourceLogin, started, widen);
       window.open(started.loginUrl, "_blank", "noopener");
     } catch (e) {
       confirmError = { text: errorText(e), detail: null };
     }
   }
 
-  // Asks the frame about the confirmation login; on success the refused change is saved again, the form stays as it is
-  // after a failure.
+  // Another change was refused, or none is any more, while the login waits: it confirms that one.
   $effect(() => {
-    if (!confirming) return;
-    return pollLogin(
-      api.pollSourceLogin,
-      confirming.flowId,
-      (outcome) => {
-        confirming = null;
-        if (outcome.state === "done") {
-          const patch = widen?.patch;
-          if (patch) void store(patch);
-        } else if (outcome.state === "expired") {
-          confirmError = { text: t("sources.loginExpired"), detail: null };
-        } else {
-          confirmError = {
-            text: t("sources.loginFailed", {
-              message: outcome.error.reason ? t(outcome.error.reason) : outcome.error.text,
-            }),
-            detail: outcome.error.detail,
-          };
-        }
-      },
-      (e) => {
-        confirming = null;
-        confirmError = { text: errorText(e), detail: null };
-      },
-    );
+    if (confirmation) confirmation.refused = widen;
   });
+
+  // The confirmation login ended, now or while another section was open: on success the refused change is saved again,
+  // after a failure the form stays as it is.
+  $effect(() => {
+    const end = confirmation?.end;
+    if (end) untrack(() => confirmationEnded(end));
+  });
+
+  function confirmationEnded(end: LoginEnd) {
+    logins.endConfirmation(source.id);
+    if (end.state === "done") {
+      if (widen) void store(widen.patch);
+    } else if (end.state === "expired") {
+      confirmError = { text: t("sources.loginExpired"), detail: null };
+    } else if (end.state === "error") {
+      confirmError = { text: errorText(end.error), detail: null };
+    } else {
+      confirmError = {
+        text: t("sources.loginFailed", { message: end.error.reason ? t(end.error.reason) : end.error.text }),
+        detail: end.error.detail,
+      };
+    }
+  }
 
   async function syncNow() {
     syncMessage = null;
@@ -180,6 +182,7 @@
     try {
       await api.removeSource(source.id);
       drafts.sources.delete(source.id);
+      logins.endConfirmation(source.id);
       onchanged();
     } catch (e) {
       error = errorText(e);

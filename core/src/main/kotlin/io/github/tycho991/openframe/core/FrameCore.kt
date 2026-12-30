@@ -38,6 +38,7 @@ import io.github.tycho991.openframe.core.library.MetadataBackfill
 import io.github.tycho991.openframe.core.library.PhotoEntry
 import io.github.tycho991.openframe.core.library.PhotoIndexStore
 import io.github.tycho991.openframe.core.library.PhotoLibrary
+import io.github.tycho991.openframe.core.library.PixelSize
 import io.github.tycho991.openframe.core.library.RenderCache
 import io.github.tycho991.openframe.core.library.RenderSizes
 import io.github.tycho991.openframe.core.library.StorageReserve
@@ -68,6 +69,7 @@ import io.github.tycho991.openframe.core.platform.PlatformInfo
 import io.github.tycho991.openframe.core.platform.ProcessControl
 import io.github.tycho991.openframe.core.platform.ScreenBrightness
 import io.github.tycho991.openframe.core.settings.BrightnessSupport
+import io.github.tycho991.openframe.core.settings.Orientation
 import io.github.tycho991.openframe.core.settings.SettingsRepository
 import io.github.tycho991.openframe.core.settings.StoredSettings
 import io.github.tycho991.openframe.core.slideshow.CachedDisplayImages
@@ -77,6 +79,7 @@ import io.github.tycho991.openframe.core.slideshow.SlideState
 import io.github.tycho991.openframe.core.slideshow.SlideshowController
 import io.github.tycho991.openframe.core.slideshow.StoredTransitionGovernor
 import io.github.tycho991.openframe.core.slideshow.TransitionGovernor
+import io.github.tycho991.openframe.core.slideshow.WindowFormat
 import io.github.tycho991.openframe.core.sources.AccountGrants
 import io.github.tycho991.openframe.core.sources.SourceConfigStore
 import io.github.tycho991.openframe.core.sources.SourceOriginals
@@ -191,6 +194,24 @@ class FrameCore(
             log,
             brightnessSupport = { BrightnessSupport(screenBrightness.available, screenBrightness.autoSupported) },
         ) { displayPower.available }
+
+    /** The format the frame shows in; the display reports its window here (design decision 1 of `render-for-window-size`). */
+    private val windowFormat = WindowFormat(settings.settings, scope, log)
+
+    /**
+     * The orientation the frame shows in: the configured one, or the format the system keeps the display's window in
+     * (spec `slideshow-display`, "Format the system keeps").
+     */
+    val shownOrientation: StateFlow<Orientation> get() = windowFormat.shown
+
+    /** The display asked the system for [requested], and its window has the format [window]. */
+    fun reportWindow(
+        requested: Orientation,
+        window: Orientation,
+    ) = windowFormat.report(requested, window)
+
+    /** The screen the frame renders for: the device's resolution in the orientation it shows in. */
+    fun shownScreen(): PixelSize = RenderSizes.screen(platform.screenWidth, platform.screenHeight, windowFormat.current())
 
     /**
      * The display schedule, the manual switch, waking and the brightness. The display reports screen events and touches
@@ -307,7 +328,7 @@ class FrameCore(
             File(dirs.cache, RenderCache.FOLDER),
             engine,
             { originals.onFrame(it) },
-            { RenderSizes.screen(platform.screenWidth, platform.screenHeight, settings.settings.value.orientation) },
+            ::shownScreen,
             { settings.settings.value.fillMode },
             { settings.settings.value.cacheBudgetMb * 1024L * 1024L },
             log,
@@ -373,6 +394,8 @@ class FrameCore(
             log,
             clock = clock,
             slideLog = slideLog,
+            shownOrientation = windowFormat.shown,
+            libraryChanges = index.library,
         )
 
     /**

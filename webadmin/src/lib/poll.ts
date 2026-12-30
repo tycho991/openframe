@@ -6,6 +6,11 @@ export const POLL_TIMEOUT_MS = 10_000;
 export interface Poll {
   /** Discards the running attempt and asks now; the interval starts again after it. */
   refresh(): void;
+  /**
+   * Asks now unless an attempt is running; a running attempt is left to finish, so that a slow answer is still applied
+   * (spec web-admin, "Restart notice with a slow frame").
+   */
+  nudge(): void;
   /** Discards the answer of the running attempt, for a change the user just made; the next attempt comes at the interval. */
   invalidate(): void;
   /** The interval changed, for example with the update's phase: the waiting attempt is scheduled again with it. */
@@ -103,6 +108,9 @@ export function poll<T>(options: PollOptions<T>): Poll {
       generation++;
       abortRunning();
       now();
+    },
+    nudge() {
+      if (!running && !stopped) now();
     },
     invalidate() {
       generation++;

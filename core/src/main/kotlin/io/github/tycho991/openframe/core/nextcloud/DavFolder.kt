@@ -195,6 +195,9 @@ abstract class DavFolder(
                             if (read < 0) break
                             local { output.write(buffer, 0, read) }
                         }
+                        // Through to the storage before the caller renames it into place: a power cut must not leave a
+                        // file of 0 bytes under the final name.
+                        local { output.fd.sync() }
                     } finally {
                         local { output.close() }
                     }

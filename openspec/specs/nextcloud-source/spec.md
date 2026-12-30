@@ -226,3 +226,69 @@ Each paired device SHALL have at most one login flow at a time; starting a new o
 #### Scenario: Poll from another device
 - **WHEN** a device polls the flow ID of a login that another device started
 - **THEN** the API answers that the flow is expired, and the starting device can still complete it
+
+### Requirement: New credentials stored before the old are revoked
+After a new login of a source the frame SHALL write the new credentials to its storage before it asks the server to
+revoke the old app password. If they cannot be written, the old app password SHALL NOT be revoked.
+
+#### Scenario: Log in again
+- **WHEN** an account that is a source logs in again
+- **THEN** the new credentials are stored before the old app password is revoked
+
+#### Scenario: Storage cannot be written
+- **WHEN** an account logs in again and the list of sources cannot be written
+- **THEN** the old app password is not revoked
+
+### Requirement: Redirects of a sync stay on the port
+A redirect during a sync SHALL keep host and port. Only a redirect from `http` to `https` on the same host MAY change
+the port. Otherwise the sync SHALL fail with a protocol error, and the credentials SHALL NOT be sent to the new
+address.
+
+#### Scenario: Redirect to another port
+- **WHEN** the server answers a request of a sync with a redirect to another port on the same host
+- **THEN** the redirect is not followed and the sync fails with a protocol error
+
+#### Scenario: Upgrade to https
+- **WHEN** the server answers a request over `http` with a redirect to `https` on the same host
+- **THEN** the redirect is followed
+
+### Requirement: Malformed login answers
+A login answer of the wrong shape SHALL end the login with a protocol error, not with an internal error. Any failure
+after the user approved the access SHALL revoke the new app password.
+
+#### Scenario: Wrong shape of the user answer
+- **WHEN** the user approved the access and the server's answer about the user has an array where an object belongs
+- **THEN** the login reports a protocol error and the new app password is revoked on the server
+
+#### Scenario: Wrong shape of the start answer
+- **WHEN** the server answers the start of a login with a text where the poll object belongs
+- **THEN** the login reports that the server does not answer like a Nextcloud server
+
+### Requirement: Login survives a short outage
+While a login waits for the approval, a server that cannot be reached, answers with a server error or asks to wait SHALL leave the login pending until its 20 minutes are over. Any other error SHALL end the login as before.
+
+#### Scenario: Wi-Fi drops during the approval
+- **WHEN** the frame cannot reach the server for one minute while the user approves the access
+- **THEN** the login stays pending, and the frame reports that it is connected once it reaches the server again
+
+#### Scenario: Unexpected answer
+- **WHEN** the server answers the frame's question for the approval with something that is no login answer
+- **THEN** the login fails with `protocol`
+
+### Requirement: Login time and a clock that is set
+The 20 minutes of a login SHALL NOT depend on the frame's wall clock: setting it SHALL neither end a login early nor prolong it.
+
+#### Scenario: Clock set during a login
+- **WHEN** a login was started and the frame's clock is then set forward by a year
+- **THEN** the login is still pending and completes when the user approves it
+
+### Requirement: Result of a login asked for again
+For 20 minutes after a login ended, the frame SHALL answer the device that started it with the same result again, whether it succeeded or failed, without asking the server and without adding or changing a source once more. A new login of that device or the end of its pairing SHALL drop the result.
+
+#### Scenario: Answer lost on the way
+- **WHEN** the user approves an account, the frame's answer does not reach the browser, and the browser asks again
+- **THEN** the frame reports the login as successful with the same source, and the account is among the sources once
+
+#### Scenario: Asked by another device
+- **WHEN** another device asks for the flow ID of that login
+- **THEN** the API answers that the flow is expired

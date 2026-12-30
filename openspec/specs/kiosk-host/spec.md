@@ -338,3 +338,60 @@ The HOME choice the frame opens SHALL count as a system screen from the device m
 #### Scenario: Firmware ends the app right after the choice opens
 - **WHEN** the app process ends without a Java crash within a minute after the frame opened the HOME choice, and the app starts again
 - **THEN** the device menu no longer offers Android's settings, until the next installation of the app
+
+### Requirement: Fetching the slide log
+A paired client SHALL be able to fetch the slide log (`slideshow-display` › Slide log) through the API in the same way and with the same shape as the app log. A request that does not name a log SHALL get the app log. A failure to write the slide log SHALL NOT end the app or change the slideshow.
+
+#### Scenario: Fetch the slide log
+- **WHEN** a paired client asks for the latest 500 entries of the slide log
+- **THEN** it receives the latest slide log entries with timestamp and level, oldest first
+
+#### Scenario: Request without a log name
+- **WHEN** a paired client fetches the log without naming one
+- **THEN** it receives the app log, as before
+
+#### Scenario: Unpaired client
+- **WHEN** a client without a token asks for the slide log
+- **THEN** the frame answers with 401
+
+#### Scenario: Slide log not writable
+- **WHEN** the slide log file cannot be written because the storage is full
+- **THEN** the slideshow goes on unchanged and the app keeps running
+
+### Requirement: Failed bind leaves no socket open
+When the server cannot bind its port, it SHALL release every socket of that attempt before the next retry, so that the retries while the port is taken do not add up open sockets.
+
+#### Scenario: Port taken for an hour
+- **WHEN** another app holds the port and the frame retries many times
+- **THEN** the number of open file descriptors of the app does not grow with the retries
+
+### Requirement: Errors with a cycle of causes
+An error whose causes form a cycle SHALL be handled like any other error: the frame SHALL inspect each cause once and SHALL NOT hang.
+
+#### Scenario: Two errors name each other as cause
+- **WHEN** a network error arrives whose cause names the error itself as its cause
+- **THEN** the request fails with an error and the app goes on
+
+### Requirement: Text of the notification
+The text of the foreground service's notification SHALL be true in every state of the app. It SHALL NOT claim that the
+admin interface is reachable on the network.
+
+#### Scenario: Local-only mode
+- **WHEN** local-only mode is on and someone opens Android's notifications
+- **THEN** the notification says that openframe is running, and nothing about being reachable on the network
+
+### Requirement: Address lookup while a network goes away
+If a network interface disappears while the app looks up its addresses, the app SHALL leave that interface out and use
+the addresses of the others. It SHALL NOT crash.
+
+#### Scenario: VPN ends during the lookup
+- **WHEN** the interface of a VPN disappears while the app looks up its address on the Wi-Fi
+- **THEN** the app keeps running and shows the address on the Wi-Fi
+
+### Requirement: App data stays on the device
+The app SHALL exclude all of its private data, including pairings and the logins of photo sources, from Android's cloud
+backup and from the transfer to another device, on every Android version that offers a way to do so.
+
+#### Scenario: Transfer to a new device
+- **WHEN** the user moves to a new device with the setup assistant of Android 12 or later
+- **THEN** openframe on the new device starts as a new frame, without pairings, sources or settings of the old one
