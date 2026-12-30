@@ -12,7 +12,7 @@ env:
   LANG: C.UTF-8
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
   # mise itself, pinned like the tools it installs; Renovate raises it (customManagers in renovate.json).
-  MISE_VERSION: "2026.12.1"
+  MISE_VERSION: "2026.12.9"
   DO_NOT_TRACK: "1"
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
       sha: ${{ steps.release.outputs.sha }}
     steps:
       - id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
@@ -77,12 +77,12 @@ jobs:
           test "$head" = "$RELEASE_SHA"
           test "$(cat version.txt)" = "$VERSION"
       # Java and Node pinned exactly as in .mise.toml.
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: java node
           cache: false
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
       # npm runs without install scripts (webadmin/.npmrc).
