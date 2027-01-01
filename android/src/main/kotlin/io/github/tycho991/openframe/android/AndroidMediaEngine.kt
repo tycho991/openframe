@@ -43,7 +43,7 @@ class AndroidMediaEngine internal constructor(
     constructor(
         sdkInt: Int = android.os.Build.VERSION.SDK_INT,
         regionDecoding: Boolean = true,
-    ) : this(sdkInt, regionDecoding, AndroidVideo())
+    ) : this(sdkInt, regionDecoding, AndroidVideo(sdkInt))
 
     /** BitmapFactory decodes HEIC only from API 28; a download of one ends after its first bytes before that. */
     override fun canDecode(format: MediaFormat): Boolean = canDecode(format, sdkInt)

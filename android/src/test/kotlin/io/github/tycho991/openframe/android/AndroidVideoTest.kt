@@ -505,6 +505,17 @@ class AndroidVideoTest {
         height: Int = 1080,
     ) = track(mime = TrackFormat.MIMETYPE_VIDEO_HEVC, width = width, height = height)
 
+    /** Spec `photo-library` › Video headers that Android 5 cannot read. */
+    @Test
+    fun `Parameter sets longer than Android 5's buffer are unsupported there, before the extractor reads them`() {
+        decoder("OMX.test.hevc", TrackFormat.MIMETYPE_VIDEO_HEVC)
+        val clip = File(tmp.root, "clip-hevc.mov").apply { writeBytes(File("../core/src/test/resources/video/clip-hevc.mov").readBytes()) }
+        // Not scripted: on Android 5 the answer comes before the retriever and the extractor see the file.
+        for (sdk in 21..22) assertEquals(SkipReason.UNSUPPORTED, skipReason { AndroidMediaEngine(sdkInt = sdk).probe(clip) })
+        script(clip, hevc(), clipMetadata())
+        for (sdk in listOf(23, 28)) assertEquals(12_500L, AndroidMediaEngine(sdkInt = sdk).probe(clip).durationMs)
+    }
+
     /** Spec `photo-library` › HEVC only with a hardware decoder › Only a software decoder for HEVC. */
     @Test
     fun `HEVC with only a software decoder is unsupported`() {
