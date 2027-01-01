@@ -24,6 +24,9 @@ were found by reading the code and are not covered by tests.
    `crashed` instead of `unsupported`. On a frame with an RK3126 the only listed HEVC decoder is a software decoder that
    the firmware's player does not use, so a small HEVC clip passes the probe but never plays. A software decoder also
    decodes 1080p HEVC well below the clip's frame rate on such devices.
+   A device test then showed a second cause of `crashed` on Android 5: it copies the parameter sets in a clip's header
+   into a buffer of 1024 bytes without checking their length, so a clip encoded with x265's defaults ends the decoding
+   process before any decoder is looked up.
 6. **1080p on a weak GPU:** on a frame with an RK3126, an H.264 clip at 1080p plays at about 23 frames per second
    because copying the `TextureView` costs too much; 720p plays smoothly. This is a limit of the device, not an
    error, but the README does not say so.
@@ -40,8 +43,10 @@ were found by reading the code and are not covered by tests.
 - The display restart uses its own `PendingIntent`, so the notification keeps working.
 - An HEVC video counts as playable only with a hardware decoder; with a software-only HEVC decoder it is skipped as
   `unsupported`.
+- On Android 5, a video with parameter sets longer than 1024 bytes in its header is skipped as `unsupported` before
+  the media framework reads it.
 - The README says that 1080p clips can stutter on frames with a weak GPU and that 720p is the safe choice there.
-- No change to the API, the contract, `:core` or the web UI.
+- `:core` gets a small reader for the boxes of an MP4 file. No change to the API, the contract or the web UI.
 
 ## Capabilities
 
@@ -54,7 +59,8 @@ None.
 - `kiosk-host`: new requirements "System screen that cannot be opened", "Calls in flight when the decoder dies" and
   "Notification of the foreground service".
 - `slideshow-display`: new requirement "New view size during a change".
-- `photo-library`: new requirement "HEVC only with a hardware decoder". "Supported videos" stays as it is.
+- `photo-library`: new requirements "HEVC only with a hardware decoder" and "Video headers that Android 5 cannot
+  read". "Supported videos" stays as it is.
 
 ## Impact
 
@@ -62,7 +68,8 @@ None.
 - `android/.../RemoteMediaEngine.kt`: `drop` records the calls in flight, `inFlight` counted under the lock.
 - `android/.../SlideRenderer.kt`: `refit` no longer drops a pending `show`; a swap to a bitmap of the old size refits.
 - `android/.../FrameApp.kt`: request code of the restart intent.
-- `android/.../AndroidVideo.kt`: software-only HEVC decoders do not count.
+- `android/.../AndroidVideo.kt`: software-only HEVC decoders do not count; long parameter sets are refused on Android 5.
+- `core/.../platform/ParameterSets.kt`: length of the parameter sets in an MP4 or QuickTime file.
 - `README.md`: the note on 1080p clips.
 - Tests: `AndroidSettingsMenuTest`, `RemoteMediaEngineTest`, `SlideRendererTest`, `SelfHealingAlarmsTest` or a new
   test of the notification, `AndroidVideoTest`.

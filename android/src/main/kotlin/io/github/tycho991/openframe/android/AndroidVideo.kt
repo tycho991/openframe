@@ -11,6 +11,7 @@ import io.github.tycho991.openframe.core.platform.GeoPoint
 import io.github.tycho991.openframe.core.platform.ImageException
 import io.github.tycho991.openframe.core.platform.MediaFormat
 import io.github.tycho991.openframe.core.platform.MediaInfo
+import io.github.tycho991.openframe.core.platform.ParameterSets
 import io.github.tycho991.openframe.core.platform.PosterFrame
 import io.github.tycho991.openframe.core.platform.SkipReason
 import java.io.File
@@ -29,12 +30,14 @@ import android.media.MediaFormat as TrackFormat
  * `MediaCodecList`.
  */
 internal class AndroidVideo(
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
     private val codecs: () -> MediaCodecList = { MediaCodecList(MediaCodecList.REGULAR_CODECS) },
 ) {
     fun probe(
         file: File,
         format: MediaFormat,
     ): MediaInfo {
+        checkParameterSets(file)
         val retriever = open(file)
         val facts =
             try {
@@ -105,6 +108,18 @@ internal class AndroidVideo(
         } finally {
             retriever.release()
         }
+    }
+
+    /**
+     * Refuses a clip whose parameter sets are longer than the buffer that Android 5 copies them into
+     * ([ParameterSets]): its extractor ends this process on them, also for a clip that a decoder would play. Versions
+     * from 6.0 on grow the buffer (design decision 6 of `android-review-fixes`).
+     */
+    private fun checkParameterSets(file: File) {
+        if (sdkInt >= Build.VERSION_CODES.M) return
+        val longest = ParameterSets.longest(file)
+        if (longest <= ParameterSets.ANDROID_5_BUFFER) return
+        throw ImageException(SkipReason.UNSUPPORTED, "Android 5 cannot read a video header with parameter sets of $longest bytes")
     }
 
     private class Facts(

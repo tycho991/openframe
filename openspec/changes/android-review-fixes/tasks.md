@@ -34,6 +34,11 @@ no contract, no `:core`, no web UI. Check the places named here against `main` b
   5). Verify: `AndroidVideoTest` gets "HEVC with only a software decoder is unsupported" (name rule below API 29, and
   the probe answers `unsupported`), "HEVC with a hardware decoder plays" and "H264 with a software decoder plays".
 
+- [x] 5.2 Add `ParameterSets` to `:core` and refuse long parameter sets in `AndroidVideo.probe` below API 23 (design
+  decision 6). Verify: `ParameterSetsTest`; `AndroidVideoTest` "Parameter sets longer than Android 5's buffer are
+  unsupported there, before the extractor reads them"; on the API 21 emulator an x265 clip in the photo folder is listed
+  as `unsupported` and the decoding process keeps running.
+
 ## 6. README
 
 - [x] 6.1 In the README's section "Videos", say that 1080p clips can stutter on frames with a weak GPU and that 720p is
