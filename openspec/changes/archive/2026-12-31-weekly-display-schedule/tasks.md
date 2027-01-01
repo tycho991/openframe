@@ -60,7 +60,7 @@ the web UI; `:android` only through `FrameCore`. Check the places named here aga
   and notes the conversion and that `weekdays`/`weekend` left the API.
 - [x] 5.2 `./gradlew check` is green, the web UI checks are green, and `openspec validate weekly-display-schedule`
   ends with exit 0 and without warnings.
-- [ ] 5.3 Device row in the private device checklist: after the update a frame keeps switching and dimming at its
+- [x] 5.3 Device row in the private device checklist: after the update a frame keeps switching and dimming at its
   former times, and a day with two windows switches the display on and off twice.
-- [ ] 5.4 When archiving, update the Purpose of the main spec `display-schedule` (it still names one window for
+- [x] 5.4 When archiving, update the Purpose of the main spec `display-schedule` (it still names one window for
   weekdays and one for the weekend).
