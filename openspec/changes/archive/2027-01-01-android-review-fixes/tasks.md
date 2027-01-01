@@ -48,8 +48,9 @@ no contract, no `:core`, no web UI. Check the places named here against `main` b
 
 - [x] 7.1 `./gradlew check` is green, and `openspec validate android-review-fixes` ends with exit 0 and without
   warnings.
-- [ ] 7.2 Device row in the private device checklist: on the Android 5 tablet, an HEVC test clip at 1080p in the photo
+- [x] 7.2 Device row in the private device checklist: on the Android 5 tablet, an HEVC test clip at 1080p in the photo
   folder is skipped as "not supported", not "crashed", and logcat shows no crash of the decoding process.
-- [ ] 7.3 Device row in the private device checklist: on the frame with an RK3126, an HEVC clip of at most 1024 × 1024
+- [x] 7.3 Device row in the private device checklist: on the frame with an RK3126, an HEVC clip of at most 1024 × 1024
   is skipped as "not supported"; the device menu's entries for the display schedule and the brightness control still
   open their screens; after a restart of the display, a tap on the notification brings the slideshow back.
+  The notification was checked on the Android 5 tablet, since the firmware of this frame shows no notifications.

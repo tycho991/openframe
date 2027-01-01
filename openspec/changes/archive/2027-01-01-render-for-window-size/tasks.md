@@ -26,6 +26,7 @@ contract, no web UI. Check the places named here against `main` before editing.
 
 - [x] 3.1 `./gradlew check` is green, and `openspec validate render-for-window-size` ends with exit 0 and without
   warnings.
-- [ ] 3.2 Device row in the private device checklist: on an Android 16 tablet with a large screen, with the system's
+- [x] 3.2 Device row in the private device checklist: on an Android 16 tablet with a large screen, with the system's
   aspect-ratio override for openframe set so that portrait is not honoured, `portrait` configured: after a few
   seconds the photos fill the landscape window, and a switch back to `landscape` renders once.
+  Done on an emulator with Android 16 in tablet size, accepted by the owner in place of a tablet.

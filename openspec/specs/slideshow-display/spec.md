@@ -167,7 +167,7 @@ When the photo on screen shows a part made for an older section, rotation, fill 
 - **THEN** the video goes on playing, turned upside down from then on, without starting over
 
 ### Requirement: Orientation of the frame
-The frame SHALL run in the configured format, `landscape` (default) or `portrait`. Within the format it MAY follow the orientation sensor, that is, rotate by 180°. A change of format SHALL take effect without restarting the app.
+The frame SHALL ask the system for the configured format, `landscape` (default) or `portrait`, and run in it where the system allows it. Within the format it MAY follow the orientation sensor, that is, rotate by 180°. A change of format SHALL take effect without restarting the app.
 
 #### Scenario: Switch to portrait
 - **WHEN** the orientation is changed from `landscape` to `portrait`
@@ -567,3 +567,31 @@ switching the mode off where the frame has no such folder.
 #### Scenario: No folder for USB
 - **WHEN** the same frame keeps its photos in the app's internal storage
 - **THEN** it says that local-only mode is on and how to switch it off on the frame
+
+### Requirement: Format the system keeps
+When the system keeps the frame's window in the other format than the configured orientation, for example on a large screen, the frame SHALL render photos and posters and lay out videos for the format of the window once the window has kept it for 2 seconds after the frame asked for the orientation. A rotation the system performs within that time SHALL NOT cause an extra rendering.
+
+#### Scenario: Portrait kept in landscape
+- **WHEN** the orientation is `portrait` and the system keeps the window in landscape
+- **THEN** after 2 seconds the photo on screen is rendered again for landscape and fills the window as a landscape frame does
+
+#### Scenario: Rotation performed by the system
+- **WHEN** the orientation is changed to `portrait` and the system turns the window to portrait within a second
+- **THEN** the photos are rendered for portrait once, as without this requirement
+
+#### Scenario: Setting changed while the display is stopped
+- **WHEN** the window was kept in landscape with `portrait` configured and a client changes the orientation while the display is off
+- **THEN** the photos are rendered for the configured orientation until the display reports its window again
+
+### Requirement: New view size during a change
+When the size of the slideshow's view changes, for example after the orientation changed, while the next photo is
+being prepared for the screen, the display SHALL still show that photo, and the photo on screen SHALL be shown for the
+new size. A video SHALL play after its poster as at any change.
+
+#### Scenario: Orientation changes at a change of photo
+- **WHEN** the orientation of the frame changes while the next photo is being prepared for the screen
+- **THEN** that photo comes on screen, fitted to the new size, and not the photo shown before
+
+#### Scenario: Orientation changes as a video comes
+- **WHEN** the orientation of the frame changes while the poster of the next video is being prepared
+- **THEN** the poster comes on screen and the video plays after it
