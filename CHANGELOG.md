@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.4](https://github.com/tycho991/openframe/compare/v0.22.3...v0.22.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* skip videos whose header Android 5 cannot read ([#236](https://github.com/tycho991/openframe/issues/236)) ([19e3e5c](https://github.com/tycho991/openframe/commit/19e3e5c80785b564bc1677dd7068ac90ee81f4a0))
+
 ## [0.22.3](https://github.com/tycho991/openframe/compare/v0.22.2...v0.22.3) (2026-12-30)
 
 
